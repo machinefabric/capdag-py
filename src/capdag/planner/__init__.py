@@ -19,6 +19,7 @@ from capdag.planner.error import (
     FabricRegistryError,
     ExecutionError,
     InvalidPathError,
+    SourceNotAFileTypeError,
 )
 
 from capdag.planner.cardinality import (
@@ -103,6 +104,7 @@ __all__ = [
     "FabricRegistryError",
     "ExecutionError",
     "InvalidPathError",
+    "SourceNotAFileTypeError",
     # Cardinality
     "InputCardinality",
     "CardinalityCompatibility",

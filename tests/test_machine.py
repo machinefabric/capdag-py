@@ -1614,9 +1614,11 @@ def test_7278_a_strand_is_written_from_what_its_source_is_labelled():
     reg = _registry_with(caps)
     target = _media("media:enc=utf8;ext=json;fmt=json;list;record")
     record_file = _media("media:enc=utf8;ext=json;fmt=json;record")
-    sources = [(record_file, False), (_media("media:enc=utf8;fmt=json;market-quote;record"), True)]
+    quote = _media("media:enc=utf8;fmt=json;market-quote;record")
+    sources = [(record_file, False), (quote, True)]
     graph = LiveCapFab()
     graph.sync_from_caps(caps, {record_file, target})
+    graph.set_live_contents([quote])
 
     for source, is_sequence in sources:
         assert not source.conforms_to(_media(_JSON_NO_LIST)), f"read as a type, {source} may be a list"

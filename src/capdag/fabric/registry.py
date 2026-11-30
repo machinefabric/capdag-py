@@ -2022,6 +2022,67 @@ class FabricRegistry:
         index = await self._file_media_index()
         return list(index.get(extension.lower(), []))
 
+    async def file_type_bookends(self) -> List[MediaUrn]:
+        """The fabric's file types that are bookends: every media definition
+        the pinned manifest publishes with an ``ext`` tag that lists file
+        extensions (``StoredMediaDef.is_bookend``), the types a file is
+        detected as. In structural order. They are loaded as
+        :meth:`file_media_for_extension` loads them, so a definition that
+        cannot be had fails the call, naming each one and why. A definition
+        that lists extensions and carries no ``ext`` tag is a bookend too, and
+        is not among them. Mirrors Rust ``file_type_bookends``."""
+        index = await self._file_media_index()
+        bookends: Dict[str, MediaUrn] = {}
+        for defs in index.values():
+            for definition in defs:
+                try:
+                    urn = MediaUrn.from_string(definition.urn)
+                except Exception as e:
+                    raise ParseError(
+                        f"the media definition '{definition.urn}' is not a media URN: {e}"
+                    ) from e
+                bookends[str(urn)] = urn
+        return sorted(bookends.values(), key=MediaUrn.ordering_key)
+
+    async def live_source_defs(self) -> List[Tuple[str, str, str]]:
+        """Every live-source definition the pinned manifest declares: media
+        definitions in the live reference family (``is_live_feed``) with the
+        content they pair with their feed (``metadata.content``), what a
+        resolved feed delivers and what a plan begins on as a sequence. Read
+        from the manifest's media listing, never the cache alone: no cap names
+        a live reference, so nothing else loads them. Each definition is had
+        through :meth:`get_media_def`. ``(reference_urn, content_urn, title)``
+        triples, sorted by reference. A live definition without a content
+        pairing is a fabric defect and an error. Mirrors Rust
+        ``live_source_defs``."""
+        with self.cache_lock:
+            published = list(self.manifest.media)
+        live: List[str] = []
+        for urn in published:
+            try:
+                if MediaUrn.from_string(urn).is_live_feed():
+                    live.append(urn)
+            except Exception:
+                continue
+        defs: List[Tuple[str, str, str]] = []
+        for urn in live:
+            spec = await self.get_media_def(urn)
+            content = spec.metadata.get("content") if isinstance(spec.metadata, dict) else None
+            if not isinstance(content, str):
+                raise CacheError(
+                    f"live media def '{spec.urn}' declares no metadata.content pairing — a live "
+                    "reference is unusable as a machine source without the content urn its feed "
+                    "delivers; fix the fabric definition"
+                )
+            try:
+                MediaUrn.from_string(content)
+            except Exception as e:
+                raise CacheError(
+                    f"live media def '{spec.urn}' has an unparseable metadata.content '{content}': {e}"
+                ) from e
+            defs.append((spec.urn, content, spec.title))
+        return sorted(defs)
+
     async def _file_media_index(self) -> Dict[str, List[StoredMediaDef]]:
         with self.cache_lock:
             loaded = self._file_media

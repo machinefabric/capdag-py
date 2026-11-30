@@ -28,6 +28,7 @@ from enum import Enum
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from capdag.urn.cap_urn import CapUrn, CapUrnError, routes_in_order
+from capdag.planner.error import SourceNotAFileTypeError
 from capdag.urn.media_urn import MediaUrn
 
 
@@ -490,6 +491,15 @@ class LiveCapFab:
         # none and is not listed. Computed at sync time from the registry
         # snapshot supplied to sync_from_caps / sync_from_cap_urns.
         self._bookend_nodes: Dict[MediaUrn, List[MediaUrn]] = {}
+        # Every bookend this graph knows, in structural order: each media
+        # definition of the snapshot it was built from that lists a file
+        # extension. A plan's source is held to them (admits_source), whether
+        # or not it is a node.
+        self._bookends: List[MediaUrn] = []
+        # The content each live feed of the fabric delivers (a live media
+        # definition's metadata.content), in structural order: a plan begins
+        # on one as a sequence (admits_source).
+        self._live_contents: List[MediaUrn] = []
 
     def clear(self):
         """Clear the graph completely."""
@@ -499,6 +509,8 @@ class LiveCapFab:
         self._nodes.clear()
         self._cap_to_edges.clear()
         self._bookend_nodes.clear()
+        self._bookends = []
+        self._live_contents = []
 
     def is_bookend(self, urn: MediaUrn) -> bool:
         """Whether the given node ends on bookends: every shape it may have is
@@ -552,6 +564,38 @@ class LiveCapFab:
         supplied registry snapshot."""
         bookends = sorted(bookend_urns, key=MediaUrn.ordering_key)
         self._bookend_nodes = self._nodes_ending_on(self._nodes, bookends)
+        self._bookends = bookends
+
+    def set_live_contents(self, contents) -> None:
+        """The content each live feed of the fabric delivers: a live media
+        definition's ``metadata.content``. A plan begins on one of them as a
+        sequence. A graph knows none until it is told. Mirrors Rust
+        ``LiveCapFab::set_live_contents``."""
+        distinct = {str(content): content for content in contents}
+        self._live_contents = sorted(distinct.values(), key=MediaUrn.ordering_key)
+
+    def admits_source(self, source: MediaUrn, is_sequence: bool) -> bool:
+        """Whether a plan may begin on ``source``, and how: the ``is_sequence``
+        to plan it with, given the one the caller asked for. The one place a
+        source is admitted: every search asks it before anything is searched.
+        Mirrors Rust ``LiveCapFab::admits_source``.
+
+        - A file type is planned as asked: what ``source`` is labelled ends on
+          bookends, each shape it may have, read complete, a media definition
+          that lists file extensions (``MediaUrn.ends_on``).
+        - A live feed's content, equivalent to what a live media definition
+          pairs with its feed (``set_live_contents``), is planned as a
+          sequence, what a feed delivers, whatever was asked.
+        - Any other source, content no live feed delivers, is a step on the
+          way that a plan never begins on: it becomes a file only through a
+          save cap. It raises ``SourceNotAFileTypeError`` naming it.
+
+        A plan ends only on a bookend, whatever it begins on."""
+        if source.ends_on(self._bookends) is not None:
+            return is_sequence
+        if any(content.is_equivalent(source) for content in self._live_contents):
+            return True
+        raise SourceNotAFileTypeError(source)
 
     @staticmethod
     def _nodes_ending_on(
@@ -598,14 +642,23 @@ class LiveCapFab:
     async def from_fabric(cls, registry) -> "LiveCapFab":
         """The graph of the whole fabric: every cap the registry's pinned
         manifest names (``FabricRegistry.manifest_caps``), each node marked
-        with the bookends it ends on: for each shape it may have, the media
-        definition the manifest publishes for that shape, read complete, when
-        that definition is a bookend (``StoredMediaDef.is_bookend``).
+        with the bookends it ends on: for each shape it may have, the bookend
+        that shape is, read complete.
 
-        Nothing comes from what the cache happens to hold: the caps not cached
-        are fetched, and so is every definition a node's shape is. A cap or a
-        definition that cannot be had raises the registry's error naming it,
-        never a graph with a part of the fabric missing.
+        Its bookends are the media definitions the manifest publishes that
+        list file extensions (``StoredMediaDef.is_bookend``), whatever their
+        URNs' tags: each one a shape of a node is, and each of the fabric's
+        file types (``FabricRegistry.file_type_bookends``), so a plan may begin
+        on any type a file is detected as, and on any file type a cap takes or
+        gives. It knows the content each of the fabric's live feeds delivers
+        (``FabricRegistry.live_source_defs``), which a plan begins on as a
+        sequence.
+
+        Nothing comes from what the cache happens to hold: the caps and the
+        media definitions not cached are fetched. A cap or a definition that
+        cannot be had raises the registry's error naming it, never a graph
+        with a part of the fabric missing. Mirrors Rust
+        ``LiveCapFab::from_fabric``.
         """
         caps = await registry.manifest_caps()
         fab = cls()
@@ -617,18 +670,23 @@ class LiveCapFab:
             (urn for urn in registry.manifest_media_urns() if not urn.is_top()),
             key=MediaUrn.ordering_key,
         )
-        is_bookend: Dict[MediaUrn, bool] = {}
-        for node, shapes in cls._nodes_ending_on(fab._nodes, published).items():
-            ends_on_bookends = True
-            for shape in shapes:
-                known = is_bookend.get(shape)
-                if known is None:
-                    known = (await registry.get_media_def(str(shape))).is_bookend()
-                    is_bookend[shape] = known
-                ends_on_bookends &= known
-            if ends_on_bookends:
-                fab._bookend_nodes[node] = shapes
+        shapes: Dict[str, MediaUrn] = {}
+        for node_shapes in cls._nodes_ending_on(fab._nodes, published).values():
+            for shape in node_shapes:
+                shapes[str(shape)] = shape
+        bookends: Set[MediaUrn] = set(await registry.file_type_bookends())
+        for shape in sorted(shapes.values(), key=MediaUrn.ordering_key):
+            if shape not in bookends and (await registry.get_media_def(str(shape))).is_bookend():
+                bookends.add(shape)
+        fab._refresh_bookends(bookends)
+        fab.set_live_contents(await cls.live_contents_of(registry))
         return fab
+
+    @staticmethod
+    async def live_contents_of(registry) -> List[MediaUrn]:
+        """The content each live feed of ``registry``'s fabric delivers
+        (``FabricRegistry.live_source_defs``)."""
+        return [MediaUrn.from_string(content) for _, content, _ in await registry.live_source_defs()]
 
     def add_cap(self, cap) -> None:
         """Add a capability as an edge in the graph."""
@@ -790,7 +848,9 @@ class LiveCapFab:
     ) -> List[ReachableTargetInfo]:
         """BFS reachability from source. Returns the bookends the reached
         nodes end on, one target each, sorted by (min_path_length,
-        display_name)."""
+        display_name). A source a plan may not begin on is refused
+        (``admits_source``)."""
+        is_sequence = self.admits_source(source, is_sequence)
         # The third key member tracks whether a synthesized ForEach still needs
         # its immediately following scalar-input cap.
         visited_nodes: Set[Tuple[str, bool, bool]] = set()
@@ -946,7 +1006,9 @@ class LiveCapFab:
         route ends where its node, read complete, is inside the target
         (``_reaches``), and names what it gives as its ``target_media_urn``.
         It steps only into states the target is within reach of, and returns
-        the routes in ``_in_route_order``."""
+        the routes in ``_in_route_order``. A source a plan may not begin on is
+        refused (``admits_source``)."""
+        is_sequence = self.admits_source(source, is_sequence)
         distances = self._distances_to_exact_target(source, target, is_sequence, max_depth)
         if distances is None:
             return []
@@ -987,7 +1049,11 @@ class LiveCapFab:
         on_event: called with PathFindingEventDepthComplete after each depth,
                   PathFindingEventPathFound for each found path (after sort),
                   and PathFindingEventComplete at the end.
+
+        A source a plan may not begin on is refused (``admits_source``)
+        before any event.
         """
+        is_sequence = self.admits_source(source, is_sequence)
         distances = self._distances_to_exact_target(source, target, is_sequence, max_depth)
         if distances is None:
             return []
