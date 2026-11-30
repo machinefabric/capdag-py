@@ -1972,14 +1972,6 @@ class FabricRegistry:
                 ) from e
         return urns
 
-    def bookend_urns(self) -> Set[MediaUrn]:
-        """Snapshot of every bookend-eligible URN currently in the cache: the
-        cached media definitions that are bookends
-        (:meth:`StoredMediaDef.is_bookend`)."""
-        with self.cache_lock:
-            specs = list(self.cached_specs.values())
-        return {MediaUrn.from_string(spec.urn) for spec in specs if spec.is_bookend()}
-
     def get_cached_media_def(self, urn: str) -> StoredMediaDef:
         """Synchronous in-memory lookup; never touches the network: the media
         def, or raises why it is not at hand, as ``get_cached_cap`` says."""

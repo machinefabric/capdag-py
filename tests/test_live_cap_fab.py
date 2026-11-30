@@ -385,12 +385,8 @@ async def test_791_sync_from_cap_urns_adds_edges():
     )
     registry.add_caps_to_cache([disbind, choose])
 
-    # The bookend set treats every URN appearing in either cap as eligible —
-    # this is a registry-graph sync test, not a bookend-filter test.
     graph = LiveCapFab()
-    await graph.sync_from_cap_urns(
-        [str(disbind.urn), str(choose.urn)], registry, _all_bookends([disbind, choose])
-    )
+    await graph.sync_from_cap_urns([str(disbind.urn), str(choose.urn)], registry)
 
     node_count, edge_count = graph.stats()
     assert edge_count == 2
@@ -654,8 +650,9 @@ def test_7284_a_live_feeds_content_is_planned_as_a_sequence():
 # and carries no `ext` tag is a file type: a text file reaches it, and a plan
 # may begin on it. A log whose URN carries `ext=log` and whose definition
 # lists no extensions is no file type and no feed's content: no plan reaches
-# it or begins on it. A market quote, the content of the live market quotes,
-# is planned as a sequence.
+# it or begins on it. Nor does one begin on a model list, content no feed
+# delivers. A market quote, the content of the live market quotes, is planned
+# as a sequence.
 @pytest.mark.asyncio
 async def test_7283_the_fabrics_file_types_are_the_definitions_that_list_extensions():
     from capdag.fabric.registry import FabricRegistry as Registry, StoredMediaDef
@@ -692,10 +689,51 @@ async def test_7283_the_fabrics_file_types_are_the_definitions_that_list_extensi
     reached = [str(t.media_def) for t in fab.get_reachable_targets(text_file, False, 4)]
     assert reached == [str(word_list)], "a text file becomes a word list, and no log"
     assert fab.admits_source(word_list, False) is False, "a word list lists the extension `words`"
-    for is_sequence in (False, True):
-        with pytest.raises(SourceNotAFileTypeError):
-            fab.admits_source(log, is_sequence)
+    models = _media("media:enc=utf8;fmt=json;model-list;record")
+    for content in (log, models):
+        for is_sequence in (False, True):
+            with pytest.raises(SourceNotAFileTypeError):
+                fab.admits_source(content, is_sequence)
     assert fab.admits_source(quote, False) is True, "a live feed's content is planned as a sequence"
+
+
+# TEST7286: a graph synced from the caps cartridges advertise takes its
+# bookends from the registry, not from what the media cache holds. A file
+# type the manifest publishes and nothing has fetched yet is admitted as a
+# source, its definition fetched, and the cap from it reaches the file type
+# it gives.
+@pytest.mark.asyncio
+async def test_7286_a_synced_graph_plans_from_a_file_type_the_cache_does_not_hold():
+    import json
+
+    from capdag.fabric.cache import key_hash
+    from capdag.fabric.registry import FabricRegistry as Registry, RegistryConfig, StoredMediaDef
+    from tests.stub_registry import Answer, StubRegistry
+
+    draft_urn = "media:enc=utf8;ext=tdraft;test-draft"
+    output_urn = "media:enc=utf8;ext=txt;plain-text;test-output"
+    draft = _media(draft_urn)
+    draft_path = f"/media/{key_hash(str(draft))}/1.json"
+    draft_def = json.dumps(
+        StoredMediaDef(urn=str(draft), media_type="text/plain", title="Test Draft", version=1, extensions=["tdraft"]).to_dict()
+    ).encode("utf-8")
+
+    def answer(path: str) -> Answer:
+        return Answer(body=draft_def) if path == draft_path else Answer(status=404)
+
+    async with StubRegistry(answer) as stub:
+        registry = Registry.new_for_test_with_config(RegistryConfig().with_anchor(stub.anchor))
+        registry.list_media_in_manifest_for_test(draft_urn, 1)
+        registry.add_spec(StoredMediaDef(urn=output_urn, media_type="text/plain", title="Test Output", version=1, extensions=["txt"]))
+        render = _make_test_cap(draft_urn, output_urn, "render-draft", "Render Draft")
+        registry.add_caps_to_cache([render])
+
+        graph = LiveCapFab()
+        await graph.sync_from_cap_urns([str(render.urn)], registry)
+
+    assert graph.admits_source(draft, False) is False, "a file type the registry publishes, cached or not"
+    reached = [str(t.media_def) for t in graph.get_reachable_targets(draft, False, 4)]
+    assert reached == [str(_media(output_urn))], "a draft is rendered as text"
 
 
 # TEST7277: A patch cap's edge gives what it was sent with its change, not its declared output: JSON to YAML sent a JSON list of records file gives a YAML list of records, no file, which the save of a YAML list of records takes

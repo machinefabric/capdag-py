@@ -488,12 +488,13 @@ class LiveCapFab:
         # have, the published file type that shape is read complete
         # (MediaUrn.ends_on). A node of one shape that is a file type ends on
         # that file type; a node any of whose shapes is no file type ends on
-        # none and is not listed. Computed at sync time from the registry
-        # snapshot supplied to sync_from_caps / sync_from_cap_urns.
+        # none and is not listed. Computed at sync time from the bookends the
+        # graph is given (sync_from_caps) or reads from its registry
+        # (sync_from_cap_urns, from_fabric).
         self._bookend_nodes: Dict[MediaUrn, List[MediaUrn]] = {}
         # Every bookend this graph knows, in structural order: each media
-        # definition of the snapshot it was built from that lists a file
-        # extension. A plan's source is held to them (admits_source), whether
+        # definition it was given, or read from the registry, that lists a
+        # file extension. A plan's source is held to them (admits_source), whether
         # or not it is a node.
         self._bookends: List[MediaUrn] = []
         # The content each live feed of the fabric delivers (a live media
@@ -542,10 +543,10 @@ class LiveCapFab:
     def sync_from_caps(self, caps, bookend_urns: Set[MediaUrn]) -> None:
         """Rebuild the graph from a list of Cap definitions.
 
-        ``bookend_urns`` is the live snapshot of media-registry URNs whose
-        stored definition has at least one file extension. Each node in the
-        graph is marked with the bookends among them it ends on, once per
-        sync; lookups during traversal make no registry call.
+        ``bookend_urns`` are the bookends: media definitions that list file
+        extensions. Each node in the graph is marked with the bookends among
+        them it ends on, once per sync; lookups during traversal make no
+        registry call.
         """
         self.clear()
         for cap in caps:
@@ -553,8 +554,8 @@ class LiveCapFab:
         self._refresh_bookends(bookend_urns)
 
     def set_bookends(self, bookend_urns: Set[MediaUrn]) -> None:
-        """Recompute which nodes end on bookends, and on which, from the
-        supplied registry snapshot. Public so callers that build the graph
+        """Recompute which nodes end on bookends, and on which, from
+        ``bookend_urns``. Public so callers that build the graph
         incrementally via ``add_cap`` (e.g. tests) can refresh the bookend set
         independently of a full sync."""
         self._refresh_bookends(bookend_urns)
@@ -611,12 +612,12 @@ class LiveCapFab:
             ending[node] = sorted(set(ends), key=MediaUrn.ordering_key)
         return ending
 
-    async def sync_from_cap_urns(
-        self, cap_urns: List[str], registry, bookend_urns: Set[MediaUrn]
-    ) -> None:
+    async def sync_from_cap_urns(self, cap_urns: List[str], registry) -> None:
         """Rebuild the graph from cap URN strings using the registry cache,
-        each node marked with the bookends among ``bookend_urns`` it ends on
-        (as :meth:`sync_from_caps`)."""
+        each node marked with the bookends it ends on, read from the registry
+        as the whole fabric's graph reads them (:meth:`bookends_in`), whatever
+        the cache holds. When they cannot be had, the registry's error is
+        raised. Mirrors Rust ``LiveCapFab::sync_from_cap_urns``."""
         self.clear()
 
         all_caps = await registry.get_cached_caps()
@@ -636,7 +637,37 @@ class LiveCapFab:
             if matching_cap is not None:
                 self.add_cap(matching_cap)
 
-        self._refresh_bookends(bookend_urns)
+        self._refresh_bookends(await self.bookends_in(registry))
+
+    async def bookends_in(self, registry) -> Set[MediaUrn]:
+        """The bookends of this graph in ``registry``'s fabric: the media
+        definitions the manifest publishes that list file extensions
+        (``StoredMediaDef.is_bookend``), whatever their URNs' tags. Each of
+        the fabric's file types (``FabricRegistry.file_type_bookends``), so a
+        plan may begin on any type a file is detected as, and each one a shape
+        of a node is, so a plan may begin or end on any file type a cap takes
+        or gives.
+
+        Nothing comes from what the cache happens to hold: the definitions not
+        cached are fetched. One that cannot be had raises the registry's error
+        naming it, never a set with a part of the fabric's file types missing.
+        Mirrors Rust ``LiveCapFab::bookends_in``.
+        """
+        # `media:` takes anything and names no definition: nothing is a file
+        # of it.
+        published = sorted(
+            (urn for urn in registry.manifest_media_urns() if not urn.is_top()),
+            key=MediaUrn.ordering_key,
+        )
+        shapes: Dict[str, MediaUrn] = {}
+        for node_shapes in self._nodes_ending_on(self._nodes, published).values():
+            for shape in node_shapes:
+                shapes[str(shape)] = shape
+        bookends: Set[MediaUrn] = set(await registry.file_type_bookends())
+        for shape in sorted(shapes.values(), key=MediaUrn.ordering_key):
+            if shape not in bookends and (await registry.get_media_def(str(shape))).is_bookend():
+                bookends.add(shape)
+        return bookends
 
     @classmethod
     async def from_fabric(cls, registry) -> "LiveCapFab":
@@ -645,12 +676,8 @@ class LiveCapFab:
         with the bookends it ends on: for each shape it may have, the bookend
         that shape is, read complete.
 
-        Its bookends are the media definitions the manifest publishes that
-        list file extensions (``StoredMediaDef.is_bookend``), whatever their
-        URNs' tags: each one a shape of a node is, and each of the fabric's
-        file types (``FabricRegistry.file_type_bookends``), so a plan may begin
-        on any type a file is detected as, and on any file type a cap takes or
-        gives. It knows the content each of the fabric's live feeds delivers
+        Its bookends are read from the registry (:meth:`bookends_in`). It
+        knows the content each of the fabric's live feeds delivers
         (``FabricRegistry.live_source_defs``), which a plan begins on as a
         sequence.
 
@@ -664,21 +691,7 @@ class LiveCapFab:
         fab = cls()
         for cap in caps:
             fab.add_cap(cap)
-        # `media:` takes anything and names no definition: nothing is a file
-        # of it.
-        published = sorted(
-            (urn for urn in registry.manifest_media_urns() if not urn.is_top()),
-            key=MediaUrn.ordering_key,
-        )
-        shapes: Dict[str, MediaUrn] = {}
-        for node_shapes in cls._nodes_ending_on(fab._nodes, published).values():
-            for shape in node_shapes:
-                shapes[str(shape)] = shape
-        bookends: Set[MediaUrn] = set(await registry.file_type_bookends())
-        for shape in sorted(shapes.values(), key=MediaUrn.ordering_key):
-            if shape not in bookends and (await registry.get_media_def(str(shape))).is_bookend():
-                bookends.add(shape)
-        fab._refresh_bookends(bookends)
+        fab._refresh_bookends(await fab.bookends_in(registry))
         fab.set_live_contents(await cls.live_contents_of(registry))
         return fab
 
