@@ -28,6 +28,7 @@ from enum import Enum
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from capdag.urn.cap_urn import CapUrn, CapUrnError, routes_in_order
+from capdag.planner.error import SourceNotAFileTypeError
 from capdag.urn.media_urn import MediaUrn
 
 
@@ -490,6 +491,11 @@ class LiveCapFab:
         # none and is not listed. Computed at sync time from the registry
         # snapshot supplied to sync_from_caps / sync_from_cap_urns.
         self._bookend_nodes: Dict[MediaUrn, List[MediaUrn]] = {}
+        # Every bookend this graph knows, in structural order: each media
+        # definition of the snapshot it was built from that lists a file
+        # extension. A plan's source is held to them (admits_source), whether
+        # or not it is a node.
+        self._bookends: List[MediaUrn] = []
 
     def clear(self):
         """Clear the graph completely."""
@@ -499,6 +505,7 @@ class LiveCapFab:
         self._nodes.clear()
         self._cap_to_edges.clear()
         self._bookend_nodes.clear()
+        self._bookends = []
 
     def is_bookend(self, urn: MediaUrn) -> bool:
         """Whether the given node ends on bookends: every shape it may have is
@@ -552,6 +559,21 @@ class LiveCapFab:
         supplied registry snapshot."""
         bookends = sorted(bookend_urns, key=MediaUrn.ordering_key)
         self._bookend_nodes = self._nodes_ending_on(self._nodes, bookends)
+        self._bookends = bookends
+
+    def admits_source(self, source: MediaUrn) -> None:
+        """Admit ``source`` as what a plan begins on, or raise
+        ``SourceNotAFileTypeError`` naming it: what it is labelled must end on
+        bookends, each shape it may have, read complete, a media definition
+        that lists file extensions (``MediaUrn.ends_on``). Content that is no
+        file — a market quote, a settings key, a model list — is a step on the
+        way, which a plan never begins on: it becomes a file only through a
+        save cap.
+
+        The one place a source is admitted: every search asks it before
+        anything is searched."""
+        if source.ends_on(self._bookends) is None:
+            raise SourceNotAFileTypeError(source)
 
     @staticmethod
     def _nodes_ending_on(
@@ -790,7 +812,9 @@ class LiveCapFab:
     ) -> List[ReachableTargetInfo]:
         """BFS reachability from source. Returns the bookends the reached
         nodes end on, one target each, sorted by (min_path_length,
-        display_name)."""
+        display_name). A source a plan may not begin on is refused
+        (``admits_source``)."""
+        self.admits_source(source)
         # The third key member tracks whether a synthesized ForEach still needs
         # its immediately following scalar-input cap.
         visited_nodes: Set[Tuple[str, bool, bool]] = set()
@@ -946,7 +970,9 @@ class LiveCapFab:
         route ends where its node, read complete, is inside the target
         (``_reaches``), and names what it gives as its ``target_media_urn``.
         It steps only into states the target is within reach of, and returns
-        the routes in ``_in_route_order``."""
+        the routes in ``_in_route_order``. A source a plan may not begin on is
+        refused (``admits_source``)."""
+        self.admits_source(source)
         distances = self._distances_to_exact_target(source, target, is_sequence, max_depth)
         if distances is None:
             return []
@@ -987,7 +1013,11 @@ class LiveCapFab:
         on_event: called with PathFindingEventDepthComplete after each depth,
                   PathFindingEventPathFound for each found path (after sort),
                   and PathFindingEventComplete at the end.
+
+        A source a plan may not begin on is refused (``admits_source``)
+        before any event.
         """
+        self.admits_source(source)
         distances = self._distances_to_exact_target(source, target, is_sequence, max_depth)
         if distances is None:
             return []

@@ -72,6 +72,8 @@ def test_772_find_paths_finds_multi_step_paths():
     graph.add_cap(_make_test_cap("media:a", "media:b", "step1", "A to B"))
     graph.add_cap(_make_test_cap("media:b", "media:c", "step2", "B to C"))
 
+    graph.set_bookends({_media("media:a")})
+
     paths = graph.find_paths_to_exact_target(_media("media:a"), _media("media:c"), False, 5, 10)
 
     assert len(paths) == 1
@@ -84,6 +86,8 @@ def test_772_find_paths_finds_multi_step_paths():
 def test_773_find_paths_returns_empty_when_no_path():
     graph = LiveCapFab()
     graph.add_cap(_make_test_cap("media:a", "media:b", "step1", "A to B"))
+
+    graph.set_bookends({_media("media:a")})
 
     paths = graph.find_paths_to_exact_target(_media("media:a"), _media("media:c"), False, 5, 10)
 
@@ -109,6 +113,8 @@ def test_777_type_mismatch_pdf_cap_does_not_match_png_input():
     graph = LiveCapFab()
     graph.add_cap(_make_test_cap("media:document;ext=pdf", "media:enc=utf8", "pdf2text", "PDF to Text"))
 
+    graph.set_bookends({_media("media:ext=png;image")})
+
     paths = graph.find_paths_to_exact_target(
         _media("media:ext=png;image"),
         _media("media:enc=utf8"),
@@ -124,6 +130,8 @@ def test_777_type_mismatch_pdf_cap_does_not_match_png_input():
 def test_778_type_mismatch_png_cap_does_not_match_pdf_input():
     graph = LiveCapFab()
     graph.add_cap(_make_test_cap("media:ext=png;image", "media:thumbnail", "png2thumb", "PNG to Thumbnail"))
+
+    graph.set_bookends({_media("media:document;ext=pdf")})
 
     paths = graph.find_paths_to_exact_target(
         _media("media:document;ext=pdf"),
@@ -160,6 +168,8 @@ def test_781_find_paths_respects_type_chain():
     graph.add_cap(_make_test_cap("media:ext=png;image", "media:resized-png", "resize", "Resize PNG"))
     graph.add_cap(_make_test_cap("media:resized-png", "media:thumbnail", "thumb", "To Thumbnail"))
 
+    graph.set_bookends({_media("media:ext=png;image"), _media("media:document;ext=pdf")})
+
     png_paths = graph.find_paths_to_exact_target(
         _media("media:ext=png;image"),
         _media("media:thumbnail"),
@@ -187,6 +197,8 @@ def test_787_find_paths_sorting_prefers_shorter():
     graph.add_cap(_make_test_cap("media:format-a", "media:format-b", "step1", "Step 1"))
     graph.add_cap(_make_test_cap("media:format-b", "media:format-c", "step2", "Step 2"))
 
+    graph.set_bookends({_media("media:format-a")})
+
     paths = graph.find_paths_to_exact_target(
         _media("media:format-a"),
         _media("media:format-c"),
@@ -210,6 +222,7 @@ def test_7271_paths_of_as_many_steps_are_ordered_by_specificity():
         graph = LiveCapFab()
         for cap in caps:
             graph.add_cap(cap)
+        graph.set_bookends({_media("media:format-a")})
         paths = graph.find_paths_to_exact_target(
             _media("media:format-a"), _media("media:format-c"), False, 5, 10
         )
@@ -232,6 +245,7 @@ def test_7272_equal_paths_are_ordered_structurally_not_by_text():
         graph = LiveCapFab()
         for cap in caps:
             graph.add_cap(cap)
+        graph.set_bookends({_media("media:format-a")})
         paths = graph.find_paths_to_exact_target(
             _media("media:format-a"), _media("media:format-c"), False, 5, 10
         )
@@ -294,6 +308,8 @@ def test_8064_sequence_consumer_never_follows_foreach_directly():
             "Summarize Text",
         )
     )
+
+    graph.set_bookends({_media("media:enc=utf8;page")})
 
     paths = graph.find_paths_to_exact_target(
         _media("media:enc=utf8;page"),
@@ -426,6 +442,7 @@ def test_1290_iddfs_finds_roundtrip_paths():
     )
 
     source = _media("media:enc=utf8")
+    graph.set_bookends({source})
     paths = graph.find_paths_to_exact_target(source, source, False, 5, 100)
     assert paths
     shortest = min(paths, key=lambda p: p.total_steps)
@@ -453,6 +470,7 @@ def test_1291_iddfs_roundtrip_with_sequence():
     )
 
     source = _media("media:enc=utf8")
+    graph.set_bookends({source})
     paths = graph.find_paths_to_exact_target(source, source, True, 5, 100)
     assert paths
 
@@ -498,7 +516,8 @@ def test_7229_a_node_of_several_shapes_ends_on_each_bookend_it_may_be():
     source = _media("media:enc=utf8;fmt=json;list;record")
     record_file = _media("media:enc=utf8;ext=json;fmt=json;record")
 
-    graph.set_bookends({_media(f) for f in file_types})
+    # The JSON list of records the save is planned from is a file type of this fabric.
+    graph.set_bookends({_media(f) for f in file_types} | {source})
     files = sorted((_media(f) for f in file_types), key=MediaUrn.ordering_key)
     assert graph.is_bookend(_media(saved))
     assert graph.ends_on(_media(saved)) == files, "one bookend for each shape"
@@ -517,7 +536,7 @@ def test_7229_a_node_of_several_shapes_ends_on_each_bookend_it_may_be():
 
     # Without a file type for JSON that is neither a list nor a record, one of
     # the save's shapes is no file: the node ends on nothing.
-    graph.set_bookends({_media(f) for f in file_types[1:]})
+    graph.set_bookends({_media(f) for f in file_types[1:]} | {source})
     assert not graph.is_bookend(_media(saved))
     assert graph.ends_on(_media(saved)) == []
     assert graph.get_reachable_targets(source, False, 3) == []
@@ -538,6 +557,42 @@ def _cap_of_urn(cap_text: str, title: str, sequence: bool = False) -> Cap:
     )
     cap.add_output(CapOutput(urn.out_spec(), "output", f"{title} output"))
     return cap
+
+
+# TEST7281: a plan begins on a file type. From a market quote record, a media
+# definition that lists no extensions, reachable targets, the path search and
+# the streaming search are refused, naming it, and nothing is searched; from a
+# JSON record file they plan as before.
+def test_7281_a_source_that_is_no_file_type_is_refused():
+    from capdag.planner.error import SourceNotAFileTypeError
+
+    record_file = _media("media:enc=utf8;ext=json;fmt=json;record")
+    graph = LiveCapFab()
+    graph.sync_from_caps([
+        _cap_of_urn('cap:in="media:enc=utf8;ext=json;fmt=json;record";out="media:enc=utf8;fmt=json;!list;record;!ext";read-json', "Read JSON Record"),
+        _cap_of_urn('cap:in="media:enc=utf8;fmt=json;!list;record;!ext";out="media:enc=utf8;ext=json;fmt=json;record";save-as-json', "Save as JSON Record"),
+    ], {record_file})
+
+    quote = _media("media:enc=utf8;fmt=json;market-quote;record")
+    assert quote.satisfies(_media("media:enc=utf8;fmt=json;!list;record;!ext")), (
+        "the quote takes the save's edge, were it planned from"
+    )
+    said = ("'media:enc=utf8;fmt=json;market-quote;record' is not a file type: "
+            "a plan begins on a media type that lists file extensions")
+    with pytest.raises(SourceNotAFileTypeError) as reachable:
+        graph.get_reachable_targets(quote, False, 4)
+    assert str(reachable.value) == said
+    with pytest.raises(SourceNotAFileTypeError) as paths:
+        graph.find_paths_to_exact_target(quote, record_file, False, 4, 10)
+    assert str(paths.value) == said
+    events = []
+    with pytest.raises(SourceNotAFileTypeError):
+        graph.find_paths_streaming(quote, record_file, False, 4, 10, None, events.append)
+    assert events == [], "nothing is searched from a source that is refused"
+
+    routes = graph.find_paths_to_exact_target(record_file, record_file, False, 4, 10)
+    assert len(routes) == 1, "read, then saved"
+    graph.get_reachable_targets(record_file, False, 4)
 
 
 # TEST7277: A patch cap's edge gives what it was sent with its change, not its declared output: JSON to YAML sent a JSON list of records file gives a YAML list of records, no file, which the save of a YAML list of records takes
@@ -634,6 +689,7 @@ def test_1293_roundtrip_requires_cap_steps():
     graph.add_cap(_make_test_cap("media:a", "media:b", "a-to-b", "A to B"))
 
     source = _media("media:a")
+    graph.set_bookends({source})
     paths = graph.find_paths_to_exact_target(source, source, False, 5, 100)
     assert paths == []
 
@@ -676,7 +732,7 @@ def test_7216_a_source_takes_an_edge_it_satisfies():
         "Record To YAML",
     )
     graph.add_cap(cap)
-    graph.set_bookends(_all_bookends([cap]))
+    graph.set_bookends(_all_bookends([cap]) | {_media("media:enc=utf8;ext=json;fmt=json;record"), _media("media:enc=utf8;ext=json;fmt=json;list;record")})
     yaml = _media("media:enc=utf8;fmt=yaml;record")
     record = _media("media:enc=utf8;ext=json;fmt=json;record")
     assert not record.conforms_to(_media("media:enc=utf8;fmt=json;record;!list")), "as a type the file may be a list"
@@ -716,6 +772,7 @@ def test_7219_search_skips_branches_that_cannot_reach_the_target():
     graph.add_cap(_make_test_cap("media:route;n=5", "media:finish", "finish", "Finish"))
 
     start, finish = _media("media:start"), _media("media:finish")
+    graph.set_bookends({start})
     paths = graph.find_paths_to_exact_target(start, finish, False, 8, 10)
     assert len(paths) == 1, "the one route is found"
     assert paths[0].cap_step_count == 6
@@ -741,6 +798,7 @@ def test_1151_a_target_is_reached_by_every_route_inside_it():
 
     # The singular target, read open, holds the list as well: both routes reach
     # it, the one giving exactly what was asked first.
+    graph.set_bookends({source})
     paths_singular = graph.find_paths_to_exact_target(source, singular, False, 5, 10)
     assert [p.steps[0].title() for p in paths_singular] == ["Analyze PDF", "Analyze PDF Multi"], \
         "the nearest route first"
@@ -760,6 +818,7 @@ def test_1152_multi_step_path():
 
     source = _media("media:document;ext=pdf")
     target = _media("media:summary-text")
+    graph.set_bookends({source})
     paths = graph.find_paths_to_exact_target(source, target, False, 5, 10)
 
     assert len(paths) == 1
@@ -776,6 +835,8 @@ def test_1153_deterministic_ordering():
 
     source = _media("media:document;ext=pdf")
     target = _media("media:digitized")
+
+    graph.set_bookends({source})
 
     paths1 = graph.find_paths_to_exact_target(source, target, False, 5, 10)
     paths2 = graph.find_paths_to_exact_target(source, target, False, 5, 10)
@@ -822,7 +883,7 @@ def test_1111_foreach_for_user_provided_list_source():
         "make-decision",
         "Make Decision",
     )
-    graph.sync_from_caps([make_decision], _all_bookends([make_decision]))
+    graph.sync_from_caps([make_decision], _all_bookends([make_decision]) | {_media("media:enc=utf8;ext=txt;list;plain-text")})
 
     # Source is a user-provided list that no cap outputs
     source = _media("media:enc=utf8;ext=txt;list;plain-text")

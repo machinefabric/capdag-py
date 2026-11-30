@@ -39,3 +39,14 @@ class ExecutionError(PlannerError):
 class InvalidPathError(PlannerError):
     """Invalid capability chain path."""
     pass
+
+
+class SourceNotAFileTypeError(PlannerError):
+    """A plan was asked to begin on content that is no file type, a media
+    definition that lists no file extensions. Names the source."""
+
+    def __init__(self, source) -> None:
+        self.source = source
+        super().__init__(
+            f"'{source}' is not a file type: a plan begins on a media type that lists file extensions"
+        )
