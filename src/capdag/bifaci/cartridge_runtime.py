@@ -44,6 +44,7 @@ import sys
 import os
 import json
 import io
+import logging
 import asyncio
 import threading
 import time
@@ -58,6 +59,7 @@ import cbor2
 
 from ops import Op, OpMetadata, DryContext, WetContext, ExecutionFailedError
 
+from capdag.bifaci import cartridge_log
 from capdag.bifaci.frame import (
     Frame, FrameType, Limits, MessageId, DEFAULT_MAX_FRAME, DEFAULT_MAX_CHUNK,
     DEFAULT_INITIAL_CREDIT, CreditDirection, DropReason, AttributionClass,
@@ -81,6 +83,9 @@ from capdag.cap.definition import ArgSource, Cap, CapArg, CliFlagSource, OUTPUT_
 from capdag.urn.cap_urn import CapEffect, CapUrn, CapUrnError as CapUrnParseError
 from capdag.bifaci.manifest import CapManifest
 from capdag.urn.media_urn import MediaUrn, MediaUrnError, MEDIA_FILE_PATH, MEDIA_IDENTITY, MEDIA_VOID
+
+# The runtime's own log: written to the host as records (cartridge_log).
+_log = logging.getLogger(__name__)
 
 
 class RuntimeError(Exception):
@@ -327,13 +332,11 @@ def write_gated(
     decision = _formal.write(terminated.contains(key), frame.frame_type.model())
     if isinstance(decision, _formal.WriteSuppress):
         total = stragglers.record(frame.frame_type)
-        print(
-            f"[CartridgeRuntime] writer: suppressed benign post-terminal "
+        _log.debug(
+            f"writer: suppressed benign post-terminal "
             f"straggler — END/ERR already written for this flow, the frame "
             f"is moot (L4) type={frame.frame_type} rid={frame.id.to_string()} "
-            f"straggler_total={total}",
-            file=sys.stderr,
-        )
+            f"straggler_total={total}")
         return GatedWrite.SUPPRESSED_STRAGGLER
 
     if not isinstance(decision, _formal.WriteSend):
@@ -389,11 +392,10 @@ class SyncFrameWriter:
                 return write_gated(frame, self._writer, self._seq_assigner, self._terminated, self.stragglers)
             except Exception:
                 total = self.drops.record(DropReason.CHANNEL_CLOSED, frame.frame_type)
-                print(
-                    f"[CartridgeRuntime] frame dropped: output channel closed "
+                _log.warning(
+                    f"frame dropped: output channel closed "
                     f"(channel_closed_total={total}) type={frame.frame_type} "
                     f"rid={frame.id.to_string()}",
-                    file=sys.stderr,
                 )
                 raise
 
@@ -4529,6 +4531,12 @@ class CartridgeRuntime:
         routed to the appropriate pending request by MessageId.
         """
         args = sys.argv
+        # What the cartridge and every library it uses log goes to stderr:
+        # as records its host logs at their level under a host, as lines a
+        # person reads on a command line (cartridge_log).
+        cartridge_log.install_cartridge_logging(
+            "records" if len(args) == 1 else "lines", cartridge_log.level_from_env()
+        )
 
         # No CLI arguments at all → Cartridge CBOR mode
         if len(args) == 1:
@@ -4600,7 +4608,7 @@ class CartridgeRuntime:
         try:
             arguments = cbor2.loads(payload) if payload else []
         except Exception as e:
-            print(f"Failed to decode CBOR arguments: {e}", file=sys.stderr)
+            _log.error(f"Failed to decode CBOR arguments: {e}")
             return
 
         for i, arg in enumerate(arguments):
@@ -4688,7 +4696,7 @@ class CartridgeRuntime:
             sync_writer.set_limits(limits)
             self.limits = limits
         except Exception as e:
-            print(f"[CartridgeRuntime] Handshake failed: {e}", file=sys.stderr)
+            _log.error(f"Handshake failed: {e}")
             raise
 
         # Track pending peer requests (cartridge invoking host caps)
@@ -4789,7 +4797,7 @@ class CartridgeRuntime:
                 try:
                     sync_writer.write(err_frame)
                 except Exception as write_err:
-                    print(f"[CartridgeRuntime] Failed to write cancel ERR: {write_err}", file=sys.stderr)
+                    _log.error(f"Failed to write cancel ERR: {write_err}")
             credit_router.close_request(request_id, "END")
             with self._pools_lock:
                 self._pools.release(pattern)
@@ -4847,7 +4855,7 @@ class CartridgeRuntime:
                 try:
                     frame = feed.next()
                 except FrameReaderFailure as e:
-                    print(f"[CartridgeRuntime] {e}", file=sys.stderr)
+                    _log.error(f"{e}")
                     break
 
                 if frame is None:
@@ -4996,9 +5004,8 @@ class CartridgeRuntime:
                         try:
                             outputs = ResponseOutputs.for_cap(cap_urn, self.manifest, open_stream)
                         except Exception as derive_err:
-                            print(
-                                f"[CartridgeRuntime] response media derivation FAILED: cap={cap_urn} error={derive_err}",
-                                file=sys.stderr,
+                            _log.error(
+                                f"response media derivation FAILED: cap={cap_urn} error={derive_err}",
                             )
                             code, attribution_class, message, arg_urn = _classify_handler_error(derive_err)
                             err_frame = Frame.err(request_id, code, attribution_class, message, arg_urn)
@@ -5007,9 +5014,8 @@ class CartridgeRuntime:
                                 try:
                                     sync_writer.write(err_frame)
                                 except Exception as write_err:
-                                    print(
-                                        f"[CartridgeRuntime] Failed to write error response: {write_err}",
-                                        file=sys.stderr,
+                                    _log.error(
+                                        f"Failed to write error response: {write_err}",
                                     )
                             # Release credit waiters and the pool chain exactly
                             # like a completed handler (L13) — a failed derivation
@@ -5047,9 +5053,8 @@ class CartridgeRuntime:
                                     lf_handles,
                                 )
                             except Exception as lf_err:
-                                print(
-                                    f"[CartridgeRuntime] live-feed context unavailable for cap={cap_urn}: {lf_err}",
-                                    file=sys.stderr,
+                                _log.error(
+                                    f"live-feed context unavailable for cap={cap_urn}: {lf_err}",
                                 )
                                 lf_ctx = None
                             input_package = demux_multi_stream(
@@ -5087,7 +5092,7 @@ class CartridgeRuntime:
                                     try:
                                         sync_writer.write(err_frame)
                                     except Exception as write_err:
-                                        print(f"[CartridgeRuntime] Failed to write error response: {write_err}", file=sys.stderr)
+                                        _log.error(f"Failed to write error response: {write_err}")
                         finally:
                             # The request is over: its feeds are closed (a
                             # handler that consumed them already saw their end)
@@ -5117,10 +5122,9 @@ class CartridgeRuntime:
                         for handle in feeds:
                             handle.close()
                     else:
-                        print(
-                            f"[CartridgeRuntime] CloseStream for rid={target_rid} with no open "
+                        _log.debug(
+                            f"CloseStream for rid={target_rid} with no open "
                             "live feed — nothing to close, request continues",
-                            file=sys.stderr,
                         )
 
                 elif frame.frame_type == FrameType.CANCEL:
@@ -5153,7 +5157,7 @@ class CartridgeRuntime:
                         try:
                             sync_writer.write(err_frame)
                         except Exception as write_err:
-                            print(f"[CartridgeRuntime] Failed to write cancel ERR: {write_err}", file=sys.stderr)
+                            _log.error(f"Failed to write cancel ERR: {write_err}")
                         continue
 
                     # Case 2: its handler is running — a cooperative cancel (a
@@ -5171,12 +5175,11 @@ class CartridgeRuntime:
                             target.cancelled = reason
                     if target is None:
                         # Case 3: unknown — already ended, or never seen.
-                        print(f"[CartridgeRuntime] Cancel for unknown rid={target_rid} — ignoring", file=sys.stderr)
+                        _log.debug(f"Cancel for unknown rid={target_rid} — ignoring")
                         continue
                     if not claimed:
-                        print(
-                            f"[CartridgeRuntime] Cancel for rid={target_rid} whose handler already ended it — nothing to send",
-                            file=sys.stderr,
+                        _log.debug(
+                            f"Cancel for rid={target_rid} whose handler already ended it — nothing to send",
                         )
                         continue
                     with active_requests_lock:
@@ -5201,9 +5204,9 @@ class CartridgeRuntime:
                         try:
                             sync_writer.write(Frame.cancel(pending.rid, reason))
                         except Exception as write_err:
-                            print(f"[CartridgeRuntime] Failed to write peer Cancel: {write_err}", file=sys.stderr)
+                            _log.error(f"Failed to write peer Cancel: {write_err}")
                         pending.queue.put(None)
-                    print(f"[CartridgeRuntime] Cancelled in-flight request (cooperative): rid={target_rid}", file=sys.stderr)
+                    _log.info(f"Cancelled in-flight request (cooperative): rid={target_rid}")
 
                 elif frame.frame_type == FrameType.HEARTBEAT:
                     # ALREADY ANSWERED, by the reader's own thread (see
@@ -5251,10 +5254,9 @@ class CartridgeRuntime:
                         if frame_id_str in pending_peer_requests:
                             pending_peer_requests[frame_id_str].queue.put(frame)
                         else:
-                            print(
-                                f"[CartridgeRuntime] {frame.frame_type} rid={frame_id_str} not found "
+                            _log.warning(
+                                f"{frame.frame_type} rid={frame_id_str} not found "
                                 "in active_requests or pending_peer_requests",
-                                file=sys.stderr,
                             )
 
                 elif frame.frame_type == FrameType.END:

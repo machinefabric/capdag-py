@@ -28,7 +28,6 @@ import hashlib
 import json
 import os
 import subprocess
-import sys
 import threading
 import queue
 import time
@@ -37,7 +36,7 @@ from pathlib import Path
 from typing import Any, Optional, List, Callable
 from dataclasses import dataclass
 
-from capdag.bifaci import launch
+from capdag.bifaci import cartridge_log, launch
 from capdag.bifaci.frame import (
     AttributionClass,
     Frame,
@@ -348,10 +347,12 @@ class CartridgeProcessHandle:
 
 
 def _start_stderr_drain(cartridge: "_ManagedCartridge", stream: Any) -> threading.Thread:
-    """Drain a cartridge's stderr line by line for its whole life — into the
-    cartridge's bounded tail and this process's stderr — ending at EOF (the
-    process closed stderr, normally at death). Mirrors the reference host's
-    stderr forwarding task."""
+    """Drain a cartridge's stderr line by line for its whole life, ending at
+    EOF (the process closed stderr, normally at death): each log record the
+    cartridge wrote is logged at its own level as the cartridge's, each raw
+    line at debug (``cartridge_log.forward_line``), and the end of it is kept
+    in the cartridge's bounded tail for a death report. Mirrors the reference
+    host's stderr forwarding task."""
     name = os.path.basename(cartridge.path)
 
     def run() -> None:
@@ -360,8 +361,7 @@ def _start_stderr_drain(cartridge: "_ManagedCartridge", stream: Any) -> threadin
                 line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
                 if not line:
                     continue
-                cartridge.append_stderr(line)
-                print(f"[cartridge stderr] {name}: {line}", file=sys.stderr, flush=True)
+                cartridge.append_stderr(cartridge_log.forward_line(name, line))
         except (OSError, ValueError):
             # The pipe was closed under us (death teardown); nothing left to drain.
             return
@@ -1284,8 +1284,11 @@ class CartridgeHost:
         try:
             # Through the launcher: a dev cartridge's entry may be a
             # script, and a published one is a binary.
+            # The level this host listens at is the level the cartridge
+            # writes its log records at (cartridge_log).
             proc = subprocess.Popen(
                 launch.command(cartridge.path),
+                env=cartridge_log.child_env(),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
