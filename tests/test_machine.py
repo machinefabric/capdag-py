@@ -1594,11 +1594,12 @@ def _collect_json_objects() -> Cap:
 
 
 # TEST7278: a strand is written from what its source is labelled, a complete
-# thing: a JSON record file, and one with a marker the cap does not name, take
-# the edge into the collection of JSON objects, whose input refuses lists, and
-# the strand through it and the save of a JSON list of records is written as
-# notation; the text reads back with its input typed by what the steps need,
-# writes the same text again, and a run binds the source to that input.
+# thing: a JSON record file, and a market quote record, a live feed's content
+# planned as a sequence, take the edge into the collection of JSON objects,
+# whose input refuses lists and names no market quote, and the strand through
+# it and the save of a JSON list of records is written as notation; the text
+# reads back with its input typed by what the steps need, writes the same text
+# again, and a run binds the source to that input.
 def test_7278_a_strand_is_written_from_what_its_source_is_labelled():
     from capdag.planner.live_cap_fab import LiveCapFab
 
@@ -1612,16 +1613,14 @@ def test_7278_a_strand_is_written_from_what_its_source_is_labelled():
     ]
     reg = _registry_with(caps)
     target = _media("media:enc=utf8;ext=json;fmt=json;list;record")
-    sources = [
-        _media("media:enc=utf8;ext=json;fmt=json;record"),
-        _media("media:enc=utf8;ext=json;fmt=json;market-quote;record"),
-    ]
+    record_file = _media("media:enc=utf8;ext=json;fmt=json;record")
+    sources = [(record_file, False), (_media("media:enc=utf8;fmt=json;market-quote;record"), True)]
     graph = LiveCapFab()
-    graph.sync_from_caps(caps, set(sources) | {target})
+    graph.sync_from_caps(caps, {record_file, target})
 
-    for source in sources:
+    for source, is_sequence in sources:
         assert not source.conforms_to(_media(_JSON_NO_LIST)), f"read as a type, {source} may be a list"
-        strands = [s for s in graph.find_paths_to_exact_target(source, target, False, 4, 10) if s.cap_step_count == 2]
+        strands = [s for s in graph.find_paths_to_exact_target(source, target, is_sequence, 4, 10) if s.cap_step_count == 2]
         assert strands, f"from {source}, the collection then the save is a route"
         notation = Machine.from_strand(strands[0], reg).to_machine_notation()
         read = parse_machine(notation, reg)
