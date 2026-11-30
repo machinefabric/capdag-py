@@ -3466,7 +3466,10 @@ def dispatch_op(
     wet = WetContext()
     wet.insert_ref(WET_KEY_REQUEST, req)
     try:
-        asyncio.run(op.perform(dry, wet))
+        # What the handler logs, and the tasks it starts, is this request's
+        # LOG frames (cartridge_log): asyncio.run's task carries the context.
+        with cartridge_log.in_request(req.emitter()):
+            asyncio.run(op.perform(dry, wet))
     except Exception as e:
         raise HandlerError(str(e))
     outputs.finish()
@@ -4531,12 +4534,12 @@ class CartridgeRuntime:
         routed to the appropriate pending request by MessageId.
         """
         args = sys.argv
-        # What the cartridge and every library it uses log goes to stderr:
-        # as records its host logs at their level under a host, as lines a
-        # person reads on a command line (cartridge_log).
-        cartridge_log.install_cartridge_logging(
-            "records" if len(args) == 1 else "lines", cartridge_log.level_from_env()
-        )
+        # What the cartridge and every library it uses log while it handles
+        # a request becomes that request's LOG frames, at the level the host
+        # named (cartridge_log). A level that names nothing, or a handler the
+        # cartridge put on the root logger itself, stops it here, before its
+        # handshake.
+        cartridge_log.install_cartridge_logging(cartridge_log.level_from_env())
 
         # No CLI arguments at all → Cartridge CBOR mode
         if len(args) == 1:
