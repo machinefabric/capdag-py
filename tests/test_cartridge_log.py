@@ -37,10 +37,10 @@ def logger():
     logger.propagate = True
 
 
-# TEST7280: a record logged while a request is handled is a LOG frame on that
+# TEST7286: a record logged while a request is handled is a LOG frame on that
 # request: its level, its message, and the internal class; records below the
 # level the host asked for are not sent.
-def test_7280_a_record_in_a_request_is_its_log_frame(logger):
+def test_7286_a_record_in_a_request_is_its_log_frame(logger):
     emitter = _Emitter()
     with cartridge_log.in_request(emitter):
         logger.warning("the copy is removed path=%s", "/m")
@@ -52,9 +52,9 @@ def test_7280_a_record_in_a_request_is_its_log_frame(logger):
     ]
 
 
-# TEST7281: a record logged under no request goes nowhere, and each request's
+# TEST7287: a record logged under no request goes nowhere, and each request's
 # records go to that request alone.
-def test_7281_a_record_outside_a_request_goes_nowhere(logger):
+def test_7287_a_record_outside_a_request_goes_nowhere(logger):
     first, second = _Emitter(), _Emitter()
     logger.warning("before any request")
     with cartridge_log.in_request(first):
@@ -66,9 +66,9 @@ def test_7281_a_record_outside_a_request_goes_nowhere(logger):
     assert second.sent == [("warn", AttributionClass.INTERNAL, "second")]
 
 
-# TEST7282: the level variable takes the six level words and nothing else,
+# TEST7288: the level variable takes the six level words and nothing else,
 # and a host names its own level as one of them.
-def test_7282_level_words(monkeypatch):
+def test_7288_level_words(monkeypatch):
     for level in cartridge_log.LEVELS:
         monkeypatch.setenv(cartridge_log.LOG_LEVEL_ENV, level)
         assert cartridge_log.level_from_env() == level
@@ -84,8 +84,8 @@ def test_7282_level_words(monkeypatch):
         assert cartridge_log.host_level(host) in cartridge_log.LEVELS
 
 
-# TEST7283: a task the handler starts logs to the handler's request.
-def test_7283_a_task_the_handler_starts_logs_to_its_request(logger):
+# TEST7289: a task the handler starts logs to the handler's request.
+def test_7289_a_task_the_handler_starts_logs_to_its_request(logger):
     emitter = _Emitter()
 
     async def handler():
@@ -140,9 +140,9 @@ def _run_cartridge(script, level):
     )
 
 
-# TEST7284: a cartridge started with a level the variable does not name stops
+# TEST7290: a cartridge started with a level the variable does not name stops
 # before its handshake: it exits failing and sends nothing.
-def test_7284_an_unknown_level_stops_the_cartridge_before_its_handshake(tmp_path):
+def test_7290_an_unknown_level_stops_the_cartridge_before_its_handshake(tmp_path):
     refused = _run_cartridge(_cartridge_script(tmp_path), "loud")
     assert refused.returncode != 0
     assert refused.stdout == ""
