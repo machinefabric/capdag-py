@@ -347,6 +347,37 @@ class CartridgeProcessHandle:
         self._command_queue.put(("kill_cartridge", pid))
 
 
+#: How long a cartridge stopped at a failed start gets for its stderr drain
+#: to read the last lines it wrote.
+STDERR_DRAIN_GRACE = 0.5
+
+
+def _stopped_stderr(cartridge: "_ManagedCartridge", proc: Optional[subprocess.Popen]) -> str:
+    """Stop a cartridge's process, and take the end of what it wrote on
+    stderr: the process's end ends the stream, and the drain is given
+    :data:`STDERR_DRAIN_GRACE` to read to its last line. A descendant still
+    holding the pipe keeps it open; what was read by then is what is taken."""
+    if proc is not None:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=STDERR_DRAIN_GRACE)
+        except Exception:
+            pass
+    if cartridge.stderr_thread is not None:
+        cartridge.stderr_thread.join(timeout=STDERR_DRAIN_GRACE)
+    return cartridge.take_stderr_tail().rstrip()
+
+
+def _stopped_with_stderr(cartridge: "_ManagedCartridge", proc: subprocess.Popen, message: str) -> str:
+    """Stop a cartridge whose start failed, and return ``message`` followed
+    by the end of what it wrote on stderr, when it wrote anything."""
+    tail = _stopped_stderr(cartridge, proc)
+    return f"{message}. stderr:\n{tail}" if tail else message
+
+
 def _start_stderr_drain(cartridge: "_ManagedCartridge", stream: Any) -> threading.Thread:
     """Drain a cartridge's stderr line by line for its whole life, ending at
     EOF (the process closed stderr, normally at death). A cartridge logs
@@ -1155,12 +1186,10 @@ class CartridgeHost:
                 cartridge.writer_queue.put(None)
                 cartridge.writer_queue = None
 
-            if cartridge.process is not None:
-                try:
-                    cartridge.process.kill()
-                except Exception:
-                    pass
-                cartridge.process = None
+            # The process has ended, or is ended now; what it wrote on
+            # stderr to the last line is what the report quotes.
+            stderr_tail = _stopped_stderr(cartridge, cartridge.process)
+            cartridge.process = None
 
             # Send ERR for all pending requests routed to this cartridge
             failed_keys = []
@@ -1175,7 +1204,6 @@ class CartridgeHost:
             # operator a healthy process crashed. Both are Environment — the
             # cause is outside the engine either way.
             code = "CARTRIDGE_RETIRED" if cartridge.retired else "CARTRIDGE_DIED"
-            stderr_tail = cartridge.take_stderr_tail()
             reason = (
                 f"cartridge {cartridge_idx} retired: it is no longer in the "
                 "host's desired roster"
@@ -1289,7 +1317,7 @@ class CartridgeHost:
             # Through the launcher: a dev cartridge's entry may be a
             # script, and a published one is a binary.
             # The level this host listens at is the level the cartridge
-            # writes its log records at (cartridge_log).
+            # sends its log at, as LOG frames (cartridge_log).
             proc = subprocess.Popen(
                 launch.command(cartridge.path),
                 env=cartridge_log.child_env(),
@@ -1314,23 +1342,17 @@ class CartridgeHost:
             verify_identity(reader, writer)
         except Exception as e:
             cartridge.hello_failed = True
-            cartridge.last_death_message = f"handshake failed: {e}"
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            return f"handshake failed: {e}"
+            message = _stopped_with_stderr(cartridge, proc, f"handshake failed: {e}")
+            cartridge.last_death_message = message
+            return message
 
         try:
             cap_groups = _parse_cap_groups_from_manifest(result.manifest)
         except Exception as e:
             cartridge.hello_failed = True
-            cartridge.last_death_message = f"failed to parse manifest: {e}"
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            return f"failed to parse manifest: {e}"
+            message = _stopped_with_stderr(cartridge, proc, f"failed to parse manifest: {e}")
+            cartridge.last_death_message = message
+            return message
 
         cartridge.manifest = result.manifest
         cartridge.limits = result.limits

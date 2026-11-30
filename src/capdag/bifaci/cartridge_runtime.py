@@ -84,7 +84,8 @@ from capdag.urn.cap_urn import CapEffect, CapUrn, CapUrnError as CapUrnParseErro
 from capdag.bifaci.manifest import CapManifest
 from capdag.urn.media_urn import MediaUrn, MediaUrnError, MEDIA_FILE_PATH, MEDIA_IDENTITY, MEDIA_VOID
 
-# The runtime's own log: written to the host as records (cartridge_log).
+# The runtime's own log: a LOG frame of the request it is made for, and
+# nowhere outside one (cartridge_log).
 _log = logging.getLogger(__name__)
 
 
@@ -331,12 +332,9 @@ def write_gated(
     key = FlowKey.from_frame(frame)
     decision = _formal.write(terminated.contains(key), frame.frame_type.model())
     if isinstance(decision, _formal.WriteSuppress):
-        total = stragglers.record(frame.frame_type)
-        _log.debug(
-            f"writer: suppressed benign post-terminal "
-            f"straggler — END/ERR already written for this flow, the frame "
-            f"is moot (L4) type={frame.frame_type} rid={frame.id.to_string()} "
-            f"straggler_total={total}")
+        # Counted, never logged: a log made here, inside a request, would be
+        # a LOG frame on the flow that just ended, suppressed in turn.
+        stragglers.record(frame.frame_type)
         return GatedWrite.SUPPRESSED_STRAGGLER
 
     if not isinstance(decision, _formal.WriteSend):
@@ -386,17 +384,15 @@ class SyncFrameWriter:
         A write failure (e.g. broken pipe) is a counted `channel_closed`
         drop (L8) before the exception propagates — callers that swallow the
         exception (fire-and-forget best-effort sends) still get it counted.
+        Nothing here is logged: inside a request a log is a LOG frame written
+        through this writer, so a failure to write a frame never makes one,
+        and the lock is never asked for again by the thread that holds it.
         """
         with self._lock:
             try:
                 return write_gated(frame, self._writer, self._seq_assigner, self._terminated, self.stragglers)
             except Exception:
-                total = self.drops.record(DropReason.CHANNEL_CLOSED, frame.frame_type)
-                _log.warning(
-                    f"frame dropped: output channel closed "
-                    f"(channel_closed_total={total}) type={frame.frame_type} "
-                    f"rid={frame.id.to_string()}",
-                )
+                self.drops.record(DropReason.CHANNEL_CLOSED, frame.frame_type)
                 raise
 
     def set_limits(self, limits: Limits) -> None:
@@ -5254,13 +5250,14 @@ class CartridgeRuntime:
                         ar.raw_queue.put(frame)
                         continue
                     with pending_lock:
-                        if frame_id_str in pending_peer_requests:
-                            pending_peer_requests[frame_id_str].queue.put(frame)
-                        else:
-                            _log.warning(
-                                f"{frame.frame_type} rid={frame_id_str} not found "
-                                "in active_requests or pending_peer_requests",
-                            )
+                        peer = pending_peer_requests.get(frame_id_str)
+                        if peer is not None:
+                            peer.queue.put(frame)
+                    if peer is None:
+                        _log.warning(
+                            f"{frame.frame_type} rid={frame_id_str} not found "
+                            "in active_requests or pending_peer_requests",
+                        )
 
                 elif frame.frame_type == FrameType.END:
                     # Route END like any other flow frame, then stop routing
