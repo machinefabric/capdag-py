@@ -217,8 +217,8 @@ async def test_1892_unknown_alias_is_not_found():
 
 
 def _extract_with_alias_registry():
-    extract_urn = 'cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;plain-text"'
-    cap = _build_cap(extract_urn, "extract", ["media:document;ext=pdf"], "media:enc=utf8;ext=txt;plain-text")
+    extract_urn = 'cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose"'
+    cap = _build_cap(extract_urn, "extract", ["media:document;ext=pdf"], "media:enc=utf8;ext=txt;text=prose")
     canonical = cap.urn_string()
     registry = FabricRegistry.new_for_test()
     registry.add_caps_to_cache([cap])
@@ -239,8 +239,8 @@ def test_1883_cap_position_alias_resolves_to_cap():
 # TEST1884: a local header alias shadows a fabric alias of the same name.
 def test_1884_local_header_shadows_cap_alias():
     registry, _ = _extract_with_alias_registry()
-    other_urn = 'cap:other;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;plain-text"'
-    other = _build_cap(other_urn, "other", ["media:document;ext=pdf"], "media:enc=utf8;ext=txt;plain-text")
+    other_urn = 'cap:other;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose"'
+    other = _build_cap(other_urn, "other", ["media:document;ext=pdf"], "media:enc=utf8;ext=txt;text=prose")
     other_canonical = other.urn_string()
     registry.add_caps_to_cache([other])
     notation = f"[pdf2text {other_urn}]\n[doc -> pdf2text -> txt]"
@@ -251,10 +251,10 @@ def test_1884_local_header_shadows_cap_alias():
 # TEST1885: a cap-position alias that resolves to a MEDIA URN is a hard error.
 def test_1885_cap_position_alias_to_media_is_error():
     cap = _build_cap(
-        'cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;plain-text"',
+        'cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose"',
         "extract",
         ["media:document;ext=pdf"],
-        "media:enc=utf8;ext=txt;plain-text",
+        "media:enc=utf8;ext=txt;text=prose",
     )
     registry = FabricRegistry.new_for_test()
     registry.add_caps_to_cache([cap])

@@ -865,9 +865,9 @@ def test_1969_cap_dims_round_trip_in_order_and_refuse_what_they_cannot_hold():
 # declares two is an error naming it. A body that still carries a stored
 # `default_model_spec` is read, and the stored value is not used.
 def test_1983_the_default_model_is_the_model_spec_arguments_default():
-    urn = 'cap:in="media:enc=utf8;plain-text";generate;out="media:enc=utf8;ext=txt;plain-text"'
-    prompt = {"media_urn": "media:enc=utf8;plain-text", "name": "prompt", "required": True,
-              "sources": [{"stdin": "media:enc=utf8;plain-text"}]}
+    urn = 'cap:in="media:enc=utf8;text=prose";generate;out="media:enc=utf8;ext=txt;text=prose"'
+    prompt = {"media_urn": "media:enc=utf8;text=prose", "name": "prompt", "required": True,
+              "sources": [{"stdin": "media:enc=utf8;text=prose"}]}
 
     def model(name, default=None):
         arg = {"media_urn": "media:candle;enc=utf8;llm;model-spec", "name": name, "required": False,

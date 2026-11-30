@@ -170,7 +170,7 @@ def test_579_rule2_empty_sources():
 def test_580_rule3_different_stdin_urns():
     urn = CapUrn.from_string(_test_urn_with_input("type=test;cap"))
     cap = Cap(urn, "Test Capability", ["test-command"])
-    cap.add_arg(CapArg(MEDIA_STRING, "input", True, [StdinSource("media:enc=utf8;ext=txt;plain-text")]))
+    cap.add_arg(CapArg(MEDIA_STRING, "input", True, [StdinSource("media:enc=utf8;ext=txt;text=prose")]))
     cap.add_arg(CapArg(MEDIA_INTEGER, "arg1", True, [StdinSource("media:")]))
 
     with pytest.raises(InvalidCapSchemaError) as exc_info:
@@ -312,7 +312,7 @@ def test_590_cli_flag_only_args():
 def test_1294_rule15_void_input_with_stdin():
     urn = CapUrn.from_string(_test_urn("type=test;cap"))
     cap = Cap(urn, "Test Capability", ["test-command"])
-    cap.add_arg(CapArg(MEDIA_STRING, "input", True, [StdinSource("media:enc=utf8;ext=txt;plain-text")]))
+    cap.add_arg(CapArg(MEDIA_STRING, "input", True, [StdinSource("media:enc=utf8;ext=txt;text=prose")]))
 
     with pytest.raises(InvalidCapSchemaError) as exc_info:
         validate_cap_args(cap)

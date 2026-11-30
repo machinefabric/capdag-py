@@ -319,7 +319,7 @@ def test_1899_media_def_resolves_to_versioned_object_path_under_manifest():
     # 1. Object-path rule: the charter's definition location, at the defver.
     locations = _layout_locations("https://fabric.example.test")
     cache = Path("/tmp/capdag-test-cache-0144")
-    urn = "media:enc=utf8;ext=md;plain-text"
+    urn = "media:enc=utf8;ext=md;text=prose"
     digest = _hashlib.sha256(urn.encode("utf-8")).hexdigest()
 
     versioned, _ = _definition_url_and_cache_path(cache, locations, "media", urn, 1)
@@ -627,7 +627,7 @@ def test_12816_a_caps_media_footprint_covers_every_output_and_accepted_type(tmp_
         "media:enc=utf8;rest",
         "media:",
     ])
-    got = registry._collect_referenced_media_urns(cap)
+    got = [shape for _, shape in registry._collect_referenced_media_urns(cap)]
     assert sorted(got) == expected, "each once, the universal type included"
 
     cap.add_output(CapOutput("not a urn", "broken", "broken"))

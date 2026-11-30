@@ -35,7 +35,7 @@ MEDIA_STRING = "media:enc=utf8"
 # reads text as language (summarizing, classifying, embedding, prompting a
 # model) takes; every prose file type, document page, digitized text and image
 # description conforms to it, and source code, markup and serialized data do not.
-MEDIA_PLAIN_TEXT = "media:enc=utf8;plain-text"
+MEDIA_PLAIN_TEXT = "media:enc=utf8;text=prose"
 # Media URN for integer type — numeric (math ops valid), scalar by default
 MEDIA_INTEGER = "media:integer;numeric"
 # Media URN for number type — numeric, scalar by default
@@ -119,13 +119,13 @@ MEDIA_EPUB = "media:document;ext=epub"
 
 # Text format types (PRIMARY naming - type IS the format)
 # Media URN for Markdown text
-MEDIA_MD = "media:enc=utf8;ext=md;plain-text"
+MEDIA_MD = "media:enc=utf8;ext=md;text=prose"
 # Media URN for plain text
-MEDIA_TXT = "media:enc=utf8;ext=txt;plain-text"
+MEDIA_TXT = "media:enc=utf8;ext=txt;text=prose"
 # Media URN for reStructuredText
-MEDIA_RST = "media:enc=utf8;ext=rst;plain-text"
+MEDIA_RST = "media:enc=utf8;ext=rst;text=prose"
 # Media URN for log files
-MEDIA_LOG = "media:enc=utf8;ext=log;plain-text"
+MEDIA_LOG = "media:enc=utf8;ext=log;text=prose"
 # Media URN for HTML documents
 MEDIA_HTML = "media:enc=utf8;ext=html"
 # Media URN for XML documents
@@ -154,8 +154,8 @@ MEDIA_CSV_LIST = "media:enc=utf8;fmt=csv;list;record"
 # `is_sequence`, not on URN tags.
 MEDIA_FILE_PATH = "media:enc=utf8;file-path"
 
-# Media URN for extracted page text
-MEDIA_TEXTABLE_PAGE = "media:enc=utf8;ext=txt;page;plain-text"
+# Media URN for a single page of prose extracted from a document, as content
+MEDIA_TEXTABLE_PAGE = "media:enc=utf8;page;text=prose"
 
 # Semantic text input types - distinguished by their purpose/context
 # Media URN for model spec (provider:model format, HuggingFace name, etc.)
@@ -223,11 +223,10 @@ MEDIA_AVAILABILITY_OUTPUT = "media:enc=utf8;fmt=json;model-availability;record"
 MEDIA_PATH_OUTPUT = "media:enc=utf8;fmt=json;model-path;record"
 # Media URN for embedding vector output - record structure
 MEDIA_EMBEDDING_VECTOR = "media:embedding-vector;enc=utf8;fmt=json;record"
-# Media URN for vision inference output — a concrete textable terminal.
-# Carries `image-description` (the kind of plain text a vision model writes),
-# `plain-text` (text written to be read, so every cap that reads text as
-# language accepts it), and `ext=txt` (binds the URN to the `.txt` extension).
-MEDIA_IMAGE_DESCRIPTION = "media:enc=utf8;ext=txt;image-description;plain-text"
+# Media URN for a vision model's description of an image, as content: prose
+# (`text=prose`, so every cap that reads text as language accepts it) whose
+# kind is `text-kind=image-description`. No file type carries a text kind.
+MEDIA_IMAGE_DESCRIPTION = "media:enc=utf8;text=prose;text-kind=image-description"
 # Media URN for a transcript - the JSON record a transcription produces
 MEDIA_TRANSCRIPT_OUTPUT = "media:enc=utf8;fmt=json;record;transcript"
 # Media URN for decision output (Make Decision) - matches CATALOG
@@ -257,18 +256,19 @@ def file_media_urn_for_ext(ext: str) -> str:
     return f"media:ext={ext}"
 
 
-# The file extensions whose content is plain text — prose written to be read
-# rather than code, markup or data to be parsed. A UTF-8 file of one of these
-# types also carries `plain-text`, as the fabric's `plain-text` dim declares.
+# The file extensions whose content is prose — text written to be read rather
+# than code, markup or data to be parsed. A UTF-8 file of one of these types
+# carries `text=prose`, as the fabric's `text` dim declares (a `.txt` is prose
+# by presumption; its bytes may prove it pip requirements instead).
 PLAIN_TEXT_EXTENSIONS = ("txt", "md", "rst", "asciidoc", "org", "log")
 
 
 def text_media_urn_for_ext(ext: str) -> str:
     """Helper to build a UTF-8 text file media URN for a given extension
     (media:enc=utf8;ext=html; a prose type is plain text besides:
-    media:enc=utf8;ext=md;plain-text)."""
+    media:enc=utf8;ext=md;text=prose)."""
     if ext in PLAIN_TEXT_EXTENSIONS:
-        return f"media:enc=utf8;ext={ext};plain-text"
+        return f"media:enc=utf8;ext={ext};text=prose"
     return f"media:enc=utf8;ext={ext}"
 
 

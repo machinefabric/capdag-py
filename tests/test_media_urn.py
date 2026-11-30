@@ -178,15 +178,15 @@ def test_073_extension_helpers():
     assert file_urn.extension() == "dat"
     assert file_urn.get_tag("enc") is None
 
-    # Text file with extension — carries enc=utf8 + ext, and a prose type is plain text besides
+    # Text file with extension — carries enc=utf8 + ext, and a prose type is prose besides
     text_ext = text_media_urn_for_ext("txt")
     text_urn = MediaUrn.from_string(text_ext)
     assert text_urn.extension() == "txt"
     assert text_urn.exact_value("enc") == "utf8"
-    assert text_urn.has_marker_tag("plain-text")
+    assert text_urn.exact_value("text") == "prose"
     assert text_ext == MEDIA_TXT
     html_ext = text_media_urn_for_ext("html")
-    assert not MediaUrn.from_string(html_ext).has_marker_tag("plain-text")  # markup, not plain text
+    assert MediaUrn.from_string(html_ext).get_tag("text") is None  # markup, not a text
     assert html_ext == MEDIA_HTML
 
     # Image with extension
@@ -210,8 +210,8 @@ def test_1973_plain_text_and_utf8_strings():
         MEDIA_RST,
         MEDIA_LOG,
         MEDIA_TEXTABLE_PAGE,
-        "media:digitized;enc=utf8;ext=txt;plain-text",
-        "media:enc=utf8;ext=txt;image-description;plain-text",
+        "media:enc=utf8;text=prose;text-kind=digitized",
+        "media:enc=utf8;text=prose;text-kind=image-description",
     ):
         assert MediaUrn.from_string(urn).conforms_to(plain), f"{urn} is plain text"
     for urn in (MEDIA_STRING, MEDIA_HTML, MEDIA_JSON, MEDIA_YAML, MEDIA_CSV, "media:code;enc=utf8;python"):
@@ -232,7 +232,7 @@ def test_074_media_urn_matching():
     assert pdf_listing.conforms_to(top_requirement)
 
     # A Markdown file conforms to bare UTF-8 text: it carries enc=utf8 and adds ext and plain-text.
-    md_listing = MediaUrn.from_string("media:enc=utf8;ext=md;plain-text")
+    md_listing = MediaUrn.from_string("media:enc=utf8;ext=md;text=prose")
     md_requirement = MediaUrn.from_string("media:enc=utf8")
     assert md_listing.conforms_to(md_requirement)
 
@@ -297,7 +297,7 @@ def test_304_media_availability_output_constant():
     assert urn is not None
     assert urn.exact_value("fmt") == "json"  # a JSON record
     assert urn.exact_value("enc") == "utf8"  # a JSON record is UTF-8
-    assert not urn.has_marker_tag("plain-text")  # and not plain text
+    assert urn.get_tag("text") is None  # and not a text
     assert urn.is_record()
 
 
@@ -307,7 +307,7 @@ def test_305_media_path_output_constant():
     assert urn is not None
     assert urn.exact_value("fmt") == "json"  # a JSON record
     assert urn.exact_value("enc") == "utf8"  # a JSON record is UTF-8
-    assert not urn.has_marker_tag("plain-text")  # and not plain text
+    assert urn.get_tag("text") is None  # and not a text
     assert urn.is_record()
 
 

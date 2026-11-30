@@ -20,10 +20,10 @@ from capdag.planner.policy import ON_ERROR_ABSENT, StepPolicy
 
 from tests.definitions import complete_cap
 
-EXTRACT = 'cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;plain-text"'
-SUMMARIZE = 'cap:in="media:enc=utf8;ext=txt;plain-text";summarize;out="media:enc=utf8;summary"'
+EXTRACT = 'cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;text=prose"'
+SUMMARIZE = 'cap:in="media:enc=utf8;ext=txt;text=prose";summarize;out="media:enc=utf8;summary"'
 CONCAT = 'cap:in="media:enc=utf8";concat;out="media:enc=utf8;joined"'
-SPLIT = 'cap:in="media:enc=utf8;ext=txt;plain-text";split;out="media:enc=utf8;head"'
+SPLIT = 'cap:in="media:enc=utf8;ext=txt;text=prose";split;out="media:enc=utf8;head"'
 NOW = 'cap:in="media:void";now;out="media:stamp"'
 CONTEXT = "media:context;enc=utf8"
 REST = "media:enc=utf8;rest"
@@ -94,11 +94,11 @@ def test_1161_a_plan_converts_to_steps_with_their_inputs_and_outputs():
         StepInput(stream_urn="media:document;ext=pdf", source=StepSource.of_node("doc")),
     ]
     assert extract.outputs == []
-    assert extract.out_media == "media:enc=utf8;ext=txt;plain-text"
+    assert extract.out_media == "media:enc=utf8;ext=txt;text=prose"
 
     summarize = _step(graph, "summarize")
     assert summarize.inputs == [
-        StepInput(stream_urn="media:enc=utf8;ext=txt;plain-text", source=StepSource.of_node("extract")),
+        StepInput(stream_urn="media:enc=utf8;ext=txt;text=prose", source=StepSource.of_node("extract")),
         StepInput(stream_urn=CONTEXT, source=StepSource.of_node("now")),
     ]
 
@@ -135,7 +135,7 @@ def test_1161_a_plan_converts_to_steps_with_their_inputs_and_outputs():
     assert alone.nodes == {
         "split": "media:enc=utf8;head",
         "split.rest": REST,
-        "extract": "media:enc=utf8;ext=txt;plain-text",
+        "extract": "media:enc=utf8;ext=txt;text=prose",
     }
     # And a step that reads a step's other output from outside the graph is
     # given it under that output's own type.
@@ -207,7 +207,7 @@ def test_771_a_step_no_invocation_can_be_given_is_refused():
 
     refused(
         lambda plan: plan.add_edge(MachinePlanEdge.direct("now", "summarize")),
-        "step 'summarize' is wired twice on input stream 'media:enc=utf8;ext=txt;plain-text'",
+        "step 'summarize' is wired twice on input stream 'media:enc=utf8;ext=txt;text=prose'",
     )
     refused(
         # The same arg, its tags in another order.
@@ -252,7 +252,7 @@ def test_771_a_step_no_invocation_can_be_given_is_refused():
     assert "mystery" in missing.value.cap_urn
     # A step the graph only reads from is looked up too.
     reading = _plan()
-    reading.add_node(MachineNode.cap("mystery", 'cap:in="media:x";mystery;out="media:enc=utf8;ext=txt;plain-text"'))
+    reading.add_node(MachineNode.cap("mystery", 'cap:in="media:x";mystery;out="media:enc=utf8;ext=txt;text=prose"'))
     reading.edges[:] = [edge for edge in reading.edges if (edge.from_node, edge.to_node) != ("extract", "split")]
     reading.add_edge(MachinePlanEdge.direct("mystery", "split"))
     with pytest.raises(CapNotFoundError) as missing:

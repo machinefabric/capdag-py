@@ -485,7 +485,7 @@ def test_332_cartridge_repo_client_get_cartridge():
 def test_333_cartridge_repo_client_get_all_caps():
     repo = CartridgeRepo(3600)
     cap1 = 'cap:in="media:document;ext=pdf";disbind;out="media:disbound-page;enc=utf8;list"'
-    cap2 = 'cap:in="media:enc=utf8;ext=txt;plain-text";disbind;out="media:disbound-page;enc=utf8;list"'
+    cap2 = 'cap:in="media:enc=utf8;ext=txt;text=prose";disbind;out="media:disbound-page;enc=utf8;list"'
     repo.update_cache(
         "https://example.com/cartridges",
         CartridgeRegistryResponse(

@@ -294,7 +294,7 @@ def test_8064_sequence_consumer_never_follows_foreach_directly():
     graph.add_cap(
         _make_test_cap(
             "media:enc=utf8",
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
             "concat",
             "Concat Text",
             input_is_sequence=True,
@@ -313,7 +313,7 @@ def test_8064_sequence_consumer_never_follows_foreach_directly():
 
     paths = graph.find_paths_to_exact_target(
         _media("media:enc=utf8;page"),
-        _media("media:enc=utf8;ext=txt;plain-text"),
+        _media("media:enc=utf8;ext=txt;text=prose"),
         True,
         4,
         20,
@@ -711,7 +711,7 @@ async def test_7286_a_synced_graph_plans_from_a_file_type_the_cache_does_not_hol
     from tests.stub_registry import Answer, StubRegistry
 
     draft_urn = "media:enc=utf8;ext=tdraft;test-draft"
-    output_urn = "media:enc=utf8;ext=txt;plain-text;test-output"
+    output_urn = "media:enc=utf8;ext=txt;test-output;text=prose"
     draft = _media(draft_urn)
     draft_path = f"/media/{key_hash(str(draft))}/1.json"
     draft_def = json.dumps(
@@ -1013,7 +1013,7 @@ def test_1154_sync_from_caps():
 # Tests ported from Rust planner/live_cap_fab.rs (1111-1120)
 # =============================================================================
 
-# TEST1111: ForEach works for user-provided list sources not in the graph. This is the original bug — media:enc=utf8;ext=txt;list;plain-text is a user import source, not a cap output. Previously, no ForEach edge existed for it because insert_cardinality_transitions() only pre-computed edges for cap outputs. With dynamic synthesis, ForEach is available for ANY list source.
+# TEST1111: ForEach works for user-provided list sources not in the graph. This is the original bug — media:enc=utf8;ext=txt;list;text=prose is a user import source, not a cap output. Previously, no ForEach edge existed for it because insert_cardinality_transitions() only pre-computed edges for cap outputs. With dynamic synthesis, ForEach is available for ANY list source.
 def test_1111_foreach_for_user_provided_list_source():
     graph = LiveCapFab()
 
@@ -1024,10 +1024,10 @@ def test_1111_foreach_for_user_provided_list_source():
         "make-decision",
         "Make Decision",
     )
-    graph.sync_from_caps([make_decision], _all_bookends([make_decision]) | {_media("media:enc=utf8;ext=txt;list;plain-text")})
+    graph.sync_from_caps([make_decision], _all_bookends([make_decision]) | {_media("media:enc=utf8;ext=txt;list;text=prose")})
 
     # Source is a user-provided list that no cap outputs
-    source = _media("media:enc=utf8;ext=txt;list;plain-text")
+    source = _media("media:enc=utf8;ext=txt;list;text=prose")
     target = _media("media:decision;enc=utf8;fmt=json;record")
 
     # User provides multiple files → is_sequence=True
@@ -1048,7 +1048,7 @@ def test_1111_foreach_for_user_provided_list_source():
 
     assert path is not None, (
         "Should find path: ForEach → make_decision. "
-        "User-provided list source media:enc=utf8;ext=txt;list;plain-text must be iterable. "
+        "User-provided list source media:enc=utf8;ext=txt;list;text=prose must be iterable. "
         f"Found {len(paths)} paths: {[p.description for p in paths]}"
     )
 
@@ -1224,19 +1224,19 @@ def test_1118_no_foreach_without_cap_consumers():
 
 # TEST1119: Strand::knit returns a single-strand Machine via the new resolver. Smoke test the registry-threaded API end-to-end.
 def test_1119_strand_knit_with_registry_returns_single_strand_machine():
-    cap = _make_test_cap("media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text", "extract", "Extract")
+    cap = _make_test_cap("media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose", "extract", "Extract")
     registry = FabricRegistry.new_for_test()
     registry.add_caps_to_cache([cap])
 
     cap_urn = CapUrn.from_string(
-        'cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;plain-text"'
+        'cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose"'
     )
     strand = Strand(
         steps=[
             StrandStep(
                 step_type=StrandStepType.CAP,
                 from_spec=_media("media:document;ext=pdf"),
-                to_spec=_media("media:enc=utf8;ext=txt;plain-text"),
+                to_spec=_media("media:enc=utf8;ext=txt;text=prose"),
                 cap_urn=cap_urn,
                 step_title="Extract",
                 specificity_val=0,
@@ -1246,7 +1246,7 @@ def test_1119_strand_knit_with_registry_returns_single_strand_machine():
             )
         ],
         source_media_urn=_media("media:document;ext=pdf"),
-        target_media_urn=_media("media:enc=utf8;ext=txt;plain-text"),
+        target_media_urn=_media("media:enc=utf8;ext=txt;text=prose"),
         total_steps=1,
         cap_step_count=1,
         description="pdf to txt",
@@ -1269,14 +1269,14 @@ def test_1120_strand_knit_unknown_cap_fails_hard():
     # Note: no caps added to the registry.
 
     cap_urn = CapUrn.from_string(
-        'cap:ghost;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;plain-text"'
+        'cap:ghost;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose"'
     )
     strand = Strand(
         steps=[
             StrandStep(
                 step_type=StrandStepType.CAP,
                 from_spec=_media("media:document;ext=pdf"),
-                to_spec=_media("media:enc=utf8;ext=txt;plain-text"),
+                to_spec=_media("media:enc=utf8;ext=txt;text=prose"),
                 cap_urn=cap_urn,
                 step_title="Ghost",
                 specificity_val=0,
@@ -1286,7 +1286,7 @@ def test_1120_strand_knit_unknown_cap_fails_hard():
             )
         ],
         source_media_urn=_media("media:document;ext=pdf"),
-        target_media_urn=_media("media:enc=utf8;ext=txt;plain-text"),
+        target_media_urn=_media("media:enc=utf8;ext=txt;text=prose"),
         total_steps=1,
         cap_step_count=1,
         description="ghost strand",
@@ -1301,7 +1301,7 @@ def _split_caps():
     """`split` takes text; its main output `head`, another output `rest`, a
     sequence output `parts`, and an output `same` that carries the input
     unchanged. And `count`, which takes `rest`."""
-    split = _make_test_cap("media:enc=utf8;ext=txt;plain-text", "media:enc=utf8;head", "split", "Split")
+    split = _make_test_cap("media:enc=utf8;ext=txt;text=prose", "media:enc=utf8;head", "split", "Split")
     split.set_outputs([
         CapOutput("media:enc=utf8;head", "head", "the head"),
         CapOutput("media:enc=utf8;rest", "rest", "the rest"),
@@ -1327,7 +1327,7 @@ def _text_step(cap: Cap, output_urn, to: str) -> StrandStep:
 def _strand(steps):
     return Strand(
         steps=steps,
-        source_media_urn=_media("media:enc=utf8;ext=txt;plain-text"),
+        source_media_urn=_media("media:enc=utf8;ext=txt;text=prose"),
         target_media_urn=steps[-1].to_spec,
         total_steps=len(steps),
         cap_step_count=len(steps),
@@ -1344,7 +1344,7 @@ def test_12847_a_caps_other_outputs_are_reachable_by_planning():
     graph.set_bookends(_all_bookends([split, count]))
     assert graph.stats()[1] == 4, "split: head, rest, parts; count: one"
 
-    text = _media("media:enc=utf8;ext=txt;plain-text")
+    text = _media("media:enc=utf8;ext=txt;text=prose")
 
     def only_step(target: str) -> StrandStep:
         paths = graph.find_paths_to_exact_target(text, _media(target), False, 3, 10)
@@ -1407,7 +1407,7 @@ def test_12877_a_sink_is_never_a_step_of_a_path():
     from capdag.standard.caps import discard_cap
 
     discard = discard_cap()
-    render = _make_test_cap("media:enc=utf8;ext=txt;plain-text", "media:ext=png;image", "render", "Render")
+    render = _make_test_cap("media:enc=utf8;ext=txt;text=prose", "media:ext=png;image", "render", "Render")
     thumbnail = _make_test_cap("media:", "media:ext=png;image", "thumbnail", "Thumbnail")
     graph = LiveCapFab()
     graph.add_cap(discard)
@@ -1417,7 +1417,7 @@ def test_12877_a_sink_is_never_a_step_of_a_path():
     assert graph.stats()[1] == 2, "the sink adds no edge"
 
     paths = graph.find_paths_to_exact_target(
-        _media("media:enc=utf8;ext=txt;plain-text"), _media("media:ext=png;image"), False, 4, 50
+        _media("media:enc=utf8;ext=txt;text=prose"), _media("media:ext=png;image"), False, 4, 50
     )
     titles = [[step.title() for step in path.steps] for path in paths]
     assert len(paths) == 2, f"render, and thumbnail on the text itself: {titles}"

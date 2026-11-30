@@ -319,7 +319,7 @@ def _create_test_media_registry(tmp_path: Path) -> FabricRegistry:
         extensions=["json"],
     ))
     registry.add_spec(StoredMediaDef(
-        urn="media:enc=utf8;ext=txt;list;plain-text",
+        urn="media:enc=utf8;ext=txt;list;text=prose",
         media_type="text/plain",
         title="Text",
         extensions=["txt"],

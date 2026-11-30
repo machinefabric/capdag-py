@@ -5,7 +5,7 @@ from tagged_urn import absent, present
 
 
 def _pages() -> CapUrn:
-    return CapUrn.from_string('cap:disbind;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;page;plain-text"')
+    return CapUrn.from_string('cap:disbind;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose"')
 
 
 def _to_jpeg() -> CapUrn:

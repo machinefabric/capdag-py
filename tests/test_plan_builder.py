@@ -112,7 +112,7 @@ def test_992_different_ops_same_types_not_duplicates():
 def test_993_same_op_different_input_types_not_duplicates():
     caps = [
         _make_test_cap("extract-metadata", "media:document;ext=pdf", "media:enc=utf8;file-metadata;record", "Extract PDF Metadata"),
-        _make_test_cap("extract-metadata", "media:enc=utf8;ext=txt;plain-text", "media:enc=utf8;file-metadata;record", "Extract TXT Metadata"),
+        _make_test_cap("extract-metadata", "media:enc=utf8;ext=txt;text=prose", "media:enc=utf8;file-metadata;record", "Extract TXT Metadata"),
     ]
 
     assert MachinePlanBuilder.check_for_duplicate_caps(caps) == 2
@@ -133,8 +133,8 @@ def test_1462_a_step_token_cannot_be_empty():
     with pytest.raises(StepTokenError):
         StrandStep(
             step_type=StrandStepType.FOR_EACH,
-            from_spec=MediaUrn.from_string("media:ext=txt;plain-text;text"),
-            to_spec=MediaUrn.from_string("media:ext=txt;plain-text;text"),
+            from_spec=MediaUrn.from_string("media:ext=txt;text=prose;text"),
+            to_spec=MediaUrn.from_string("media:ext=txt;text=prose;text"),
             token_id="",
         )
 

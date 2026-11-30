@@ -155,8 +155,8 @@ def test_1188_resolve_strand_no_cap_steps_fails_hard():
 # TEST1187: Strand resolution fails when a referenced cap is not found in the registry.
 def test_1187_unknown_cap_error_when_not_in_registry():
     reg = _registry_with([])  # empty registry
-    cap_urn = _cap_urn("cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\"")
-    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;plain-text")]
+    cap_urn = _cap_urn("cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\"")
+    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;text=prose")]
     wirings = [_wiring(cap_urn, [0], 1)]
     with pytest.raises(UnknownCapError) as exc_info:
         resolve_pre_interned(nodes, [], wirings, reg, 0)
@@ -165,12 +165,12 @@ def test_1187_unknown_cap_error_when_not_in_registry():
 
 # TEST1184: Resolving a strand with one cap produces one resolved machine edge.
 def test_1184_single_edge_strand_resolves_correctly():
-    cap_urn_str = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap_urn_str = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap])
 
     strand = _strand_with_cap_steps([
-        (cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text"),
+        (cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose"),
     ])
     ms = resolve_strand(strand, reg, 0)
 
@@ -181,28 +181,28 @@ def test_1184_single_edge_strand_resolves_correctly():
 
     # Input anchor should be media:document;ext=pdf
     assert ms.nodes()[ms.input_anchor_ids()[0]].is_equivalent(_media("media:document;ext=pdf"))
-    # Output anchor should be media:enc=utf8;ext=txt;plain-text
-    assert ms.nodes()[ms.output_anchor_ids()[0]].is_equivalent(_media("media:enc=utf8;ext=txt;plain-text"))
+    # Output anchor should be media:enc=utf8;ext=txt;text=prose
+    assert ms.nodes()[ms.output_anchor_ids()[0]].is_equivalent(_media("media:enc=utf8;ext=txt;text=prose"))
 
 
 # TEST6709: Resolving a strand with two chained caps shares the intermediate node.
 def test_6709_two_step_chain_shares_intermediate_node():
-    urn1 = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\""
+    urn1 = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\""
     urn2 = "cap:in=\"media:enc=utf8\";embed;out=\"media:vec;record\""
-    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     cap2 = _simple_cap(urn2, "media:enc=utf8", "media:vec;record")
     reg = _registry_with([cap1, cap2])
 
     strand = _strand_with_cap_steps([
-        (urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text"),
-        (urn2, "media:enc=utf8;ext=txt;plain-text", "media:vec;record"),
+        (urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose"),
+        (urn2, "media:enc=utf8;ext=txt;text=prose", "media:vec;record"),
     ])
     ms = resolve_strand(strand, reg, 0)
 
     assert len(ms.edges()) == 2
     # In a chain: node 0=source, node 1=intermediate (shared), node 2=final output.
     # But the intermediate may be one node (reused) depending on is_comparable.
-    # media:enc=utf8;ext=txt;plain-text is_comparable to media:enc=utf8 → reused.
+    # media:enc=utf8;ext=txt;text=prose is_comparable to media:enc=utf8 → reused.
     # So: node 0=pdf, node 1=enc=utf8;ext=txt (output of cap1, input refinement of cap2), node 2=vec;record
     assert len(ms.nodes()) == 3
 
@@ -219,11 +219,11 @@ def test_6709_two_step_chain_shares_intermediate_node():
 
 # TEST1155: Building a machine from one strand produces one strand with one resolved edge.
 def test_1155_from_strand_produces_single_strand_machine():
-    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap])
 
-    strand = _strand_with_cap_steps([(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
+    strand = _strand_with_cap_steps([(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
     m = Machine.from_strand(strand, reg)
 
     assert m.strand_count() == 1
@@ -233,14 +233,14 @@ def test_1155_from_strand_produces_single_strand_machine():
 
 # TEST1156: Building from multiple strands keeps them disjoint and preserves input strand order.
 def test_1156_from_strands_keeps_strands_disjoint():
-    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
+    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
     urn2 = "cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\""
-    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     cap2 = _simple_cap(urn2, "media:enc=utf8", "media:vec;record")
     reg = _registry_with([cap1, cap2])
 
-    s1 = _strand_with_cap_steps([(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
-    s2 = _strand_with_cap_steps([(urn2, "media:enc=utf8;ext=txt;plain-text", "media:vec;record")])
+    s1 = _strand_with_cap_steps([(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
+    s2 = _strand_with_cap_steps([(urn2, "media:enc=utf8;ext=txt;text=prose", "media:vec;record")])
     m = Machine.from_strands([s1, s2], reg)
 
     assert m.strand_count() == 2
@@ -261,14 +261,14 @@ def test_1157_from_strands_empty_raises_no_capability_steps():
 
 # TEST1158: Machine equivalence is strict about strand order and rejects reordered strands.
 def test_1158_machine_is_equivalent_strict_positional_order_matters():
-    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
+    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
     urn2 = "cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\""
-    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     cap2 = _simple_cap(urn2, "media:enc=utf8", "media:vec;record")
     reg = _registry_with([cap1, cap2])
 
-    s1 = _strand_with_cap_steps([(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
-    s2 = _strand_with_cap_steps([(urn2, "media:enc=utf8;ext=txt;plain-text", "media:vec;record")])
+    s1 = _strand_with_cap_steps([(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
+    s2 = _strand_with_cap_steps([(urn2, "media:enc=utf8;ext=txt;text=prose", "media:vec;record")])
 
     forward = Machine.from_strands([s1, s2], reg)
     reversed_ = Machine.from_strands([s2, s1], reg)
@@ -282,11 +282,11 @@ def test_1158_machine_is_equivalent_strict_positional_order_matters():
 
 # TEST1159: MachineStrand equivalence accepts two separately built but structurally identical strands.
 def test_1159_strand_is_equivalent_consistent_node_bijection():
-    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap])
 
-    strand = _strand_with_cap_steps([(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
+    strand = _strand_with_cap_steps([(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
     m1 = Machine.from_strand(strand, reg)
     m2 = Machine.from_strand(strand, reg)
 
@@ -297,7 +297,7 @@ def test_1159_strand_is_equivalent_consistent_node_bijection():
 def test_6703_match_sources_to_args_single_trivial():
     sources = [_media("media:document;ext=pdf")]
     args = [_media("media:document;ext=pdf")]
-    cap_urn_str = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\""
+    cap_urn_str = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\""
 
     pairs = _match(sources, args)
 
@@ -359,14 +359,14 @@ def test_1308_cyclic_strand_fails_hard():
 
     Cycle: node 0 → cap A → node 1 → cap B → node 0
     """
-    urn_a = "cap:in=\"media:document;ext=pdf\";op-a;out=\"media:enc=utf8;ext=txt;plain-text\""
-    urn_b = "cap:in=\"media:enc=utf8;ext=txt;plain-text\";op-b;out=\"media:document;ext=pdf\""
+    urn_a = "cap:in=\"media:document;ext=pdf\";op-a;out=\"media:enc=utf8;ext=txt;text=prose\""
+    urn_b = "cap:in=\"media:enc=utf8;ext=txt;text=prose\";op-b;out=\"media:document;ext=pdf\""
 
-    cap_a = _simple_cap(urn_a, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
-    cap_b = _simple_cap(urn_b, "media:enc=utf8;ext=txt;plain-text", "media:document;ext=pdf")
+    cap_a = _simple_cap(urn_a, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
+    cap_b = _simple_cap(urn_b, "media:enc=utf8;ext=txt;text=prose", "media:document;ext=pdf")
     reg = _registry_with([cap_a, cap_b])
 
-    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;plain-text")]
+    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;text=prose")]
     # node 0 -> cap_a -> node 1  and  node 1 -> cap_b -> node 0 (cycle)
     wirings = [
         _wiring(_cap_urn(urn_a), [0], 1),
@@ -396,7 +396,7 @@ def test_1165_parse_machine_unknown_cap_raises_parse_error_with_abstraction_caus
     reg = _registry_with([])  # empty — no caps loaded
 
     notation = (
-        "[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"]\n"
+        "[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"]\n"
         "[doc -> extract -> text]"
     )
 
@@ -411,8 +411,8 @@ def test_1165_parse_machine_unknown_cap_raises_parse_error_with_abstraction_caus
 
 # TEST1309: Parsing a single-cap machine notation produces one strand with one edge.
 def test_1309_parse_machine_single_wiring_one_strand():
-    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap])
 
     notation = (
@@ -429,10 +429,10 @@ def test_1309_parse_machine_single_wiring_one_strand():
 
 # TEST1164: Parsing two disconnected strand definitions yields two separate machine strands.
 def test_1164_parse_machine_disconnected_wirings_become_separate_strands():
-    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    urn2 = "cap:in=media:image;caption;out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
-    cap2 = _simple_cap(urn2, "media:image", "media:enc=utf8;ext=txt;plain-text")
+    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    urn2 = "cap:in=media:image;caption;out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
+    cap2 = _simple_cap(urn2, "media:image", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap1, cap2])
 
     # Two fully disconnected wirings (no shared node names).
@@ -453,9 +453,9 @@ def test_1164_parse_machine_disconnected_wirings_become_separate_strands():
 # =============================================================================
 
 def test_6698_parse_machine_shared_node_name_yields_one_strand():
-    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
+    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
     urn2 = "cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\""
-    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     cap2 = _simple_cap(urn2, "media:enc=utf8", "media:vec;record")
     reg = _registry_with([cap1, cap2])
 
@@ -522,14 +522,14 @@ def test_1310_strand_equivalence_rejects_mismatched_node_urns():
     The NodeBijection check requires URN-level is_equivalent at both ends of
     every mapped NodeId pair.
     """
-    urn_extract = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\""
-    urn_summarize = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=md;plain-text\""
-    cap_e = _simple_cap(urn_extract, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
-    cap_s = _simple_cap(urn_summarize, "media:document;ext=pdf", "media:enc=utf8;ext=md;plain-text")
+    urn_extract = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\""
+    urn_summarize = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=md;text=prose\""
+    cap_e = _simple_cap(urn_extract, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
+    cap_s = _simple_cap(urn_summarize, "media:document;ext=pdf", "media:enc=utf8;ext=md;text=prose")
     reg = _registry_with([cap_e, cap_s])
 
-    strand_e = _strand_with_cap_steps([(urn_extract, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
-    strand_s = _strand_with_cap_steps([(urn_summarize, "media:document;ext=pdf", "media:enc=utf8;ext=md;plain-text")])
+    strand_e = _strand_with_cap_steps([(urn_extract, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
+    strand_s = _strand_with_cap_steps([(urn_summarize, "media:document;ext=pdf", "media:enc=utf8;ext=md;text=prose")])
 
     m1 = Machine.from_strand(strand_e, reg)
     m2 = Machine.from_strand(strand_s, reg)
@@ -539,8 +539,8 @@ def test_1310_strand_equivalence_rejects_mismatched_node_urns():
 
     # The same step over nodes that differ in one URN: the steps alone do not
     # make two strands one.
-    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;plain-text")]
-    scanned = [_media("media:document;ext=pdf;scanned"), _media("media:enc=utf8;ext=txt;plain-text")]
+    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;text=prose")]
+    scanned = [_media("media:document;ext=pdf;scanned"), _media("media:enc=utf8;ext=txt;text=prose")]
     plain = resolve_pre_interned(nodes, [], [_wiring(_cap_urn(urn_extract), [0], 1)], reg, 0)
     other = resolve_pre_interned(scanned, [], [_wiring(_cap_urn(urn_extract), [0], 1)], reg, 0)
     assert not plain.is_equivalent(other)
@@ -598,8 +598,8 @@ def test_6710_resolve_strand_foreach_sets_is_loop_on_next_cap():
 # =============================================================================
 
 def test_1311_machine_from_string_delegates_to_parse_machine():
-    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap])
 
     notation = (
@@ -637,11 +637,11 @@ def test_6689_abstraction_error_subclass_hierarchy():
 
 def test_1135_strand_node_urn_accessor():
     """TEST1135: MachineStrand.node_urn(id) returns the MediaUrn at that NodeId."""
-    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap])
 
-    strand = _strand_with_cap_steps([(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
+    strand = _strand_with_cap_steps([(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
     ms = Machine.from_strand(strand, reg).strands()[0]
 
     # There are exactly 2 nodes: source (pdf) and target (enc=utf8;ext=txt)
@@ -674,14 +674,14 @@ def test_6691_two_strand_machine_serializes_to_notation():
     """TEST6691: Machine with two strands serializes to a non-empty notation string."""
     import capdag.machine.serializer  # ensure methods are attached
 
-    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    urn2 = "cap:in=media:image;caption;out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
-    cap2 = _simple_cap(urn2, "media:image", "media:enc=utf8;ext=txt;plain-text")
+    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    urn2 = "cap:in=media:image;caption;out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
+    cap2 = _simple_cap(urn2, "media:image", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap1, cap2])
 
-    s1 = _strand_with_cap_steps([(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
-    s2 = _strand_with_cap_steps([(urn2, "media:image", "media:enc=utf8;ext=txt;plain-text")])
+    s1 = _strand_with_cap_steps([(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
+    s2 = _strand_with_cap_steps([(urn2, "media:image", "media:enc=utf8;ext=txt;text=prose")])
     m = Machine.from_strands([s1, s2], reg)
 
     notation = m.to_machine_notation()
@@ -703,7 +703,7 @@ def test_6692_assignment_bindings_sorted_by_slot_urn():
     different binding orderings. Assert the bindings are always sorted.
     """
     # Cap with two stdin args in reverse alphabetical slot order
-    cap_urn_str = "cap:in=\"media:document;ext=pdf\";merge;out=\"media:enc=utf8;ext=txt;plain-text\""
+    cap_urn_str = "cap:in=\"media:document;ext=pdf\";merge;out=\"media:enc=utf8;ext=txt;text=prose\""
     urn = CapUrn.from_string(cap_urn_str)
     cap = Cap.with_description(urn, "Merge", ["merge"], "merge two inputs")
     # Slot B comes before A alphabetically; add them in B, A order.
@@ -717,11 +717,11 @@ def test_6692_assignment_bindings_sorted_by_slot_urn():
         required=True,
         sources=[StdinSource("media:document;ext=pdf")],
     ))
-    cap.add_output(CapOutput("media:enc=utf8;ext=txt;plain-text", "output", "merged output"))
+    cap.add_output(CapOutput("media:enc=utf8;ext=txt;text=prose", "output", "merged output"))
     reg = _registry_with([cap])
 
     # Two source nodes: node 0 = pdf, node 1 = enc=utf8
-    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8"), _media("media:enc=utf8;ext=txt;plain-text")]
+    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8"), _media("media:enc=utf8;ext=txt;text=prose")]
     wirings = [_wiring(_cap_urn(cap_urn_str), [0, 1], 2)]
 
     ms = resolve_pre_interned(nodes, [], wirings, reg, 0)
@@ -785,12 +785,12 @@ def test_1149_machine_parse_error_from_resolution_preserves_variant():
     assert len(parse_err.cause.members) == 2, "the members are carried"
 
 
-_URN_EXTRACT = 'cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;plain-text"'
+_URN_EXTRACT = 'cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose"'
 _URN_EMBED = 'cap:embed;in="media:enc=utf8";out="media:vec;record"'
 
 
 def _pdf_extract_embed_registry() -> "FabricRegistry":
-    cap_e = _simple_cap(_URN_EXTRACT, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap_e = _simple_cap(_URN_EXTRACT, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     cap_b = _simple_cap(_URN_EMBED, "media:enc=utf8", "media:vec;record")
     return _registry_with([cap_e, cap_b])
 
@@ -903,8 +903,8 @@ def test_1172_serialize_two_step_strand_emits_global_aliases_and_node_names():
     import capdag.machine.serializer  # ensure methods are attached
     reg = _pdf_extract_embed_registry()
     strand = _strand_with_cap_steps([
-        (_URN_EXTRACT, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text"),
-        (_URN_EMBED, "media:enc=utf8;ext=txt;plain-text", "media:vec;record"),
+        (_URN_EXTRACT, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose"),
+        (_URN_EMBED, "media:enc=utf8;ext=txt;text=prose", "media:vec;record"),
     ])
     machine = Machine.from_strand(strand, reg)
     notation = machine.to_machine_notation()
@@ -921,8 +921,8 @@ def test_1173_serialize_then_parse_round_trip_preserves_strict_equivalence():
     import capdag.machine.serializer  # ensure methods are attached
     reg = _pdf_extract_embed_registry()
     strand = _strand_with_cap_steps([
-        (_URN_EXTRACT, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text"),
-        (_URN_EMBED, "media:enc=utf8;ext=txt;plain-text", "media:vec;record"),
+        (_URN_EXTRACT, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose"),
+        (_URN_EMBED, "media:enc=utf8;ext=txt;text=prose", "media:vec;record"),
     ])
     m1 = Machine.from_strand(strand, reg)
     notation = m1.to_machine_notation()
@@ -938,8 +938,8 @@ def test_1174_line_based_format_round_trips_to_same_machine():
     import capdag.machine.serializer  # ensure methods are attached
     reg = _pdf_extract_embed_registry()
     strand = _strand_with_cap_steps([
-        (_URN_EXTRACT, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text"),
-        (_URN_EMBED, "media:enc=utf8;ext=txt;plain-text", "media:vec;record"),
+        (_URN_EXTRACT, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose"),
+        (_URN_EMBED, "media:enc=utf8;ext=txt;text=prose", "media:vec;record"),
     ])
     m1 = Machine.from_strand(strand, reg)
     line_based = m1.to_machine_notation_formatted("line-based")
@@ -965,14 +965,14 @@ def test_1176_render_payload_json_includes_strand_with_anchors():
     from capdag.machine.error import UncachedCapError, UncachedMediaDefError
 
     import capdag.machine.serializer  # ensure to_render_payload_json is attached
-    extract_urn = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    embed_urn = "cap:embed;in=\"media:enc=utf8;ext=txt;plain-text\";out=\"media:record;vec\""
-    cap_e = _simple_cap(extract_urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
-    cap_s = _simple_cap(embed_urn, "media:enc=utf8;ext=txt;plain-text", "media:vec;record")
+    extract_urn = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    embed_urn = "cap:embed;in=\"media:enc=utf8;ext=txt;text=prose\";out=\"media:record;vec\""
+    cap_e = _simple_cap(extract_urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
+    cap_s = _simple_cap(embed_urn, "media:enc=utf8;ext=txt;text=prose", "media:vec;record")
     reg = _registry_with([cap_e, cap_s])
     strand = _strand_with_cap_steps([
-        (extract_urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text"),
-        (embed_urn, "media:enc=utf8;ext=txt;plain-text", "media:vec;record"),
+        (extract_urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose"),
+        (embed_urn, "media:enc=utf8;ext=txt;text=prose", "media:vec;record"),
     ])
     machine = Machine.from_strand(strand, reg)
     # No media definition is cached: there is no title for the first node.
@@ -980,7 +980,7 @@ def test_1176_render_payload_json_includes_strand_with_anchors():
         machine.to_render_payload_json(reg)
     titles = {
         "media:document;ext=pdf": "PDF",
-        "media:enc=utf8;ext=txt;plain-text": "Plain Text",
+        "media:enc=utf8;ext=txt;text=prose": "Plain Text",
         "media:vec;record": "Vector",
     }
     for urn, title in titles.items():
@@ -1175,10 +1175,10 @@ def test_7245_a_patch_of_a_complete_thing_is_a_complete_thing():
 
 # TEST1189: Strand resolution keeps canonical anchor ordering stable across equivalent inputs.
 def test_1189_resolve_strand_canonical_anchor_order_is_stable():
-    urn = 'cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;plain-text"'
-    cap = _simple_cap(urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    urn = 'cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;text=prose"'
+    cap = _simple_cap(urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap])
-    strand = _strand_with_cap_steps([(urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
+    strand = _strand_with_cap_steps([(urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
     r1 = resolve_strand(strand, reg, 0)
     r2 = resolve_strand(strand, reg, 0)
     i1 = r1.input_anchors()
@@ -1216,11 +1216,11 @@ def test_1190_resolve_strand_inverse_format_converters_no_cycle():
 # TEST1160: Creating a MachineRun stores the canonical notation and starts in the pending state.
 def test_1160_machine_run_new_stores_canonical_notation():
     import capdag.machine.serializer  # ensure to_machine_notation is attached
-    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap_urn_str = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    cap = _simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     reg = _registry_with([cap])
 
-    strand = _strand_with_cap_steps([(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
+    strand = _strand_with_cap_steps([(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
     machine = Machine.from_strand(strand, reg)
     canonical = machine.to_machine_notation()
     run = MachineRun.new("run-id-1", machine, strand)
@@ -1231,9 +1231,9 @@ def test_1160_machine_run_new_stores_canonical_notation():
 
 # TEST1163: Parsing one connected strand yields a single machine strand with both caps connected by the shared node.
 def test_1163_parse_single_strand_two_caps_connected_via_shared_node():
-    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
+    urn1 = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
     urn2 = "cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\""
-    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    cap1 = _simple_cap(urn1, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     cap2 = _simple_cap(urn2, "media:enc=utf8", "media:vec;record")
     reg = _registry_with([cap1, cap2])
 
@@ -1266,15 +1266,15 @@ def test_1178_match_single_source_picks_unique_arg():
 
 # TEST1185: Resolving a chained strand reuses the intermediate node between adjacent caps.
 def test_1185_resolve_strand_chained_caps_share_intermediate_node():
-    urn_extract = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\""
+    urn_extract = "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\""
     urn_embed = "cap:in=\"media:enc=utf8\";embed;out=\"media:vec;record\""
-    extract = _simple_cap(urn_extract, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
+    extract = _simple_cap(urn_extract, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
     embed = _simple_cap(urn_embed, "media:enc=utf8", "media:vec;record")
     reg = _registry_with([extract, embed])
 
     strand = _strand_with_cap_steps([
-        (urn_extract, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text"),
-        (urn_embed, "media:enc=utf8;ext=txt;plain-text", "media:vec;record"),
+        (urn_extract, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose"),
+        (urn_embed, "media:enc=utf8;ext=txt;text=prose", "media:vec;record"),
     ])
 
     resolved = resolve_strand(strand, reg, 0)
@@ -1407,10 +1407,10 @@ def test_1196_aliased_serialization_uses_alias_and_round_trips():
     import capdag.machine.serializer  # ensure aliased serializer is attached
     from capdag.fabric.registry import StoredAlias
 
-    extract_urn = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\""
-    embed_urn = "cap:embed;in=\"media:enc=utf8;ext=txt;plain-text\";out=\"media:vec;record\""
-    extract_cap = _simple_cap(extract_urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")
-    embed_cap = _simple_cap(embed_urn, "media:enc=utf8;ext=txt;plain-text", "media:vec;record")
+    extract_urn = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\""
+    embed_urn = "cap:embed;in=\"media:enc=utf8;ext=txt;text=prose\";out=\"media:vec;record\""
+    extract_cap = _simple_cap(extract_urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")
+    embed_cap = _simple_cap(embed_urn, "media:enc=utf8;ext=txt;text=prose", "media:vec;record")
     reg = _registry_with([extract_cap, embed_cap])
 
     # Two aliases on the extract cap; "ex" is shorter than "extract-pdf".
@@ -1419,8 +1419,8 @@ def test_1196_aliased_serialization_uses_alias_and_round_trips():
     # No alias for the embed cap -> it must stay a raw URN.
 
     strand = _strand_with_cap_steps([
-        (extract_urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text"),
-        (embed_urn, "media:enc=utf8;ext=txt;plain-text", "media:vec;record"),
+        (extract_urn, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose"),
+        (embed_urn, "media:enc=utf8;ext=txt;text=prose", "media:vec;record"),
     ])
     m1 = Machine.from_strand(strand, reg)
     aliased = m1.to_machine_notation_aliased(reg, "bracketed")
@@ -1737,9 +1737,9 @@ def test_12837_the_resolver_refuses_names_a_definition_does_not_declare():
     from capdag.machine.error import UnknownArgNameError, UnknownOutputNameError
     from capdag.machine.graph import BindingSource
 
-    cap_urn_str = 'cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;plain-text"'
-    reg = _registry_with([_simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;plain-text")])
-    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;plain-text")]
+    cap_urn_str = 'cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;text=prose"'
+    reg = _registry_with([_simple_cap(cap_urn_str, "media:document;ext=pdf", "media:enc=utf8;ext=txt;text=prose")])
+    nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;text=prose")]
 
     def wiring(named, targets) -> PreInternedWiring:
         return PreInternedWiring(

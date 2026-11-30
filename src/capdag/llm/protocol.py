@@ -591,7 +591,7 @@ CAP_EMBEDDINGS_DIMENSIONS = (
 )
 CAP_DESCRIBE_IMAGE = (
     'cap:gguf;in="media:ext=png;image";ml-model;describe-image;'
-    'out="media:enc=utf8;ext=txt;image-description;plain-text";vision'
+    'out="media:enc=utf8;ext=txt;text=prose";vision'
 )
 
 

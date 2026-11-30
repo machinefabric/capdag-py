@@ -77,8 +77,8 @@ def test_1402_gather_ambiguity_and_scalar_pigeonhole_fail_hard():
 
 
 URN_A = 'cap:in="media:document;ext=pdf";op-a;out="media:enc=utf8;page"'
-URN_B = 'cap:in="media:ext=md;plain-text";op-b;out="media:enc=utf8;page"'
-URN_CONCAT = 'cap:in="media:enc=utf8";concat;out="media:enc=utf8;ext=txt;plain-text"'
+URN_B = 'cap:in="media:ext=md;text=prose";op-b;out="media:enc=utf8;page"'
+URN_CONCAT = 'cap:in="media:enc=utf8";concat;out="media:enc=utf8;ext=txt;text=prose"'
 
 
 def _gather_fixture(first_produces_sequence: bool):
@@ -86,18 +86,18 @@ def _gather_fixture(first_produces_sequence: bool):
     wired `(page from a, page from b) -> concat`."""
     cap_a = stdin_cap(URN_A, "op_a", "media:document;ext=pdf", "media:enc=utf8;page")
     cap_a.main_output().is_sequence = first_produces_sequence
-    cap_b = stdin_cap(URN_B, "op_b", "media:ext=md;plain-text", "media:enc=utf8;page")
-    concat = stdin_cap(URN_CONCAT, "concat", "media:enc=utf8", "media:enc=utf8;ext=txt;plain-text")
+    cap_b = stdin_cap(URN_B, "op_b", "media:ext=md;text=prose", "media:enc=utf8;page")
+    concat = stdin_cap(URN_CONCAT, "concat", "media:enc=utf8", "media:enc=utf8;ext=txt;text=prose")
     concat.get_args()[0].is_sequence = True
     registry = registry_of([cap_a, cap_b, concat])
 
     # nodes: 0=pdf, 1=md, 2=page(from a), 3=page(from b), 4=txt
     nodes = [
         media("media:document;ext=pdf"),
-        media("media:ext=md;plain-text"),
+        media("media:ext=md;text=prose"),
         media("media:enc=utf8;page"),
         media("media:enc=utf8;page"),
-        media("media:enc=utf8;ext=txt;plain-text"),
+        media("media:enc=utf8;ext=txt;text=prose"),
     ]
 
     def wiring(token: str, cap_urn: str, sources, target: int) -> PreInternedWiring:
@@ -138,7 +138,7 @@ def test_1403_resolve_gather_emits_n_bindings_on_sequence_arg():
     assert len(strand.output_anchors()) == 1
     # Anchors come by the URN they hold, not by when their node was made.
     assert [anchor.to_string() for anchor in strand.input_anchors()] == [
-        canonical("media:document;ext=pdf"), canonical("media:ext=md;plain-text"),
+        canonical("media:document;ext=pdf"), canonical("media:ext=md;text=prose"),
     ]
     assert strand.input_anchor_ids() == [0, 1]
     # The gather is written as its arg's name once per member, in item order.

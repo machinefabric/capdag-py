@@ -2980,16 +2980,16 @@ def test_841_peer_response_collect_value_rejects_unhandled_logs():
 # TEST678: find_stream with exact equivalent URN (same tags, different order) succeeds
 def test_678_find_stream_equivalent_urn():
     streams = [
-        ("media:enc=utf8;ext=txt;plain-text", b"hello world", None),
+        ("media:enc=utf8;ext=txt;text=prose", b"hello world", None),
     ]
-    result = find_stream(streams, "media:enc=utf8;ext=txt;plain-text")
+    result = find_stream(streams, "media:enc=utf8;ext=txt;text=prose")
     assert result == b"hello world"
 
 
 # TEST679: find_stream with base URN vs full URN fails — is_equivalent is strict This is the root cause of the cartridge_client.rs bug. Sender sent "media:llm-generation-request" but receiver looked for "media:enc=utf8;fmt=json;llm-generation-request;record".
 def test_679_find_stream_base_vs_full_fails():
     streams = [
-        ("media:enc=utf8;ext=txt;plain-text", b"hello", None),
+        ("media:enc=utf8;ext=txt;text=prose", b"hello", None),
     ]
     result = find_stream(streams, "media:enc=utf8")
     assert result is None, "Base URN must not match more specific URN (is_equivalent is strict)"
@@ -2998,7 +2998,7 @@ def test_679_find_stream_base_vs_full_fails():
 # TEST680: require_stream with missing URN returns hard StreamError
 def test_680_require_stream_missing_fails():
     streams = [
-        ("media:enc=utf8;ext=txt;plain-text", b"hello", None),
+        ("media:enc=utf8;ext=txt;text=prose", b"hello", None),
     ]
     with pytest.raises(CartridgeRuntimeError) as exc_info:
         require_stream(streams, "media:binary")
@@ -3008,28 +3008,28 @@ def test_680_require_stream_missing_fails():
 # TEST681: find_stream with multiple streams returns the correct one
 def test_681_find_stream_multiple():
     streams = [
-        ("media:enc=utf8;ext=txt;plain-text", b"text data", None),
+        ("media:enc=utf8;ext=txt;text=prose", b"text data", None),
         ("media:ext=png;image", b"image data", None),
         ("media:enc=utf8;fmt=json", b"json data", None),
     ]
     assert find_stream(streams, "media:ext=png;image") == b"image data"
-    assert find_stream(streams, "media:enc=utf8;ext=txt;plain-text") == b"text data"
+    assert find_stream(streams, "media:enc=utf8;ext=txt;text=prose") == b"text data"
     assert find_stream(streams, "media:enc=utf8;fmt=json") == b"json data"
 
 
 # TEST682: require_stream_str returns UTF-8 string for text data
 def test_682_require_stream_returns_data():
     streams = [
-        ("media:enc=utf8;ext=txt;plain-text", b"hello text", None),
+        ("media:enc=utf8;ext=txt;text=prose", b"hello text", None),
     ]
-    result = require_stream(streams, "media:enc=utf8;ext=txt;plain-text")
+    result = require_stream(streams, "media:enc=utf8;ext=txt;text=prose")
     assert result == b"hello text"
 
 
 # TEST683: find_stream returns None for invalid media URN string (not a parse error — just None)
 def test_683_find_stream_invalid_urn_returns_none():
     streams = [
-        ("media:enc=utf8;ext=txt;plain-text", b"data", None),
+        ("media:enc=utf8;ext=txt;text=prose", b"data", None),
     ]
     found = find_stream(streams, "")
     assert found is None, "Invalid URN must return None, not panic"

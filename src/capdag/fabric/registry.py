@@ -1665,20 +1665,33 @@ class FabricRegistry:
     # Atomic cap fetch — the core of the merged registry
     # -------------------------------------------------------------------------
 
-    def _collect_referenced_media_urns(self, cap: Cap) -> List[str]:
-        """Collect every media URN a cap definition references, the
-        universal type `media:` among them (the fabric defines it like any
-        other media URN). Order is deterministic (in-spec,
-        out-spec, each arg and what it accepts, every output) and
-        de-duplicated."""
-        seen: List[str] = []
+    def _collect_referenced_media_urns(self, cap: Cap) -> List[Tuple[str, str]]:
+        """Every published media definition a cap definition is held with, each
+        once, as ``(reference, shape)``: the shapes of the media URNs it
+        references (in-spec, out-spec, each arg and what it accepts, every
+        output; the universal type ``media:`` among them, since the fabric
+        defines it like any other media URN), in that order.
+
+        A reference resolves to the definition of each shape of its
+        ``reference_base``, cut by ``splits``: ``media:enc=utf8;fmt=json;!ext``
+        refines the published ``media:enc=utf8;fmt=json`` by an absence, and
+        ``media:enc=utf8;text=prose|pip-requirements;!ext`` names one kind for
+        each value, the prose definition and the pip requirements definition.
+        ``reference`` is the URN as the cap writes it, canonical; ``shape`` is
+        the canonical text the manifest pins the definition under."""
+        seen: List[Tuple[str, str]] = []
 
         def push(urn: str) -> None:
             if not urn:
                 return
-            normalized = normalize_media_urn(urn)
-            if normalized not in seen:
-                seen.append(normalized)
+            try:
+                parsed = MediaUrn.from_string(urn)
+            except Exception as e:
+                raise ParseError(f"malformed media URN '{urn}': {e}") from e
+            for shape in parsed.reference_base().splits():
+                shape_text = shape.to_string()
+                if all(held != shape_text for _, held in seen):
+                    seen.append((parsed.to_string(), shape_text))
 
         push(cap.urn.in_spec())
         push(cap.urn.out_spec())
@@ -1734,11 +1747,16 @@ class FabricRegistry:
         cap = await self._fetch_cap_from_registry(urn, defver)
 
         referenced = self._collect_referenced_media_urns(cap)
-        for media_urn in referenced:
+        for reference, media_urn in referenced:
             with self.cache_lock:
                 already_cached = media_urn in self.cached_specs
             if already_cached:
                 continue
+            if media_urn not in self.manifest.media:
+                raise NotFoundError(
+                    f"cap '{normalized_urn}' references media URN '{reference}', "
+                    f"whose shape '{media_urn}' is not in manifest v{self.manifest_version}"
+                )
             await self._fetch_media_def_atomic(media_urn)
 
         # Every dim the cap names, at its pinned version, with the value named.

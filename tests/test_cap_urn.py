@@ -815,15 +815,15 @@ def test_560_with_in_out_spec():
     assert changed_out.out_spec() == "media:string"
 
     # Chain both
-    changed_both = cap.with_in_spec("media:document;ext=pdf").with_out_spec("media:enc=utf8;ext=txt;plain-text")
+    changed_both = cap.with_in_spec("media:document;ext=pdf").with_out_spec("media:enc=utf8;ext=txt;text=prose")
     assert changed_both.in_spec() == "media:document;ext=pdf"
-    assert changed_both.out_spec() == "media:enc=utf8;ext=txt;plain-text"
+    assert changed_both.out_spec() == "media:enc=utf8;ext=txt;text=prose"
 
 
 # TEST561: in_media_urn and out_media_urn parse direction specs into MediaUrn
 def test_561_in_out_media_urn():
     cap = CapUrn.from_string(
-        'cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;plain-text"'
+        'cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;text=prose"'
     )
 
     in_urn = cap.in_media_urn()
