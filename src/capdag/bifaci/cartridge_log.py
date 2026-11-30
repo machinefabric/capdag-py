@@ -146,6 +146,11 @@ class LogFrameHandler(logging.Handler):
         except Exception:
             self.handleError(record)
 
+    def handleError(self, record: logging.LogRecord) -> None:
+        """A record whose LOG frame cannot be sent (its request's output has
+        closed) goes nowhere: a cartridge writes nothing on stderr, and a
+        failure to send a frame never makes another."""
+
 
 def install_cartridge_logging(level: str) -> None:
     """Put the handler that sends this cartridge's records, at ``level`` and

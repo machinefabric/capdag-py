@@ -10,6 +10,7 @@ Socket lifecycle rules:
 """
 
 import json
+import logging
 import io
 import os
 import socket
@@ -909,6 +910,94 @@ def test_422_cartridge_death_sends_err():
 
     assert err_frame[0] is not None, "must receive ERR when cartridge dies with pending request"
     assert err_frame[0].error_code() == "CARTRIDGE_DIED"
+
+
+def _registered_script(host, tmp_path, name, body, cap_urn):
+    """A cartridge process registered on ``host`` whose entry is a shell
+    script with ``body``, handling ``cap_urn``."""
+    entry = tmp_path / name
+    entry.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    entry.chmod(0o755)
+    host.register_cartridge(str(entry), name, "1.0", CartridgeChannel.RELEASE, None, [{
+        "name": "default",
+        "caps": [{"urn": cap_urn, "title": "Test", "aliases": [name], "args": []}],
+        "adapter_urns": [],
+    }])
+
+
+def _first_err(host, cap_urn):
+    """Send the host one REQ for ``cap_urn`` and return the ERR it answers."""
+    hr, hw, pr, pw, hs, ps = make_conn()
+    err_frame = [None]
+
+    def engine():
+        w = FrameWriter(pw)
+        r = FrameReader(pr)
+        req_id = MessageId.new_uuid()
+        w.write(Frame.req(req_id, cap_urn, b"hello", "text/plain"))
+        w.write(Frame.end(req_id))
+        while True:
+            frame = r.read()
+            if frame is None or frame.frame_type == FrameType.ERR:
+                err_frame[0] = frame
+                break
+        close_socks(ps)
+
+    t = threading.Thread(target=engine, daemon=True)
+    t.start()
+    host.run(hr, hw)
+    cleanup(hs, ps)
+    t.join(timeout=30)
+    return err_frame[0]
+
+
+# TEST8081: what a cartridge writes on stderr is logged at debug as it comes,
+# and a start that fails its handshake quotes it: here a cartridge that says
+# why on stderr and exits before its HELLO.
+def test_8081_a_failed_handshake_quotes_the_cartridges_stderr(tmp_path, caplog):
+    from capdag.bifaci import cartridge_log
+
+    host = _policed_host()
+    _registered_script(host, tmp_path, "broken", "echo 'the model file is missing' >&2\nexit 3\n", "cap:broken")
+    with caplog.at_level(logging.DEBUG, logger=cartridge_log.HOST_LOGGER):
+        err = _first_err(host, "cap:broken")
+    assert err is not None and err.error_code() == "SPAWN_FAILED", err
+    assert "handshake failed" in err.error_message(), err.error_message()
+    assert "stderr:\nthe model file is missing" in err.error_message(), err.error_message()
+    assert any(
+        r.levelno == logging.DEBUG and "the model file is missing" in r.getMessage() for r in caplog.records
+    ), [r.getMessage() for r in caplog.records]
+
+
+# TEST8082: a cartridge that dies while it handles a request is reported with
+# what it wrote on stderr as it went: here one that ends its process as a
+# native library's abort would.
+def test_8082_a_cartridges_death_quotes_its_stderr(tmp_path):
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = tmp_path / "dier.py"
+    script.write_text(
+        "import os, sys\n"
+        f"sys.path.insert(0, {root!r})\n"
+        "from tests.test_cartridge_host import simulate_cartridge\n"
+        "from tests.definitions import IDENTITY_CAP_JSON, complete_cap_json\n"
+        "manifest = ('{\"name\":\"dier\",\"version\":\"1.0\",\"channel\":\"release\",\"registry_url\":null,'\n"
+        "            '\"description\":\"Test\",\"cap_groups\":[{\"name\":\"default\",\"caps\":['\n"
+        "            + IDENTITY_CAP_JSON + ',' + complete_cap_json('cap:die') + ']}]}')\n"
+        "def handler(reader, writer):\n"
+        "    reader.read()\n"
+        "    sys.stderr.write('the native library aborted\\n')\n"
+        "    sys.stderr.flush()\n"
+        "    os._exit(101)\n"
+        "simulate_cartridge(sys.stdin.buffer, sys.stdout.buffer, manifest, handler)\n",
+        encoding="utf-8",
+    )
+    host = _policed_host()
+    _registered_script(host, tmp_path, "dier", f"exec '{sys.executable}' '{script}'\n", "cap:die")
+    err = _first_err(host, "cap:die")
+    assert err is not None and err.error_code() == "CARTRIDGE_DIED", err and err.error_message()
+    assert "the native library aborted" in err.error_message(), err.error_message()
 
 
 # TEST423: Multiple cartridges registered with distinct caps route independently
