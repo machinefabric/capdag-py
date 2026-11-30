@@ -2396,7 +2396,8 @@ class FabricRegistry:
         return registry
 
     def add_caps_to_cache(self, caps: List[Cap]) -> None:
-        """Insert caps directly into the in-memory cache (test helper).
+        """Insert caps directly into the in-memory cache (test helper), each
+        keyed by its URN's canonical text.
 
         Records each cap in the manifest at its version. A cap at version 0
         is one no registry has published (a dev cartridge's, or a test
@@ -2406,15 +2407,9 @@ class FabricRegistry:
             for cap in caps:
                 if cap.version == 0:
                     cap.version = self.manifest_version
-                try:
-                    normalized = normalize_cap_urn(cap.urn_string())
-                except ParseError as e:
-                    # Skip a cap with a malformed URN: log and continue the
-                    # batch. Never cache under a raw key, never crash.
-                    _log.warning("add_caps_to_cache: skipping cap: %s", e)
-                    continue
-                self.cached_caps[normalized] = cap
-                self.manifest.caps[normalized] = cap.version
+                urn = cap.urn.to_string()
+                self.cached_caps[urn] = cap
+                self.manifest.caps[urn] = cap.version
 
     def list_media_in_manifest_for_test(self, urn: str, defver: int) -> None:
         """Name a media definition in the manifest without caching it: a test
@@ -2427,22 +2422,18 @@ class FabricRegistry:
             self.manifest_file = None
 
     def add_spec(self, spec: StoredMediaDef) -> None:
-        """Insert a media def directly into the in-memory cache (test helper).
+        """Insert a media def directly into the in-memory cache (test helper),
+        keyed by its URN's canonical text.
 
         Records the spec in the manifest. A spec at version 0 is recorded at
         the pinned manifest version, as :meth:`add_caps_to_cache` records a
-        cap.
+        cap. A spec whose URN does not parse is refused with ``ParseError``,
+        naming it, and nothing is cached.
         """
+        normalized = normalize_media_urn(spec.urn)
         with self.cache_lock:
             if spec.version == 0:
                 spec.version = self.manifest_version
-            try:
-                normalized = normalize_media_urn(spec.urn)
-            except ParseError as e:
-                # Skip a spec with a malformed URN: log and no-op. Never
-                # cache under a raw key, never crash.
-                _log.warning("add_spec: skipping media def: %s", e)
-                return
             self.cached_specs[normalized] = spec
             self.manifest.media[normalized] = spec.version
             # The manifest is no longer the file it was read from.
@@ -2499,16 +2490,27 @@ class FabricRegistry:
             ]
 
     def insert_cached_alias_for_test(self, alias: StoredAlias) -> None:
-        """Insert an alias directly into the in-memory cache and register its
-        defver in the manifest, bypassing the network (test helper)."""
+        """Insert an alias directly into the in-memory cache, held and keyed
+        under its normalized name, and register its defver in the manifest, bypassing
+        the network (test helper). An alias whose name is not an alias name
+        is refused with ``ValidationError``, naming it, and nothing is
+        cached."""
+        try:
+            name = normalize_alias_name(alias.name)
+        except ValueError as e:
+            raise ValidationError(f"invalid alias name: {e}")
         with self.cache_lock:
-            self.cached_aliases[alias.name] = alias
-            self.manifest.aliases[alias.name] = alias.version
+            self.cached_aliases[name] = StoredAlias(name, alias.target, alias.version)
+            self.manifest.aliases[name] = alias.version
 
     def insert_cached_dim_for_test(self, dim: StoredDim) -> None:
         """Insert a dim directly into the in-memory cache and register its
         defver in the manifest, bypassing the network (test helper). Mirrors
-        ``insert_cached_alias_for_test``."""
+        ``insert_cached_alias_for_test``: a dim whose name is not a dim name
+        is refused with ``ValidationError``, naming it, and nothing is
+        cached."""
+        if not is_dim_name(dim.name):
+            raise ValidationError(f"'{dim.name}' is not a dim name")
         with self.cache_lock:
             self.cached_dims[dim.name] = dim
             self.manifest.dims[dim.name] = dim.version
