@@ -2,7 +2,7 @@
 
 Generated from the test catalogue. Edit the tests, not this file.
 
-1454 tests: 1442 numbered, 12 unnumbered.
+1458 tests: 1446 numbered, 12 unnumbered.
 
 ## Numbered
 
@@ -1293,6 +1293,10 @@ Generated from the test catalogue. Edit the tests, not this file.
 | TEST7289 | capdag/capdag-py | python | `test_7289_a_task_the_handler_starts_logs_to_its_request` | tests/test_cartridge_log.py:88 | TEST7289: a task the handler starts logs to the handler's request. |
 | TEST7290 | capdag/capdag-py | python | `test_7290_an_unknown_level_stops_the_cartridge_before_its_handshake` | tests/test_cartridge_log.py:145 | TEST7290: a cartridge started with a level the variable does not name stops before its handshake: it exits failing and sends nothing. |
 | TEST7291 | capdag/capdag-py | python | `test_7291_a_record_in_a_request_is_its_log_frame` | tests/test_cartridge_log.py:43 | TEST7291: a record logged while a request is handled is a LOG frame on that request: its level, its message, and the internal class; records below the level the host asked for are not sent. |
+| TEST7301 | capdag/capdag-py | python | `test_7301_insert_alias_refuses_an_invalid_name_and_keys_the_normalized_name` | tests/test_registry_cache_seeding.py:39 | TEST7301: inserting one alias whose name is not an alias name is refused, naming it, with nothing cached or listed; a valid name is held, and listed in the manifest at its version, under its normalized name. |
+| TEST7302 | capdag/capdag-py | python | `test_7302_a_cap_is_keyed_by_its_urns_canonical_text` | tests/test_registry_cache_seeding.py:55 | TEST7302: a cap added to the cache is held, and listed in the manifest at the pinned version, under its URN's canonical text, however the URN was written. |
+| TEST7303 | capdag/capdag-py | python | `test_7303_insert_media_def_refuses_an_unparseable_urn` | tests/test_registry_cache_seeding.py:68 | TEST7303: a media definition whose URN does not parse is refused, naming it, and nothing is cached. |
+| TEST7304 | capdag/capdag-py | python | `test_7304_insert_dim_refuses_an_invalid_name` | tests/test_registry_cache_seeding.py:83 | TEST7304: a dim whose name is not a dim name is refused, naming it, and nothing is cached or listed. |
 | TEST8064 | capdag/capdag-py | python | `test_8064_sequence_consumer_never_follows_foreach_directly` | tests/test_live_cap_fab.py:292 | TEST8064: a sequence-consuming cap is reached directly from sequence data, never through a dangling ForEach boundary. A ForEach followed by a SCALAR cap stays legal — that is the map half of the ordinary map-then-fold plan — so the invariant is about what may follow the boundary, not about ForEach appearing. |
 | TEST8065 | capdag/capdag-py | python | `test_8065_sequence_shape_uses_main_input_identity_not_argument_order` | tests/test_cap.py:740 | TEST8065: cardinality follows the declared main input even when another stdin-capable argument appears first. |
 | TEST8066 | capdag/capdag-py | python | `test_8066_void_input_sequence_shape_is_scalar_without_arguments` | tests/test_cap.py:766 | TEST8066: a void-input cap has scalar input cardinality without inventing an arg. |
