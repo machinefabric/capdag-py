@@ -1631,6 +1631,46 @@ def test_7278_a_strand_is_written_from_what_its_source_is_labelled():
         assert source.satisfies(inputs[0]), f"a run binds {source} to {inputs[0]}"
 
 
+# TEST7285: what a patch step gives a source is a complete thing when the
+# source is: from a YAML record file, the route through YAML to JSON (a patch,
+# keeping the record) to the save of a JSON record, whose input refuses lists,
+# is written as notation, reads back and writes the same text again, where the
+# converted record, read as a type, may have been a list.
+def test_7285_a_patch_step_gives_a_complete_thing_from_a_planned_source():
+    from capdag.planner.live_cap_fab import LiveCapFab
+
+    yaml_to_json = (
+        'cap:convert-format;effect=patch;in="media:enc=utf8;fmt=yaml";'
+        'out="media:enc=utf8;fmt=json;!ext";yaml-to-json'
+    )
+    save_urn = (
+        'cap:in="media:enc=utf8;fmt=json;!list;record;!ext";'
+        'out="media:enc=utf8;ext=json;fmt=json;record";save-as-json'
+    )
+    record_no_file = "media:enc=utf8;fmt=json;!list;record;!ext"
+    caps = [
+        _simple_cap(yaml_to_json, "media:enc=utf8;fmt=yaml", "media:enc=utf8;fmt=json;!ext"),
+        _simple_cap(save_urn, record_no_file, "media:enc=utf8;ext=json;fmt=json;record"),
+    ]
+    reg = _registry_with(caps)
+    source = _media("media:enc=utf8;ext=yaml;fmt=yaml;record")
+    target = _media("media:enc=utf8;ext=json;fmt=json;record")
+    graph = LiveCapFab()
+    graph.sync_from_caps(caps, {source, target})
+
+    strands = [s for s in graph.find_paths_to_exact_target(source, target, False, 4, 10) if s.cap_step_count == 2]
+    assert strands, "YAML to JSON, then the record save, is a route"
+    converted = strands[0].steps[0].to_spec
+    assert not converted.conforms_to(_media(record_no_file)), f"read as a type, {converted} may be a list"
+    notation = Machine.from_strand(strands[0], reg).to_machine_notation()
+    read = parse_machine(notation, reg)
+    assert read.to_machine_notation() == notation, "the text read back writes the same text"
+    inputs = read.strands()[0].input_anchors()
+    assert len(inputs) == 1, notation
+    assert inputs[0].is_equivalent(_media("media:enc=utf8;fmt=yaml;!list;record")), f"{notation}: the input is {inputs[0]}"
+    assert source.satisfies(inputs[0]), f"a run binds {source} to {inputs[0]}"
+
+
 # TEST7279: a strand's input holds what the route was planned from, a complete
 # thing. A market quote record, which names no `list`, feeds the collection of
 # JSON objects, whose input refuses lists; a second step that reads the input
