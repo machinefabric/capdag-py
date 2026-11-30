@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from functools import cmp_to_key
@@ -38,7 +39,7 @@ from capdag.bifaci.cartridge_json import (
     CartridgeJsonRegistryFolderMismatch,
     read_cartridge_json_from_dir,
 )
-from capdag.bifaci import launch
+from capdag.bifaci import cartridge_log, launch
 from capdag.bifaci.cartridge_repo import CartridgeChannel, compare_versions
 from capdag.bifaci.charter import CharterError, RegistryFolder
 from capdag.bifaci.io import FrameReader, FrameWriter, handshake, verify_identity
@@ -282,6 +283,48 @@ def _unix_seconds_now() -> int:
         return 0
 
 
+# How much of what a probed cartridge writes on stderr is kept: the end of it,
+# where a crash or a refusal says why.
+PROBE_STDERR_TAIL = 4096
+
+
+class _StderrTail:
+    """A probed cartridge's stderr, drained by a thread to its end, keeping
+    the last :data:`PROBE_STDERR_TAIL` bytes."""
+
+    def __init__(self, stream: Any) -> None:
+        self._bytes = b""
+        self._thread = threading.Thread(target=self._drain, args=(stream,), name="probe-stderr", daemon=True)
+        self._thread.start()
+
+    def _drain(self, stream: Any) -> None:
+        try:
+            while True:
+                chunk = stream.read1(4096) if hasattr(stream, "read1") else stream.read(4096)
+                if not chunk:
+                    break
+                self._bytes = (self._bytes + chunk)[-PROBE_STDERR_TAIL:]
+        except (OSError, ValueError):
+            return
+
+    def text(self) -> str:
+        """What was drained, once the process has ended and its stderr with it."""
+        self._thread.join()
+        return self._bytes.decode("utf-8", errors="replace")
+
+
+def _with_stderr(message: str, tail: _StderrTail) -> str:
+    """``message``, followed by what the cartridge wrote on stderr when it
+    wrote anything, records rendered (``cartridge_log.quoted``)."""
+    text = tail.text()
+    if not text.strip():
+        return message
+    return (
+        f"{message}\n--- cartridge stderr (last {len(text.encode('utf-8'))} bytes) ---\n"
+        f"{cartridge_log.quoted(text)}"
+    )
+
+
 def probe_cartridge_cap_groups(path: Path) -> List[Any]:
     """Probe a cartridge binary for its capability surface.
 
@@ -293,14 +336,19 @@ def probe_cartridge_cap_groups(path: Path) -> List[Any]:
     try:
         # Through the launcher, because a dev cartridge's entry may be a
         # script and Windows cannot execute one. See `capdag.bifaci.launch`.
+        # Its stderr is never this process's: whoever ran it owns that
+        # stream. It is drained, and its end quoted if the probe fails
+        # (mirrors the reference's `launch::drain_stderr_tail`).
         child = subprocess.Popen(
             launch.command(path),
+            env=cartridge_log.child_env(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=None,
+            stderr=subprocess.PIPE,
         )
     except OSError as e:
         raise RuntimeError(f"Failed to spawn cartridge {path}: {e}") from e
+    stderr_tail = _StderrTail(child.stderr)
 
     if child.stdin is None or child.stdout is None:
         child.kill()
@@ -317,7 +365,8 @@ def probe_cartridge_cap_groups(path: Path) -> List[Any]:
             child.kill()
         except Exception:
             pass
-        raise RuntimeError(f"cartridge {path} HELLO failed: {e}") from e
+        child.wait()
+        raise RuntimeError(_with_stderr(f"cartridge {path} HELLO failed: {e}", stderr_tail)) from e
     finally:
         # SIGKILL immediately — we have the manifest and don't wait for a
         # clean exit — then reap the process and release its pipes, so no
@@ -334,6 +383,8 @@ def probe_cartridge_cap_groups(path: Path) -> List[Any]:
         except BrokenPipeError:
             pass
         child.stdout.close()
+        stderr_tail.text()
+        child.stderr.close()
 
     manifest = result.manifest
     try:
