@@ -1153,6 +1153,8 @@ lungo_obj capdagFormal__l_CapDAG_dExec_droutesInOrder(lungo_obj x_1, lungo_obj x
 lungo_obj capdagFormal__l_CapDAG_dExec_dselect(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dExec_dspecificity(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dExec_dsplits(lungo_obj x_1);
+uint8_t capdagFormal__l_CapDAG_dExec_dwithinComplete(lungo_obj x_1, lungo_obj x_2);
+lungo_obj capdagFormal__l_CapDAG_dExec_dwithinComplete_d__boxed(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dGrade_dctorElim(lungo_obj x_1, lungo_obj x_2, uint8_t x_3, lungo_obj x_4, lungo_obj x_5);
 lungo_obj capdagFormal__l_CapDAG_dGrade_dctorElim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5);
 lungo_obj capdagFormal__l_CapDAG_dGrade_dctorElim_d__redArg(lungo_obj x_1);
@@ -2499,6 +2501,7 @@ int32_t capdagFormal__call_l_CapDAG_dExec_droutesInOrder(const uint8_t *input, s
 int32_t capdagFormal__call_l_CapDAG_dExec_dselect(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dspecificity(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dsplits(const uint8_t *input, size_t len, lungo_buffer *out);
+int32_t capdagFormal__call_l_CapDAG_dExec_dwithinComplete(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dadmits(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dexitStatus(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_djoinOutcomes(const uint8_t *input, size_t len, lungo_buffer *out);

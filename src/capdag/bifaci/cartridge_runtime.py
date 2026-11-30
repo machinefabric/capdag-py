@@ -771,8 +771,10 @@ class LabelRule:
     - ``DECLARED``: the main output of a declared cap. A stated label is inside
       the declared out= read complete, as the proved model's audit decides
       (``CapUrn.declared_output_holds``).
-    - ``WITHIN``: an output other than the main one. A stated label is inside
-      its media URN (``MediaUrn.satisfies``).
+    - ``WITHIN``: an output other than the main one. A stated label, read
+      complete, is inside its media URN read complete
+      (``MediaUrn.within_complete``): an output does not give what it does not
+      mention.
     """
 
     FIXED = "fixed"
@@ -816,7 +818,7 @@ class LabelRule:
             if not holds:
                 raise refused(f"it is not inside the declared output '{self.cap.out_spec()}'")
         elif self.kind == self.WITHIN:
-            if not stated.satisfies(self.output):
+            if not stated.within_complete(self.output):
                 raise refused(f"it is not inside the output '{self.output}'")
         else:
             raise refused("this output's type is fixed by its input")
@@ -2195,11 +2197,17 @@ class _ResponseOutput:
     #: The output's media URN: its identity, and — for an output other than
     #: the main one — what its STREAM_START names.
     urn: MediaUrn
-    #: A required output the handler never wrote to is sent as an empty value
-    #: when the handler returns; an optional one is not sent — it did not fire.
+    #: What a failure names the output by: its declared name, or its media URN
+    #: for a cap served without a definition.
+    name: str
+    #: Whether the cap requires this output. When the handler returns without
+    #: writing to it, a required sequence is sent empty (a sequence of no
+    #: items); a required single value fails the request, since an empty value
+    #: is not known to be of the output's type; an optional output is not sent
+    #: — it did not fire.
     required: bool
-    #: The declared cardinality, which an empty stream opened by the runtime
-    #: states in the handler's place.
+    #: The declared cardinality: whether a required output never written is an
+    #: empty sequence or a missing value.
     is_sequence: bool
     stream: Any
 
@@ -2213,8 +2221,12 @@ class ResponseOutputs:
     output names the output it is (STREAM_START key 21).
     """
 
-    def __init__(self, cap_urn: str, main: _ResponseOutput, others: List[_ResponseOutput]) -> None:
+    def __init__(self, cap_urn: str, implementation: str, main: _ResponseOutput,
+                 others: List[_ResponseOutput]) -> None:
         self.cap_urn = cap_urn
+        #: What a failure names the cartridge serving the cap by: its
+        #: manifest's name.
+        self.implementation = implementation
         self._main = main
         self._others = others
 
@@ -2256,8 +2268,10 @@ class ResponseOutputs:
         out_spec = str(cap.out_spec())
         out_is_void = parse(out_spec).is_equivalent(parse(MEDIA_VOID))
 
+        main_urn = declared_main.media_urn if declared_main is not None else out_spec
         main = _ResponseOutput(
-            urn=parse(declared_main.media_urn if declared_main is not None else out_spec),
+            urn=parse(main_urn),
+            name=declared_main.name if declared_main is not None else main_urn,
             # A cap whose `out=` is void has no output: its stream exists for
             # progress and logs, and is never opened on the handler's behalf.
             required=not out_is_void and not (declared_main is not None and declared_main.optional),
@@ -2276,11 +2290,13 @@ class ResponseOutputs:
                 label, rule = output.media_urn, LabelRule.within(urn)
             others.append(_ResponseOutput(
                 urn=urn,
+                name=output.name,
                 required=not output.optional,
                 is_sequence=output.is_sequence,
                 stream=open(label).naming_output(output.media_urn).with_label_rule(rule),
             ))
-        return cls(cap_urn, main, others)
+        implementation = manifest.name if manifest is not None else "the cartridge"
+        return cls(cap_urn, implementation, main, others)
 
     @classmethod
     def undeclared(cls, stream: Any) -> "ResponseOutputs":
@@ -2290,8 +2306,10 @@ class ResponseOutputs:
         writes."""
         return cls(
             "",
+            "",
             _ResponseOutput(
                 urn=MediaUrn.from_string(MEDIA_IDENTITY),
+                name=MEDIA_IDENTITY,
                 required=False,
                 is_sequence=False,
                 stream=stream,
@@ -2321,14 +2339,22 @@ class ResponseOutputs:
 
     def finish(self) -> None:
         """End every output once the handler has returned successfully: a
-        stream the handler wrote to is closed; a required output it never
-        wrote to is opened and closed empty, in its declared cardinality; an
-        optional one it never wrote to sends nothing."""
+        stream the handler wrote to is closed; a required sequence it never
+        wrote to is opened and closed empty; an optional output it never wrote
+        to sends nothing. A required single value it never wrote to fails the
+        request (``HandlerError``), before any output is closed: an empty value
+        is not known to be of the output's type."""
+        for output in self._all():
+            if output.required and not output.is_sequence and not output.stream.is_started():
+                raise HandlerError(
+                    f"{self.implementation} did not give its output '{output.name}', "
+                    f"which {self.cap_urn} requires as one value"
+                )
         for output in self._all():
             if not output.stream.is_started():
                 if not output.required:
                     continue
-                output.stream.start(output.is_sequence, None)
+                output.stream.start(True, None)
             output.stream.close()
 
 
@@ -5066,9 +5092,10 @@ class CartridgeRuntime:
                             )
                             try:
                                 # Every output is ended when the op returns —
-                                # a required one it never wrote to is sent
-                                # empty, an optional one it never wrote to is not
-                                # sent.
+                                # a required sequence it never wrote to is sent
+                                # empty, an optional output it never wrote to is
+                                # not sent, and a required single value it never
+                                # wrote to fails the request.
                                 dispatch_op(factory(), input_package, outputs, peer_invoker, NetworkAccess(self._policy))
 
                                 # A cancel that claimed the request first ends it
