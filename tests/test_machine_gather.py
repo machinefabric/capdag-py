@@ -113,7 +113,7 @@ def _gather_fixture(first_produces_sequence: bool):
         wiring("tok-b", URN_B, [1], 3),
         wiring("tok-concat", URN_CONCAT, [2, 3], 4),
     ]
-    return resolve_pre_interned(nodes, wirings, registry, 0)
+    return resolve_pre_interned(nodes, [], wirings, registry, 0)
 
 
 # TEST1403: resolve_pre_interned emits N bindings on ONE sequence arg for a

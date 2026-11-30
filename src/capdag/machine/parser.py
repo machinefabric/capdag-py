@@ -686,7 +686,7 @@ def _give(node_media: Dict[str, MediaUrn], node: str, media: MediaUrn) -> None:
     if existing is None:
         node_media[node] = media
         return
-    narrower = narrower_of(existing, media)
+    narrower = narrower_of(existing, media, False)
     if narrower is None:
         raise NodeMediaConflictError(node, existing.to_string(), media.to_string())
     if narrower:
@@ -807,7 +807,7 @@ def _narrowest_inside_all(types: List[MediaUrn]) -> Optional[MediaUrn]:
         return None
     narrowest = types[0]
     for each in types[1:]:
-        narrower = narrower_of(narrowest, each)
+        narrower = narrower_of(narrowest, each, False)
         if narrower is None:
             return None
         if narrower:
@@ -1016,7 +1016,7 @@ def _type_nodes(
         if must is None or node in produced:
             continue
         held = node_media.get(node)
-        if held is not None and narrower_of(held, must) is True:
+        if held is not None and narrower_of(held, must, False) is True:
             node_media[node] = must
     for _ in range(len(wirings) + 1):
         changed = False

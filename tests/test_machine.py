@@ -149,7 +149,7 @@ def _strand_with_cap_steps(steps_data: list) -> Strand:
 def test_1188_resolve_strand_no_cap_steps_fails_hard():
     reg = _registry_with([])
     with pytest.raises(NoCapabilityStepsError):
-        resolve_pre_interned([], [], reg, 0)
+        resolve_pre_interned([], [], [], reg, 0)
 
 
 # TEST1187: Strand resolution fails when a referenced cap is not found in the registry.
@@ -159,7 +159,7 @@ def test_1187_unknown_cap_error_when_not_in_registry():
     nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;plain-text")]
     wirings = [_wiring(cap_urn, [0], 1)]
     with pytest.raises(UnknownCapError) as exc_info:
-        resolve_pre_interned(nodes, wirings, reg, 0)
+        resolve_pre_interned(nodes, [], wirings, reg, 0)
     assert "cap:in=media:document;ext=pdf" in str(exc_info.value) or "extract" in str(exc_info.value)
 
 
@@ -374,7 +374,7 @@ def test_1308_cyclic_strand_fails_hard():
     ]
 
     with pytest.raises(CyclicMachineStrandError) as exc_info:
-        resolve_pre_interned(nodes, wirings, reg, 5)
+        resolve_pre_interned(nodes, [], wirings, reg, 5)
 
     assert exc_info.value.strand_index == 5
 
@@ -500,7 +500,7 @@ def test_6713_binding_slot_identity_is_outer_media_urn():
     nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;page")]
     wirings = [_wiring(_cap_urn(cap_urn_str), [0], 1)]
 
-    ms = resolve_pre_interned(nodes, wirings, reg, 0)
+    ms = resolve_pre_interned(nodes, [], wirings, reg, 0)
     assert len(ms.edges()) == 1
     binding = ms.edges()[0].assignment[0]
 
@@ -541,11 +541,11 @@ def test_1310_strand_equivalence_rejects_mismatched_node_urns():
     # make two strands one.
     nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8;ext=txt;plain-text")]
     scanned = [_media("media:document;ext=pdf;scanned"), _media("media:enc=utf8;ext=txt;plain-text")]
-    plain = resolve_pre_interned(nodes, [_wiring(_cap_urn(urn_extract), [0], 1)], reg, 0)
-    other = resolve_pre_interned(scanned, [_wiring(_cap_urn(urn_extract), [0], 1)], reg, 0)
+    plain = resolve_pre_interned(nodes, [], [_wiring(_cap_urn(urn_extract), [0], 1)], reg, 0)
+    other = resolve_pre_interned(scanned, [], [_wiring(_cap_urn(urn_extract), [0], 1)], reg, 0)
     assert not plain.is_equivalent(other)
     assert not other.is_equivalent(plain)
-    assert plain.is_equivalent(resolve_pre_interned(list(nodes), [_wiring(_cap_urn(urn_extract), [0], 1)], reg, 0))
+    assert plain.is_equivalent(resolve_pre_interned(list(nodes), [], [_wiring(_cap_urn(urn_extract), [0], 1)], reg, 0))
 
 
 # =============================================================================
@@ -724,7 +724,7 @@ def test_6692_assignment_bindings_sorted_by_slot_urn():
     nodes = [_media("media:document;ext=pdf"), _media("media:enc=utf8"), _media("media:enc=utf8;ext=txt;plain-text")]
     wirings = [_wiring(_cap_urn(cap_urn_str), [0, 1], 2)]
 
-    ms = resolve_pre_interned(nodes, wirings, reg, 0)
+    ms = resolve_pre_interned(nodes, [], wirings, reg, 0)
     assert len(ms.edges()) == 1
 
     bindings = ms.edges()[0].assignment
@@ -1107,6 +1107,7 @@ def test_7217_a_given_node_binds_by_satisfaction_at_a_negative_distance():
     yaml = _media("media:enc=utf8;fmt=yaml;record")
     strand = resolve_pre_interned(
         [text, record, yaml],
+        [],
         [_wiring(_cap_urn(make), [0], 1), _wiring(_cap_urn(to_yaml), [1], 2)],
         reg,
         0,
@@ -1115,7 +1116,7 @@ def test_7217_a_given_node_binds_by_satisfaction_at_a_negative_distance():
 
     # The record as an input of the machine: a type, which may be a list.
     with pytest.raises(UnmatchedSourceInCapArgsError):
-        resolve_pre_interned([record, yaml], [_wiring(_cap_urn(to_yaml), [0], 1)], reg, 0)
+        resolve_pre_interned([record, yaml], [], [_wiring(_cap_urn(to_yaml), [0], 1)], reg, 0)
 
 
 # JSON to YAML as the fabric publishes it: a patch that keeps the shape it is
@@ -1570,6 +1571,124 @@ def test_7228_a_strand_input_keeps_the_narrower_of_two_types():
     assert exc_info.value.second == "media:ext=png|webp;image"
 
 
+_COLLECT_JSON_OBJECTS = (
+    'cap:collect-json-objects;in="media:enc=utf8;fmt=json;!list;record";'
+    'out="media:enc=utf8;fmt=json;list;record"'
+)
+_JSON_NO_LIST = "media:enc=utf8;fmt=json;!list;record"
+
+
+def _collect_json_objects() -> Cap:
+    """The collection of JSON objects into an array, as the fabric declares
+    it: its one input takes a sequence of records with no list."""
+    cap = Cap.with_description(_cap_urn(_COLLECT_JSON_OBJECTS), "Collect JSON Objects into Array",
+                               ["collect"], "collect cap")
+    cap.add_arg(CapArg(
+        media_urn=_JSON_NO_LIST, name="input",
+        required=True,
+        sources=[StdinSource(_JSON_NO_LIST)],
+        is_sequence=True,
+    ))
+    cap.add_output(CapOutput("media:enc=utf8;fmt=json;list;record", "output", "the array"))
+    return cap
+
+
+# TEST7278: a strand is written from what its source is labelled, a complete
+# thing: a JSON record file, and one with a marker the cap does not name, take
+# the edge into the collection of JSON objects, whose input refuses lists, and
+# the strand through it and the save of a JSON list of records is written as
+# notation; the text reads back with its input typed by what the steps need,
+# writes the same text again, and a run binds the source to that input.
+def test_7278_a_strand_is_written_from_what_its_source_is_labelled():
+    from capdag.planner.live_cap_fab import LiveCapFab
+
+    save_urn = (
+        'cap:in="media:enc=utf8;fmt=json;list;record;!ext";'
+        'out="media:enc=utf8;ext=json;fmt=json;list;record";save-as-json'
+    )
+    caps = [
+        _collect_json_objects(),
+        _simple_cap(save_urn, "media:enc=utf8;fmt=json;list;record;!ext", "media:enc=utf8;ext=json;fmt=json;list;record"),
+    ]
+    reg = _registry_with(caps)
+    target = _media("media:enc=utf8;ext=json;fmt=json;list;record")
+    sources = [
+        _media("media:enc=utf8;ext=json;fmt=json;record"),
+        _media("media:enc=utf8;ext=json;fmt=json;market-quote;record"),
+    ]
+    graph = LiveCapFab()
+    graph.sync_from_caps(caps, set(sources) | {target})
+
+    for source in sources:
+        assert not source.conforms_to(_media(_JSON_NO_LIST)), f"read as a type, {source} may be a list"
+        strands = [s for s in graph.find_paths_to_exact_target(source, target, False, 4, 10) if s.cap_step_count == 2]
+        assert strands, f"from {source}, the collection then the save is a route"
+        notation = Machine.from_strand(strands[0], reg).to_machine_notation()
+        read = parse_machine(notation, reg)
+        assert read.to_machine_notation() == notation, "the text read back writes the same text"
+        inputs = read.strands()[0].input_anchors()
+        assert len(inputs) == 1, notation
+        assert inputs[0].is_equivalent(_media(_JSON_NO_LIST)), f"{notation}: the input is {inputs[0]}"
+        assert source.satisfies(inputs[0]), f"a run binds {source} to {inputs[0]}"
+
+
+# TEST7279: a strand's input holds what the route was planned from, a complete
+# thing. A market quote record, which names no `list`, feeds the collection of
+# JSON objects, whose input refuses lists; a second step that reads the input
+# as a record with no list keeps the quote, which is one; and the same record
+# handed to the resolver as a given input fits, while as a type it may be a
+# list.
+def test_7279_a_strand_input_is_what_its_source_is_labelled():
+    to_yaml = 'cap:in="media:enc=utf8;fmt=json;!list;record";to-yaml;out="media:enc=utf8;fmt=yaml;record"'
+    quote = "media:enc=utf8;fmt=json;market-quote;record"
+    reg = _registry_with([
+        _collect_json_objects(),
+        _simple_cap(to_yaml, _JSON_NO_LIST, "media:enc=utf8;fmt=yaml;record"),
+    ])
+    assert not _media(quote).conforms_to(_media(_JSON_NO_LIST)), "as a type the quote may be a list"
+    assert _media(quote).satisfies(_media(_JSON_NO_LIST)), "the quote is no list"
+
+    def step(cap_urn: str, from_urn: str, to_urn: str) -> StrandStep:
+        return StrandStep(
+            step_type=StrandStepType.CAP,
+            from_spec=_media(from_urn),
+            to_spec=_media(to_urn),
+            cap_urn=_cap_urn(cap_urn),
+            inputs=[CapInput(arg_urn=_media(from_urn), source=ArgSourceRef.strand_input())],
+        )
+
+    def strand_of(steps) -> Strand:
+        return Strand(
+            steps=steps,
+            source_media_urn=_media(quote),
+            target_media_urn=steps[-1].to_spec,
+            total_steps=len(steps),
+            cap_step_count=len(steps),
+            description="from a market quote",
+        )
+
+    def collecting() -> StrandStep:
+        return step(_COLLECT_JSON_OBJECTS, quote, "media:enc=utf8;fmt=json;list;record")
+
+    def to_yaml_step() -> StrandStep:
+        return step(to_yaml, _JSON_NO_LIST, "media:enc=utf8;fmt=yaml;record")
+
+    resolved = resolve_strand(strand_of([collecting()]), reg, 0)
+    assert resolved.node_urn(resolved.input_anchor_ids()[0]).is_equivalent(_media(quote))
+
+    for steps in ([collecting(), to_yaml_step()], [to_yaml_step(), collecting()]):
+        resolved = resolve_strand(strand_of(steps), reg, 0)
+        anchor = resolved.node_urn(resolved.input_anchor_ids()[0])
+        assert anchor.is_equivalent(_media(quote)), f"the input holds the quote, whichever step comes first: {anchor}"
+
+    def nodes():
+        return [_media(quote), _media("media:enc=utf8;fmt=json;list;record")]
+
+    resolve_pre_interned(nodes(), [0], [_wiring(_cap_urn(_COLLECT_JSON_OBJECTS), [0], 1)], reg, 0)
+    with pytest.raises(UnmatchedSourceInCapArgsError):
+        resolve_pre_interned(nodes(), [], [_wiring(_cap_urn(_COLLECT_JSON_OBJECTS), [0], 1)], reg, 0)
+
+
 # TEST12837: the resolver holds a wiring it is handed to the names its cap's
 # definition declares, whoever built the wiring: a member or a target naming
 # what the cap does not declare is refused by name, with what it does declare.
@@ -1591,12 +1710,13 @@ def test_12837_the_resolver_refuses_names_a_definition_does_not_declare():
 
     # By the names the definition declares, it resolves.
     by_name = wiring([("input", BindingSource.of_node(0))], [WiringTarget(node=1, name="output")])
-    resolved = resolve_pre_interned(list(nodes), [by_name], reg, 0)
+    resolved = resolve_pre_interned(list(nodes), [], [by_name], reg, 0)
     assert resolved.edges()[0].main_target() == 1
 
     with pytest.raises(UnknownArgNameError) as arg_info:
         resolve_pre_interned(
             list(nodes),
+            [],
             [wiring([("document", BindingSource.of_node(0))], [WiringTarget(node=1)])],
             reg,
             2,
@@ -1607,6 +1727,7 @@ def test_12837_the_resolver_refuses_names_a_definition_does_not_declare():
     with pytest.raises(UnknownOutputNameError) as out_info:
         resolve_pre_interned(
             list(nodes),
+            [],
             [wiring([("input", BindingSource.of_node(0))], [WiringTarget(node=1, name="text")])],
             reg,
             2,

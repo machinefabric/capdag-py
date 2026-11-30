@@ -128,14 +128,18 @@ class PreInternedWiring:
     included_as: List[str] = field(default_factory=list)
 
 
-def narrower_of(held: MediaUrn, given: MediaUrn) -> Optional[bool]:
-    """Whether ``given`` should replace ``held`` as one node's type: True when
-    ``given`` is strictly inside ``held``, False when ``held`` is inside
-    ``given`` (equivalent types included), None when neither is inside the
-    other."""
-    if held.conforms_to(given):
+def narrower_of(held: MediaUrn, other: MediaUrn, given: bool) -> Optional[bool]:
+    """Whether ``other`` should replace ``held`` as what one node holds: True
+    when ``other`` is strictly inside ``held``, False when ``held`` is inside
+    ``other`` (equivalent ones included), None when neither is inside the
+    other.
+
+    ``given`` says the node holds a complete thing, what a value bound to it is
+    labelled, so inclusion is read as ``satisfies``; a node the text typed
+    holds a type, and inclusion is read as ``conforms_to`` (``source_fits``)."""
+    if source_fits(held, given, other):
         return False
-    if given.conforms_to(held):
+    if source_fits(other, given, held):
         return True
     return None
 
@@ -166,7 +170,9 @@ def resolve_strand(
     # The single shared strand input anchor node, allocated on first
     # reference and refined to the narrower consuming from_spec — the one
     # inside the other; two neither of which is inside the other are a
-    # NodeMediaConflictError.
+    # NodeMediaConflictError. It holds what the route was planned from, the
+    # source as it is labelled: a given node, a complete thing, read as one
+    # wherever it is compared.
     strand_input_node: Optional[NodeId] = None
 
     for step in strand.steps:
@@ -181,7 +187,7 @@ def resolve_strand(
             if source.is_strand_input():
                 if strand_input_node is not None:
                     held = nodes[strand_input_node]
-                    narrower = narrower_of(held, step.from_spec)
+                    narrower = narrower_of(held, step.from_spec, True)
                     if narrower is None:
                         raise NodeMediaConflictError(
                             f"strand {strand_index} input", held.to_string(), step.from_spec.to_string()
@@ -221,7 +227,8 @@ def resolve_strand(
     if not pre_interned:
         raise NoCapabilityStepsError()
 
-    return resolve_pre_interned(nodes, pre_interned, registry, strand_index)
+    given_inputs = [] if strand_input_node is None else [strand_input_node]
+    return resolve_pre_interned(nodes, given_inputs, pre_interned, registry, strand_index)
 
 
 def _strand_output_name(registry, cap_urn: CapUrn, output_urn: MediaUrn, strand_index: int) -> str:
@@ -259,6 +266,7 @@ def _must_media(text: str, what: str) -> MediaUrn:
 
 def resolve_pre_interned(
     nodes: List[MediaUrn],
+    given_inputs: List[NodeId],
     wirings: List[PreInternedWiring],
     registry: "FabricRegistry",
     strand_index: int,
@@ -276,8 +284,13 @@ def resolve_pre_interned(
       3. Cycle detection and canonical edge ordering.
       4. Anchor computation (NodeIds with no producer / no consumer in the
          strand).
+
+    ``given_inputs`` are the nodes no wiring produces that hold what a value
+    bound to them is labelled, a complete thing: the source a route was
+    planned from. Each fits an arg it satisfies. Every other node no wiring
+    produces holds a type, and fits an arg it conforms to.
     """
-    return _resolve_wirings(nodes, None, wirings, registry, strand_index)
+    return _resolve_wirings(nodes, None, given_inputs, wirings, registry, strand_index)
 
 
 def resolve_named_wirings(
@@ -292,12 +305,14 @@ def resolve_named_wirings(
     about a member can say which member."""
     if len(nodes) != len(node_names):
         raise AssertionError("every node of a strand read from notation has a name")
-    return _resolve_wirings(nodes, node_names, wirings, registry, strand_index)
+    # The text types every node it names: none is given.
+    return _resolve_wirings(nodes, node_names, [], wirings, registry, strand_index)
 
 
 def _resolve_wirings(
     nodes: List[MediaUrn],
     node_names: Optional[List[str]],
+    given_inputs: List[NodeId],
     wirings: List[PreInternedWiring],
     registry: "FabricRegistry",
     strand_index: int,
@@ -319,10 +334,13 @@ def _resolve_wirings(
     # effect=patch cap says how what it gives follows from what it takes, not
     # what it gives, so a node it produces holds what it gives for what it is
     # sent: a complete thing when what it is sent is one (read below), and
-    # otherwise a type, as every node nothing produces holds: one the text or an
-    # input anchor wrote.
+    # otherwise a type. A node nothing produces holds a type the text wrote,
+    # unless the caller hands it in ``given_inputs``: the source a route was
+    # planned from, as it is labelled.
     node_is_sequence = [False] * len(nodes)
     node_is_given = [False] * len(nodes)
+    for node in given_inputs:
+        node_is_given[node] = True
     definitions = []
     wiring_outputs: List[List[EdgeOutput]] = []
     for wiring in wirings:
