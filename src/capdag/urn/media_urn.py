@@ -296,11 +296,6 @@ class MediaUrnPrefixError(MediaUrnError):
     pass
 
 
-class MediaUrnCoordinateDelta:
-    def __init__(self, inner):
-        self.inner = inner
-
-
 class MediaUrn:
     """A media URN representing a data type specification
 
@@ -482,6 +477,16 @@ class MediaUrn:
         produced."""
         return self._urn.satisfies(pattern._urn)
 
+    def within_complete(self, output: "MediaUrn") -> bool:
+        """Whether this media URN, read complete, lies inside ``output`` read
+        complete: both sides say everything they hold, so a tag ``output`` does
+        not mention is one it does not give. A label stated for an output other
+        than a cap's main one is held to this: ``media:enc=utf8;fmt=json;record``
+        is not inside ``media:enc=utf8;fmt=json``, and is inside
+        ``media:enc=utf8;fmt=json;?record``. Decided by the proved model
+        (``CapDAG.Exec.withinComplete``)."""
+        return _formal.within_complete(self._urn.formal, output._urn.formal)
+
     def may_satisfy(self, pattern: "MediaUrn") -> bool:
         """Whether a value whose media this is COULD satisfy ``pattern``."""
         return self._urn.may_satisfy(pattern._urn)
@@ -510,17 +515,6 @@ class MediaUrn:
         Specificity is calculated from tag values (not just count).
         """
         return self._urn.specificity()
-
-    def delta_from(self, base: "MediaUrn") -> MediaUrnCoordinateDelta:
-        if base is None:
-            raise MediaUrnError("cannot derive delta from null base media URN")
-        return MediaUrnCoordinateDelta(self._urn.delta_from(base._urn))
-
-    def apply_delta(self, delta: MediaUrnCoordinateDelta) -> "MediaUrn":
-        if delta is None:
-            raise MediaUrnError("cannot apply null media delta")
-        next_urn = self._urn.apply_delta(delta.inner)
-        return MediaUrn(next_urn)
 
     def has_marker_tag(self, tag_name: str) -> bool:
         """Whether ``tag_name`` is present as a marker (written as just the

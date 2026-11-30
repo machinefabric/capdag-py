@@ -123,7 +123,7 @@ def _empty_input():
 # TEST7273: a handler may state what an output gave, inside what the output
 # declares, before its stream starts. A declared cap's main output takes a
 # label inside its declared out=, read complete, and its STREAM_START carries
-# it; another output takes one inside its own URN. A label outside the output,
+# it; another output takes one inside its own URN, read complete. A label outside the output,
 # one stated after the stream started, one on the main output of an
 # effect=none cap and one on an output that carries the input are each
 # refused, naming the stream's default label and the label stated.
@@ -168,16 +168,20 @@ def test_7273_a_handler_states_what_an_output_gave_inside_what_it_declares():
     assert "fixed by its input" in fixed, fixed
     assert str(list_of_records) in fixed and str(MediaUrn.from_string("media:enc=utf8;fmt=json")) in fixed, fixed
 
-    # Another output: inside its own URN it is stated, an output that carries
-    # the input takes none.
+    # Another output: inside its own URN read complete it is stated, a tag the
+    # URN does not say is outside it, and an output that carries the input
+    # takes none.
     cap = _regress_cap()
     outputs, frames = _recorded_outputs(cap.urn_string(), _manifest(cap))
+    note_urn = MediaUrn.from_string("media:note;enc=utf8")
     short_note = MediaUrn.from_string("media:enc=utf8;note;short")
     note = outputs.stream_for(NOTE)
-    note.label(short_note)
+    more = refusal(note, short_note)
+    assert NOTE in more and str(short_note) in more, more
+    note.label(note_urn)
     note.start(False, None)
     sent = _starts(frames)
-    assert sent[0][0] == NOTE and sent[0][1] == str(short_note), sent
+    assert sent[0][0] == NOTE and sent[0][1] == str(note_urn), sent
     outside_note = refusal(outputs.stream_for(RESIDUALS), short_note)
     assert RESIDUALS in outside_note and str(short_note) in outside_note, outside_note
     assert "fixed by its input" in refusal(outputs.stream_for(REJECTED), MediaUrn.from_string(SERIES))
@@ -280,52 +284,121 @@ class _Silent(Op):
         return OpMetadata.builder("Silent").build()
 
 
+class _MainOnly(Op):
+    """An op that writes one value on its main output and nothing else."""
+
+    async def perform(self, dry: DryContext, wet: WetContext) -> None:
+        req: Request = wet.get_required(WET_KEY_REQUEST)
+        main = req.emitter()
+        main.start(False, None)
+        main.emit_cbor("{}")
+
+    def metadata(self) -> OpMetadata:
+        return OpMetadata.builder("MainOnly").build()
+
+
+# TEST7370: what the runtime does for an output the handler did not write to,
+# once it has returned OK. A required single value fails the request,
+# HANDLER_ERROR, class internal, naming the cartridge, the output and the cap;
+# nothing is closed or made up for it. A required sequence is sent as an empty
+# sequence: STREAM_START stating a sequence, then STREAM_END promising no
+# chunks. An optional output is not sent: it did not fire.
+def test_7370_an_unwritten_required_value_fails_and_a_required_sequence_is_empty():
+    from capdag.bifaci.cartridge_runtime import _classify_handler_error
+    from capdag.bifaci.frame import AttributionClass
+    cap = _regress_cap()
+    manifest = _manifest(cap)
+
+    # The fit written, nothing else: the residuals are an empty sequence, the
+    # optional outputs are not sent.
+    outputs, frames = _recorded_outputs(cap.urn_string(), manifest)
+    dispatch_op(_MainOnly(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
+    sent = _starts(frames)
+    assert len(sent) == 2, f"the fit and the empty residuals, nothing optional: {sent}"
+    residuals = next(start for start in sent if start[0] == RESIDUALS)
+    assert residuals[2] is True, "the residuals are declared a sequence"
+    residual_frames = [frame for frame in frames if frame.stream_id == residuals[3]]
+    assert [frame.frame_type for frame in residual_frames] == [FrameType.STREAM_START, FrameType.STREAM_END]
+    assert residual_frames[1].chunk_count == 0
+    assert sum(1 for frame in frames if frame.frame_type == FrameType.STREAM_END) == 2
+
+    # Nothing written: the fit is missing, and the request fails.
+    outputs, frames = _recorded_outputs(cap.urn_string(), manifest)
+    with pytest.raises(HandlerError) as failure:
+        dispatch_op(_Silent(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
+    code, attribution_class, message, arg_urn = _classify_handler_error(failure.value)
+    assert (code, attribution_class, arg_urn) == ("HANDLER_ERROR", AttributionClass.INTERNAL, None)
+    assert message == f"Regress did not give its output 'fit', which {cap.urn_string()} requires as one value"
+    assert frames == [], "nothing is sent for a request that failed"
+
+
+# TEST7371: a label a handler states for an output other than the main one is
+# held to that output read complete: an output does not give what it does not
+# mention. An output declared media:enc=utf8;fmt=json refuses
+# media:enc=utf8;fmt=json;record, naming both, and takes
+# media:enc=utf8;fmt=json; one declared media:enc=utf8;fmt=json;?record takes
+# both.
+def test_7371_another_outputs_stated_label_is_inside_it_read_complete():
+    json_urn = MediaUrn.from_string("media:enc=utf8;fmt=json")
+    record = MediaUrn.from_string("media:enc=utf8;fmt=json;record")
+
+    def summarize(data: str):
+        cap = Cap(
+            CapUrn.from_string('cap:in="media:enc=utf8";summarize;out="media:enc=utf8;summary"'),
+            "Summarize", ["summarize"],
+        )
+        cap.add_arg(CapArg("media:enc=utf8", "input", True, [StdinSource("media:enc=utf8")]))
+        cap.add_output(CapOutput("media:enc=utf8;summary", "summary", "The summary"))
+        cap.add_output(CapOutput(data, "data", "What it read"))
+        validate_cap_definition(cap)
+        return _recorded_outputs(cap.urn_string(), _manifest(cap))
+
+    outputs, frames = summarize("media:enc=utf8;fmt=json")
+    data = outputs.stream_for("media:enc=utf8;fmt=json")
+    with pytest.raises(HandlerError) as refused:
+        data.label(record)
+    assert str(record) in str(refused.value) and f"{json_urn}'" in str(refused.value), str(refused.value)
+    data.label(json_urn)
+    data.start(False, None)
+    assert _starts(frames)[0][1] == str(json_urn)
+
+    for stated in [record, json_urn]:
+        outputs, frames = summarize("media:enc=utf8;fmt=json;?record")
+        data = outputs.stream_for("media:enc=utf8;fmt=json;?record")
+        data.label(stated)
+        data.start(False, None)
+        assert _starts(frames)[0][1] == str(stated)
+
+
 # TEST12720: what the runtime sends for outputs the handler did not write to,
-# once it has returned. A required output is sent empty in its declared
-# cardinality, so its consumers get a value; an optional one is not sent — it
-# did not fire. A handler that failed gets nothing sent on its behalf.
+# once it has returned, beyond TEST7370. A handler that wrote a required
+# sequence and not the required single value fails, and what it wrote is left
+# open — the request ends with ERR. A handler that failed gets nothing sent on
+# its behalf. A cap whose `out=` is void has no output; one served without a
+# definition answers on the one output its URN states, a single value it must
+# write; a main output declared a sequence is sent empty; one declared
+# optional is not sent.
 def test_12720_unwritten_outputs_when_the_handler_returns():
     cap = _regress_cap()
     manifest = _manifest(cap)
 
+    # The residuals written, the fit not: the request fails naming the fit,
+    # and the residuals' stream is not closed for it.
     outputs, frames = _recorded_outputs(cap.urn_string(), manifest)
-    dispatch_op(_ResidualsOnlyOp(fail=False), _empty_input(), outputs, NoPeerInvoker(), _full_network())
+    with pytest.raises(HandlerError) as failure:
+        dispatch_op(_ResidualsOnlyOp(fail=False), _empty_input(), outputs, NoPeerInvoker(), _full_network())
+    assert "'fit'" in str(failure.value), str(failure.value)
     sent = _starts(frames)
-    assert len(sent) == 2, f"the written output and the required unwritten one: {sent}"
-    assert [start[0] for start in sent if start[0] is not None] == [RESIDUALS], \
-        f"the residuals are named; optional outputs did not fire: {sent}"
-    # The other stream is the main output's: it names none.
-    fit = next(start for start in sent if start[0] is None)
-    assert fit[1] == FIT
-    assert fit[2] is False, "the fit is declared a single value"
-    # The empty stream is a whole stream: STREAM_END promising no chunks.
-    fit_frames = [frame for frame in frames if frame.stream_id == fit[3]]
-    assert len(fit_frames) == 2, "STREAM_START and STREAM_END only"
-    assert fit_frames[1].frame_type == FrameType.STREAM_END
-    assert fit_frames[1].chunk_count == 0
-    # Every stream that was opened was closed, and the written one after its rows.
-    assert sum(1 for frame in frames if frame.frame_type == FrameType.STREAM_END) == 2
-    residual_id = next(start[3] for start in sent if start[0] == RESIDUALS)
-    residual_frames = [frame.frame_type for frame in frames if frame.stream_id == residual_id]
-    assert residual_frames == [
-        FrameType.STREAM_START, FrameType.CHUNK, FrameType.CHUNK, FrameType.STREAM_END,
-    ]
-    # The request's END is not a stream's to send.
-    assert all(frame.frame_type != FrameType.END for frame in frames)
-
-    # A required SEQUENCE output nobody wrote to is an empty sequence.
-    outputs, frames = _recorded_outputs(cap.urn_string(), manifest)
-    dispatch_op(_Silent(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
-    sent = _starts(frames)
-    assert len(sent) == 2, sent
-    residuals = next(start for start in sent if start[0] == RESIDUALS)
-    assert residuals[2] is True, "the residuals are declared a sequence"
+    assert len(sent) == 1, sent
+    assert sent[0][0] == RESIDUALS
+    assert all(frame.frame_type != FrameType.STREAM_END for frame in frames)
 
     # A failed handler: only what it wrote itself, and that left open — the
     # request ends with ERR, not with outputs made up for it.
     outputs, frames = _recorded_outputs(cap.urn_string(), manifest)
-    with pytest.raises(HandlerError):
+    with pytest.raises(HandlerError) as failure:
         dispatch_op(_ResidualsOnlyOp(fail=True), _empty_input(), outputs, NoPeerInvoker(), _full_network())
+    assert "no fit" in str(failure.value), "its own failure"
     sent = _starts(frames)
     assert len(sent) == 1, sent
     assert sent[0][0] == RESIDUALS
@@ -341,19 +414,27 @@ def test_12720_unwritten_outputs_when_the_handler_returns():
     # type and names the output its `out=`.
     passing = 'cap:effect=none;in="media:enc=utf8;line";out="media:enc=utf8";pass'
     outputs, frames = _recorded_outputs(passing, None)
-    dispatch_op(_Silent(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
+    dispatch_op(_MainOnly(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
     sent = _starts(frames)
     assert len(sent) == 1
     assert sent[0][0] is None, "the main output's stream names no output"
     assert sent[0][1] == derive_response_media(passing)
     assert sent[0][1] != "media:enc=utf8", f"the label is the input's type: {sent[0][1]}"
 
-    # A cap served without a definition answers on the one output its URN states.
-    outputs, frames = _recorded_outputs('cap:in="media:enc=utf8";count;out="media:integer"', None)
-    dispatch_op(_Silent(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
+    # A cap served without a definition answers on the one output its URN
+    # states: a single value, which a handler that wrote nothing did not give,
+    # named by its URN for want of a name.
+    count = 'cap:in="media:enc=utf8";count;out="media:integer"'
+    outputs, frames = _recorded_outputs(count, None)
+    dispatch_op(_MainOnly(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
     sent = _starts(frames)
     assert len(sent) == 1
     assert (sent[0][0], sent[0][1]) == (None, "media:integer")
+    outputs, frames = _recorded_outputs(count, None)
+    with pytest.raises(HandlerError) as failure:
+        dispatch_op(_Silent(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
+    assert "'media:integer'" in str(failure.value), str(failure.value)
+    assert frames == []
 
     # A main output declared a sequence, that nobody wrote to, is an empty
     # sequence.
