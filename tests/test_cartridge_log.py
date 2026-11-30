@@ -37,10 +37,10 @@ def logger():
     logger.propagate = True
 
 
-# TEST7286: a record logged while a request is handled is a LOG frame on that
+# TEST7291: a record logged while a request is handled is a LOG frame on that
 # request: its level, its message, and the internal class; records below the
 # level the host asked for are not sent.
-def test_7286_a_record_in_a_request_is_its_log_frame(logger):
+def test_7291_a_record_in_a_request_is_its_log_frame(logger):
     emitter = _Emitter()
     with cartridge_log.in_request(emitter):
         logger.warning("the copy is removed path=%s", "/m")
