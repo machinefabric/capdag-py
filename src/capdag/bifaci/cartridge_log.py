@@ -117,7 +117,7 @@ def quoted(text: str) -> str:
     for line in text.rstrip().splitlines():
         read = read_line(line)
         if isinstance(read, LogRecord):
-            lines.append(f"{read.level} {read.target}: {read.message}")
+            lines.append(read.quoted())
         else:
             lines.append(line)
     return "\n".join(lines)
@@ -140,6 +140,11 @@ class LogRecord:
             ensure_ascii=False,
             separators=(",", ":"),
         )
+
+    def quoted(self) -> str:
+        """The record as a failure that quotes a cartridge's stderr shows
+        it: ``<level> <target>: <message>``."""
+        return f"{self.level} {self.target}: {self.message}"
 
 
 @dataclass(frozen=True)
@@ -195,7 +200,7 @@ def forward_line(cartridge: str, line: str, logger: Optional[logging.Logger] = N
             read.message,
             extra={**extra, "origin": read.target},
         )
-        return f"{read.level} {read.target}: {read.message}"
+        return read.quoted()
     if isinstance(read, Malformed):
         logger.warning(
             "%s: the cartridge wrote a log record that is not well formed (%s): %s",
