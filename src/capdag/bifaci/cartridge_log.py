@@ -1,48 +1,49 @@
-"""A cartridge's own log: what its code and the runtime under it log, carried
-to the host on the cartridge's stderr.
+"""A cartridge's own log: what its code, and the libraries it uses, log with
+:mod:`logging` while it handles a request, carried to the host as that
+request's LOG frames.
 
-Mirrors ``capdag::bifaci::cartridge_log``. LOG frames belong to a request;
-what a cartridge logs outside one goes to its stderr, which every host drains
-for the process's whole life. On that stream a line is either a **log
-record** — one JSON object on one line whose ``capdag_log`` key holds its
-level (``error``, ``warn``, ``info``, ``debug`` or ``trace``), with ``target``
-and ``message`` text — or a **raw line**, anything else.
+Mirrors ``capdag::bifaci::cartridge_log``. A cartridge writes nothing on
+stderr: what anyone sees of a cartridge is the frames it sends. The runtime
+handles each request with the request's emitter in :data:`REQUEST` (a
+context variable, so the asyncio tasks a handler starts carry it, and a
+thread it starts carries it when started under ``contextvars.copy_context``),
+and the handler the runtime puts on the root logger turns every record logged
+under it into a LOG frame on that request: the record's level as the frame's
+level, its message as the frame's message, and ``internal`` as its
+attribution class, since a record is the cartridge reporting on its own
+working. A handler that means another class, or one argument, says so through
+its emitter's ``emit_log``, which takes the class typed. A record logged
+under no request goes nowhere. Python's ``warnings`` are logged through it
+too.
 
-The host starts a cartridge with the level it listens at in
-:data:`LOG_LEVEL_ENV` (``off``, ``error``, ``warn``, ``info``, ``debug`` or
-``trace``); the cartridge writes records at that level and above, ``warn``
-when it is not set. The host logs each record at its level as the
-cartridge's, each raw line at debug, and a line that names ``capdag_log`` but
-is no well-formed record at warning, quoting it.
-
-In Python the record writer is a :mod:`logging` handler on the root logger,
-which :func:`install_cartridge_logging` installs when the cartridge starts;
-Python's ``warnings`` and an uncaught exception, in any thread, are logged
-through it too.
+The host passes the level it listens at in :data:`LOG_LEVEL_ENV` when it
+starts the cartridge (``off``, ``error``, ``warn``, ``info``, ``debug`` or
+``trace``); records at that level and above are sent, and without the
+variable, those at ``warn`` and above. A value that names no level stops the
+cartridge before its handshake.
 """
 
 from __future__ import annotations
 
-import json
+import contextlib
+import contextvars
 import logging
 import os
-import sys
-import threading
-from dataclasses import dataclass
-from typing import Optional, TextIO, Union
+from typing import Any, Iterator, Optional
+
+from capdag.bifaci.frame import AttributionClass
 
 LOG_LEVEL_ENV = "CAPDAG_CARTRIDGE_LOG"
-RECORD_KEY = "capdag_log"
 
-# Python's logging has no trace level; this is the one these records use.
+# Python's logging has no trace level; this is the one these logs use.
 TRACE = 5
 logging.addLevelName(TRACE, "TRACE")
 
-# The levels, in the order Rust's are: each a record level but "off".
+# The levels of LOG_LEVEL_ENV, in order.
 LEVELS = ("off", "error", "warn", "info", "debug", "trace")
 DEFAULT_LEVEL = "warn"
 
-# A record level → the logging level it is logged at.
+# A level word → the logging level it is.
 _LOGGING_LEVEL = {
     "error": logging.ERROR,
     "warn": logging.WARNING,
@@ -51,12 +52,16 @@ _LOGGING_LEVEL = {
     "trace": TRACE,
 }
 
-# The logger a host logs what its cartridges wrote on.
+# The logger a host logs what its cartridges wrote on stderr on, and whose
+# level it starts them at.
 HOST_LOGGER = "capdag.cartridge"
+
+#: The emitter of the request being handled, which sends its LOG frames.
+REQUEST: contextvars.ContextVar[Optional[Any]] = contextvars.ContextVar("capdag_request", default=None)
 
 
 def level_of_logging(level: int) -> str:
-    """The record level a logging level is: ``trace`` below DEBUG."""
+    """The level word a logging level is: ``trace`` below DEBUG."""
     if level >= logging.ERROR:
         return "error"
     if level >= logging.WARNING:
@@ -92,9 +97,9 @@ def level_from_env() -> str:
 
 
 def host_level(logger: Optional[logging.Logger] = None) -> str:
-    """The level a host listens at for its cartridges' records: what it
-    starts each with, so a cartridge writes what the host would log and no
-    more."""
+    """The level a host listens at: what it starts each cartridge with, so a
+    cartridge sends what the host would log and no more. Always one of the
+    variable's words."""
     logger = logger or logging.getLogger(HOST_LOGGER)
     if logger.disabled or not logger.isEnabledFor(logging.CRITICAL):
         return "off"
@@ -110,172 +115,53 @@ def child_env() -> dict:
     return {**os.environ, LOG_LEVEL_ENV: host_level()}
 
 
-def quoted(text: str) -> str:
-    """What a cartridge wrote on stderr, as a failure quotes it: each log
-    record as ``<level> <target>: <message>``, each other line as it is."""
-    lines = []
-    for line in text.rstrip().splitlines():
-        read = read_line(line)
-        if isinstance(read, LogRecord):
-            lines.append(read.quoted())
-        else:
-            lines.append(line)
-    return "\n".join(lines)
-
-
-@dataclass(frozen=True)
-class LogRecord:
-    """One log record of a cartridge. ``level`` is never ``off``."""
-
-    level: str
-    target: str
-    message: str
-
-    def to_line(self) -> str:
-        """The record as its one line, without the line's end."""
-        if self.level not in _LOGGING_LEVEL:
-            raise ValueError(f"a log record has a level, not {self.level!r}")
-        return json.dumps(
-            {RECORD_KEY: self.level, "target": self.target, "message": self.message},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-
-    def quoted(self) -> str:
-        """The record as a failure that quotes a cartridge's stderr shows
-        it: ``<level> <target>: <message>``."""
-        return f"{self.level} {self.target}: {self.message}"
-
-
-@dataclass(frozen=True)
-class Malformed:
-    """A line that names ``capdag_log`` but is no record: what is wrong."""
-
-    what: str
-
-
-class Raw:
-    """Anything else."""
-
-
-RAW = Raw()
-
-
-def read_line(line: str) -> Union[LogRecord, Malformed, Raw]:
-    """Read one line of a cartridge's stderr (without its end)."""
+@contextlib.contextmanager
+def in_request(emitter: Any) -> Iterator[None]:
+    """Handle a request whose LOG frames ``emitter`` sends: every record
+    logged in this context becomes one of them."""
+    token = REQUEST.set(emitter)
     try:
-        value = json.loads(line)
-    except ValueError:
-        return RAW
-    if not isinstance(value, dict) or RECORD_KEY not in value:
-        return RAW
-    level = value[RECORD_KEY]
-    if not isinstance(level, str) or level not in _LOGGING_LEVEL:
-        return Malformed(
-            f"its {RECORD_KEY} is {json.dumps(level)}, not one of error, warn, info, debug, trace"
-        )
-    for key in ("target", "message"):
-        if key not in value:
-            return Malformed(f"it has no {key}")
-        if not isinstance(value[key], str):
-            return Malformed(f"its {key} is {json.dumps(value[key])}, not text")
-    for key in value:
-        if key not in (RECORD_KEY, "target", "message"):
-            return Malformed(f"it has a key {json.dumps(key)} a record does not have")
-    return LogRecord(level=level, target=value["target"], message=value["message"])
+        yield
+    finally:
+        REQUEST.reset(token)
 
 
-def forward_line(cartridge: str, line: str, logger: Optional[logging.Logger] = None) -> str:
-    """Log one line of a cartridge's stderr as a host does, and return it as
-    the cartridge's death report quotes it: a record as
-    ``<level> <target>: <message>``, anything else as it is."""
-    logger = logger or logging.getLogger(HOST_LOGGER)
-    read = read_line(line)
-    extra = {"cartridge": cartridge}
-    if isinstance(read, LogRecord):
-        logger.log(
-            _LOGGING_LEVEL[read.level],
-            "%s: %s",
-            cartridge,
-            read.message,
-            extra={**extra, "origin": read.target},
-        )
-        return read.quoted()
-    if isinstance(read, Malformed):
-        logger.warning(
-            "%s: the cartridge wrote a log record that is not well formed (%s): %s",
-            cartridge,
-            read.what,
-            line,
-            extra=extra,
-        )
-        return line
-    logger.debug("%s: [cartridge stderr] %s", cartridge, line, extra=extra)
-    return line
+class LogFrameHandler(logging.Handler):
+    """The handler that sends each record logged under a request as its LOG
+    frame, and drops a record logged under none."""
 
-
-class RecordHandler(logging.Handler):
-    """Writes each log record to stderr as a record line (``records``) or as a
-    line a person reads (``lines``: ``[warn] message``)."""
-
-    def __init__(self, mode: str, stream: Optional[TextIO] = None) -> None:
-        if mode not in ("records", "lines"):
-            raise ValueError(f"a cartridge's log is written as records or lines, not {mode!r}")
-        super().__init__()
-        self.mode = mode
-        self._stream = stream
+    _exceptions = logging.Formatter()
 
     def emit(self, record: logging.LogRecord) -> None:
+        emitter = REQUEST.get()
+        if emitter is None:
+            return
         try:
             message = record.getMessage()
             if record.exc_info:
-                message = f"{message}\n{logging.Formatter().formatException(record.exc_info)}"
-            level = level_of_logging(record.levelno)
-            if self.mode == "records":
-                line = LogRecord(level=level, target=record.name, message=message).to_line()
-            else:
-                line = f"[{level}] {message}"
-            stream = self._stream or sys.stderr
-            # One write of the whole line, so lines from threads never interleave.
-            stream.write(line + "\n")
-            stream.flush()
+                message = f"{message}\n{self._exceptions.formatException(record.exc_info)}"
+            if not message.strip():
+                return  # A LOG frame says something.
+            emitter.emit_log(level_of_logging(record.levelno), AttributionClass.INTERNAL, message)
         except Exception:
             self.handleError(record)
 
 
-def install_cartridge_logging(mode: str, level: str) -> None:
-    """Install the handler that writes this cartridge's log to stderr at
-    ``level``: on the root logger, which every logger of the cartridge and
-    the libraries it uses reaches. Python's ``warnings`` are logged through
-    it, and an uncaught exception, in the main thread or any other, is logged
-    as an error with its traceback.
+def install_cartridge_logging(level: str) -> None:
+    """Put the handler that sends this cartridge's records, at ``level`` and
+    above, as the LOG frames of the requests they are logged under on the
+    root logger. A root logger that already has a handler (one the cartridge
+    put there itself) is refused, since what it logs would reach no one.
 
-    :raises RuntimeError: when the root logger already has a handler — one the
-        cartridge installed itself, whose records would not reach the host.
+    :raises RuntimeError: when the root logger already has a handler.
     """
     root = logging.getLogger()
     if root.handlers:
         raise RuntimeError(
             "the cartridge's log could not be installed: the root logger already has a handler. "
-            "The cartridge runtime installs it itself; a cartridge does not configure its own"
+            "The cartridge runtime installs the process's log handler itself; a cartridge does not install its own"
         )
-    root.addHandler(RecordHandler(mode))
+    handler = LogFrameHandler(level=logging_level(level))
+    root.addHandler(handler)
     root.setLevel(logging_level(level))
     logging.captureWarnings(True)
-
-    def log_uncaught(kind, value, traceback) -> None:
-        logging.getLogger("panic").error("uncaught %s", kind.__name__, exc_info=(kind, value, traceback))
-
-    def log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
-        if args.exc_type is SystemExit:
-            return
-        thread = args.thread.name if args.thread is not None else "<unnamed>"
-        logging.getLogger("panic").error(
-            "uncaught %s in thread %r",
-            args.exc_type.__name__,
-            thread,
-            exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
-        )
-
-    sys.excepthook = log_uncaught
-    threading.excepthook = log_uncaught_in_thread

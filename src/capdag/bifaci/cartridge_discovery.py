@@ -315,13 +315,13 @@ class _StderrTail:
 
 def _with_stderr(message: str, tail: _StderrTail) -> str:
     """``message``, followed by what the cartridge wrote on stderr when it
-    wrote anything, records rendered (``cartridge_log.quoted``)."""
+    wrote anything."""
     text = tail.text()
     if not text.strip():
         return message
     return (
         f"{message}\n--- cartridge stderr (last {len(text.encode('utf-8'))} bytes) ---\n"
-        f"{cartridge_log.quoted(text)}"
+        f"{text.rstrip()}"
     )
 
 

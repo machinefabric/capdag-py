@@ -25,6 +25,7 @@ host.run(relay_reader, relay_writer, resource_fn=lambda: b"")
 """
 
 import hashlib
+import logging
 import json
 import os
 import subprocess
@@ -348,12 +349,14 @@ class CartridgeProcessHandle:
 
 def _start_stderr_drain(cartridge: "_ManagedCartridge", stream: Any) -> threading.Thread:
     """Drain a cartridge's stderr line by line for its whole life, ending at
-    EOF (the process closed stderr, normally at death): each log record the
-    cartridge wrote is logged at its own level as the cartridge's, each raw
-    line at debug (``cartridge_log.forward_line``), and the end of it is kept
-    in the cartridge's bounded tail for a death report. Mirrors the reference
-    host's stderr forwarding task."""
+    EOF (the process closed stderr, normally at death). A cartridge logs
+    through LOG frames and writes nothing here itself, so what comes is a
+    native library's print or a crash message: each line is logged at debug
+    on :data:`cartridge_log.HOST_LOGGER`, and the end of it is kept in the
+    cartridge's bounded tail for a death report. Mirrors the reference host's
+    stderr drain."""
     name = os.path.basename(cartridge.path)
+    logger = logging.getLogger(cartridge_log.HOST_LOGGER)
 
     def run() -> None:
         try:
@@ -361,7 +364,8 @@ def _start_stderr_drain(cartridge: "_ManagedCartridge", stream: Any) -> threadin
                 line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
                 if not line:
                     continue
-                cartridge.append_stderr(cartridge_log.forward_line(name, line))
+                logger.debug("[cartridge stderr] %s: %s", name, line)
+                cartridge.append_stderr(line)
         except (OSError, ValueError):
             # The pipe was closed under us (death teardown); nothing left to drain.
             return
