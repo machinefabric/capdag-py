@@ -372,14 +372,20 @@ class MediaUrn:
         return MediaUrn(new_urn)
 
     def reference_base(self) -> "MediaUrn":
-        """The published media definition this URN, written as a reference,
-        resolves to: the URN without every tag that lets its key be absent
-        (``!k``, ``?k``, ``k?=v``). Such a tag names no value — ``!k`` says the
+        """The base of this URN written as a reference: the URN without every
+        tag that lets its key be absent (``!k``, ``?k``, ``k?=v``,
+        ``k=a|b|!``). Such a tag does not name only values — ``!k`` says the
         dim has none, ``?k`` leaves it open — so it refines a published type
         rather than naming another: ``media:enc=utf8;fmt=json;!ext`` and
-        ``media:enc=utf8;fmt=json;?list;?record`` both resolve to
+        ``media:enc=utf8;fmt=json;?list;?record`` both have the base
         ``media:enc=utf8;fmt=json``. Which tags go is decided from the parsed
-        constraint by tagged-urn's model (``TaggedUrn.admits_absence``)."""
+        constraint by tagged-urn's model (``TaggedUrn.admits_absence``).
+
+        The base is what the reference's shapes are cut from, not a
+        definition: the reference resolves to the published definition of
+        each of the base's :meth:`splits`, so a base naming a set of values
+        (``media:enc=utf8;text=prose|pip-requirements``) resolves to one
+        definition for each value."""
         base = self._urn
         for key in self._urn.tags:
             if self._urn.admits_absence(key):

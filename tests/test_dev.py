@@ -16,6 +16,7 @@ from tests.definitions import IDENTITY_CAP_JSON, complete_cap_json
 from capdag.bifaci import launch
 from capdag.bifaci.manifest import CapManifest
 from capdag.cap.definition import Cap
+from capdag.fabric.registry import FabricRegistry, StoredMediaDef
 from capdag.urn.cap_urn import CapUrn
 from capdag.dev import (
     STUB_LANGUAGES,
@@ -28,6 +29,8 @@ from capdag.dev import (
     InvalidNameError,
     NoEntryError,
     NotDevError,
+    UnpublishedMediaError,
+    check_media_published,
     check_no_fabric_conflict,
     entry_for,
     find_dev_cap_by_alias,
@@ -94,9 +97,14 @@ def test_7154_scaffold_writes_a_runnable_project_in_every_language(tmp_path):
             f"{lang.id}: the entry path was not rendered"
         )
 
-        # The project name reaches the cap it declares, in every language.
-        assert f"media:enc=utf8;{name}-input" in sources, (
-            f"{lang.id}: input media URN is not seeded from the project name"
+        # The project name reaches the cap it declares, and the types the cap
+        # names are the fabric's, in every language: prose in, a label set
+        # out, and no type of the project's own.
+        assert name in sources, f"{lang.id}: the project name does not reach the cap"
+        for published in ("media:enc=utf8;text=prose", "media:enc=utf8;label-set"):
+            assert published in sources, f"{lang.id}: the cap does not name {published}"
+        assert f"{name}-input" not in sources and f"{name}-tag" not in sources, (
+            f"{lang.id}: the cap names a media type of the project's own"
         )
         assert "command=" not in sources, f"{lang.id}: carries the removed `command=` field"
 
@@ -409,3 +417,28 @@ def test_7158_fabric_conflict_guard():
 
     # The very same fabric cap (same alias => same URN) => not a conflict.
     check_no_fabric_conflict(resolve, alpha)
+
+
+# TEST7357: a dev cap names the fabric's types: one naming a media type the
+# host's fabric publishes no definition of is refused, one line for each such
+# shape naming the cap, the URN and the shape; one naming only published types
+# passes.
+def test_7357_a_dev_cap_naming_an_unpublished_type_is_refused():
+    registry = FabricRegistry.new_for_test()
+    for urn in ("media:enc=utf8;text=prose", "media:enc=utf8;label-set"):
+        registry.add_spec(StoredMediaDef(urn=urn, media_type="text/plain", title=urn, version=1))
+
+    def cap_of(urn):
+        return Cap(CapUrn.from_string(urn), "Tag", ["tag"])
+
+    check_media_published(
+        registry, cap_of('cap:in="media:enc=utf8;text=prose";out="media:enc=utf8;label-set";tag')
+    )
+
+    nowhere = cap_of('cap:in="media:enc=utf8;nowhere-kind";out="media:enc=utf8;label-set";tag')
+    with pytest.raises(UnpublishedMediaError) as excinfo:
+        check_media_published(registry, nowhere)
+    assert excinfo.value.lines == [
+        f"cap '{nowhere.urn.to_string()}' references media URN 'media:enc=utf8;nowhere-kind', "
+        f"whose shape 'media:enc=utf8;nowhere-kind' is not in manifest v{registry.manifest_version}"
+    ]

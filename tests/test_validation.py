@@ -11,17 +11,29 @@ from capdag.cap.definition import PositionSource, CliFlagSource, StdinSource
 from capdag.media.spec import MediaDef
 from capdag.media.registry import FabricRegistry
 from capdag.cap.definition import CapOutput
+from capdag.cap.schema_validation import (
+    ArgumentValidationError,
+    OutputValidationError,
+    SchemaValidator,
+)
 from capdag.cap.validation import (
     validate_cap_args,
     validate_cap_definition,
     validate_cap_outputs,
-    validate_positional_arguments,
+    validate_media_urn_references,
+    CapValidator,
+    InputValidator,
+    OutputValidator,
     MissingRequiredArgumentError,
     InvalidArgumentTypeError,
+    InvalidOutputTypeError,
     InvalidCapSchemaError,
     TooManyArgumentsError,
+    UnresolvableMediaUrnError,
     RESERVED_CLI_FLAGS,
 )
+from capdag.fabric.registry import StoredMediaDef
+from capdag.urn.media_urn import MediaUrn
 from capdag.urn.media_urn import MEDIA_STRING, MEDIA_INTEGER, MEDIA_VOID, MEDIA_OBJECT
 
 
@@ -30,6 +42,12 @@ def registry():
     """A clean, in-memory FabricRegistry for tests to seed via ``add_spec``."""
     cache_dir = Path(tempfile.mkdtemp(prefix="capdag-fabric-"))
     return FabricRegistry.new_for_test(cache_dir)
+
+
+def _input_validator(registry) -> InputValidator:
+    """An input validator over ``registry``'s media definitions and no
+    profile schemas."""
+    return InputValidator(registry)
 
 
 def _test_urn(tags: str) -> str:
@@ -64,7 +82,7 @@ async def test_051_input_validation_success(registry):
     input_args = ["/path/to/file.txt"]
 
     # Should succeed without raising
-    await validate_positional_arguments(cap, input_args, registry)
+    await _input_validator(registry).validate_positional_arguments(cap, input_args)
 
 
 # TEST52: Test input validation fails with MissingRequiredArgument when required arg missing
@@ -79,7 +97,7 @@ async def test_052_input_validation_missing_required(registry):
     input_args = []  # Missing required argument
 
     with pytest.raises(MissingRequiredArgumentError) as exc_info:
-        await validate_positional_arguments(cap, input_args, registry)
+        await _input_validator(registry).validate_positional_arguments(cap, input_args)
 
     assert exc_info.value.argument_name == MEDIA_STRING
     assert exc_info.value.cap_urn == cap.urn_string()
@@ -95,7 +113,7 @@ async def test_6364_input_validation_optional_arg(registry):
     cap.add_arg(arg)
 
     input_args = []  # Not providing optional argument — must succeed
-    await validate_positional_arguments(cap, input_args, registry)
+    await _input_validator(registry).validate_positional_arguments(cap, input_args)
 
 
 # TEST6368: Input validation fails with TooManyArgumentsError when extra positional args supplied
@@ -110,7 +128,7 @@ async def test_6368_input_validation_too_many_args(registry):
     input_args = ["arg1", "arg2", "arg3"]  # Too many
 
     with pytest.raises(TooManyArgumentsError) as exc_info:
-        await validate_positional_arguments(cap, input_args, registry)
+        await _input_validator(registry).validate_positional_arguments(cap, input_args)
 
     assert exc_info.value.max_expected == 1
     assert exc_info.value.actual_count == 3
@@ -132,7 +150,7 @@ async def test_053_input_validation_wrong_type(registry):
     cap.add_arg(CapArg(MEDIA_INTEGER, "arg1", True, [PositionSource(0)]))
 
     with pytest.raises(InvalidArgumentTypeError):
-        await validate_positional_arguments(cap, ["not_a_number"], registry)
+        await _input_validator(registry).validate_positional_arguments(cap, ["not_a_number"])
 
 
 # TESTs 054/055/056 (XV5: inline media-def redefinition) were removed in the
@@ -609,3 +627,172 @@ def test_12710_rule22_what_an_output_carries():
     assert plain.as_optional(True).optional is True
     assert plain.carrying_input().carries == "input"
     assert (plain.optional, plain.carries) == (False, None)
+
+
+SIZE = "media:enc=utf8;size=large|small"
+SMALL = "media:enc=utf8;size=small"
+LARGE = "media:enc=utf8;size=large"
+
+
+def _size_def(urn: str, schema: dict, validation: dict) -> StoredMediaDef:
+    """A media definition with a JSON schema and the rules it states."""
+    return StoredMediaDef(
+        urn=urn,
+        media_type="text/plain",
+        title=urn,
+        version=1,
+        schema=schema,
+        validation=validation,
+    )
+
+
+def _size_registry(registry) -> FabricRegistry:
+    """``registry`` holding the definitions of the two shapes of SIZE: a
+    small size of at most 3 bytes and a large one of at least 10."""
+    registry.add_spec(_size_def(SMALL, {"type": "string", "maxLength": 3}, {"max_length": 3}))
+    registry.add_spec(_size_def(LARGE, {"type": "string", "minLength": 10}, {"min_length": 10}))
+    return registry
+
+
+# TEST7352: an argument whose type names a set of values is held to the
+# definition of each shape: a value one of them takes passes, and one none
+# takes is refused naming each definition. The schema validator holds it the
+# same way.
+@pytest.mark.asyncio
+async def test_7352_an_argument_of_a_set_of_values_is_held_to_a_shapes_definition(registry):
+    fabric_registry = _size_registry(registry)
+    validator = InputValidator(fabric_registry)
+    cap = Cap(CapUrn.from_string(_test_urn("measure")), "Measure", ["measure"])
+    arg = CapArg(SIZE, "size", True, [PositionSource(0)])
+    cap.add_arg(arg)
+
+    for taken in ("ab", "abcdefghijk"):
+        await validator.validate_positional_arguments(cap, [taken])  # a value of one shape
+    with pytest.raises(InvalidArgumentTypeError) as refused:
+        await validator.validate_positional_arguments(cap, ["abcdef"])
+    refusal = str(refused.value)
+    assert SMALL in refusal and LARGE in refusal, f"each definition is named: {refusal}"
+
+    schemas = SchemaValidator()
+    for taken in ("ab", "abcdefghijk"):
+        await schemas.validate_argument(arg, taken, fabric_registry)  # matches one shape's schema
+    with pytest.raises(ArgumentValidationError) as refused:
+        await schemas.validate_argument(arg, "abcdef", fabric_registry)
+    refusal = str(refused.value)
+    assert SMALL in refusal and LARGE in refusal, f"each definition is named: {refusal}"
+
+
+# TEST7353: an output whose type names a set of values is held to the
+# definition of each shape, as an argument is.
+@pytest.mark.asyncio
+async def test_7353_an_output_of_a_set_of_values_is_held_to_a_shapes_definition(registry):
+    fabric_registry = _size_registry(registry)
+    validator = OutputValidator(fabric_registry)
+    cap = Cap(CapUrn.from_string(f'cap:in="media:void";measure;out="{SIZE}"'), "Measure", ["measure"])
+    output = CapOutput(SIZE, "size", "The size")
+    cap.add_output(output)
+
+    for taken in ("ab", "abcdefghijk"):
+        await validator.validate_output(cap, taken)  # a value of one shape
+    with pytest.raises(InvalidOutputTypeError) as refused:
+        await validator.validate_output(cap, "abcdef")
+    refusal = str(refused.value)
+    assert SMALL in refusal and LARGE in refusal, f"each definition is named: {refusal}"
+
+    schemas = SchemaValidator()
+    for taken in ("ab", "abcdefghijk"):
+        await schemas.validate_output(output, taken, fabric_registry)  # matches one shape's schema
+    with pytest.raises(OutputValidationError) as refused:
+        await schemas.validate_output(output, "abcdef", fabric_registry)
+    refusal = str(refused.value)
+    assert SMALL in refusal and LARGE in refusal, f"each definition is named: {refusal}"
+
+
+# TEST7356: a media definition's profile URL is no rule: a definition naming a
+# profile and declaring neither a schema nor validation keys takes every value,
+# a string under a URL ending /schema/integer among them, as an argument's
+# value and as an output, and nothing is fetched from the URL.
+@pytest.mark.asyncio
+async def test_7356_a_profile_url_is_no_rule_and_nothing_is_fetched(registry):
+    import http.server
+    import threading
+
+    requests = []
+
+    class Recording(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            body = b'{"type": "integer"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Recording)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        count = "media:count;numeric"
+        registry.add_spec(StoredMediaDef(
+            urn=count,
+            media_type="application/json",
+            title="Count",
+            version=1,
+            profile_uri=f"http://127.0.0.1:{server.server_address[1]}/schema/integer",
+        ))
+        cap = Cap(CapUrn.from_string(f'cap:in="media:void";count;out="{count}"'), "Count", ["count"])
+        cap.add_arg(CapArg(count, "count", True, [PositionSource(0)]))
+        cap.add_output(CapOutput(count, "count", "The count"))
+        inputs = InputValidator(registry)
+        outputs = OutputValidator(registry)
+        for value in ("twelve", 2.5, {"n": 1}, 12):
+            await inputs.validate_positional_arguments(cap, [value])  # an argument value
+            await outputs.validate_output(cap, value)  # an output
+        assert requests == [], "nothing is fetched from a profile URL"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+# TEST7355: the cap's media references resolve shape by shape: save-as-txt,
+# whose input is prose or pip requirements content that is no file and whose
+# output is either as a `.txt`, is accepted when the registry holds the
+# definition of each shape, and refused, naming the reference, when it lacks
+# one.
+@pytest.mark.asyncio
+async def test_7355_save_as_txts_references_resolve_shape_by_shape():
+    content = "media:enc=utf8;text=prose|pip-requirements;!ext"
+    txt = "media:enc=utf8;ext=txt;text=prose|pip-requirements"
+    cap = Cap(CapUrn.from_string(f'cap:in="{content}";save;out="{txt}"'), "Save as TXT", ["save-as-txt"])
+    cap.add_arg(CapArg(content, "content", True, [StdinSource(content)]))
+    cap.add_output(CapOutput(txt, "txt", "The text file"))
+
+    def registry_holding(urns):
+        held = FabricRegistry.new_for_test(Path(tempfile.mkdtemp(prefix="capdag-fabric-")))
+        for urn in urns:
+            held.add_spec(StoredMediaDef(urn=urn, media_type="text/plain", title=urn, version=1))
+        return held
+
+    every_shape = registry_holding([
+        "media:enc=utf8;text=prose",
+        "media:enc=utf8;text=pip-requirements",
+        "media:enc=utf8;ext=txt;text=prose",
+        "media:enc=utf8;ext=txt;text=pip-requirements",
+    ])
+    await validate_media_urn_references(cap, every_shape)  # every shape has its definition
+    await CapValidator.validate_cap(cap, every_shape)  # every shape has its definition
+
+    lacking = registry_holding([
+        "media:enc=utf8;text=prose",
+        "media:enc=utf8;text=pip-requirements",
+        "media:enc=utf8;ext=txt;text=prose",
+    ])
+    lacking.set_offline(True)
+    with pytest.raises(UnresolvableMediaUrnError) as refused:
+        await validate_media_urn_references(cap, lacking)
+    assert refused.value.media_urn == MediaUrn.from_string(txt).to_string()
+    assert refused.value.shape == "media:enc=utf8;ext=txt;text=pip-requirements"

@@ -253,8 +253,8 @@ def all_coercion_paths() -> List[Tuple[str, str]]:
 
 
 def llm_generate_text_urn() -> str:
-    """Build URN for LLM text generation capability: plain text in, a `.txt`
-    plain-text file out."""
+    """Build URN for LLM text generation capability: prose in, a `.txt` of
+    prose out."""
     return (
         CapUrnBuilder()
         .marker("generate-text")
@@ -581,7 +581,7 @@ def explain_urn(lang_code: str) -> CapUrn:
 
 def summarize_urn(lang_code: str) -> CapUrn:
     """Build URN for the `summarize` purpose-driven compression capability
-    (plain-text output, not a judgment record)."""
+    (its output is prose, the summary itself, not a judgment record)."""
     return (
         CapUrnBuilder()
         .marker("summarize")
