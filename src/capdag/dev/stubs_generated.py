@@ -94,7 +94,7 @@ STUB_LANGUAGES = [
             ),
             StubFile(
                 dest='.cargo/config.toml',
-                contents='# capdag\'s build script bakes two versions into the crate and treats both as\n# MANDATORY — a plain `cargo build` without them fails with a message telling\n# you to build through a workspace tool, which is MachineFabric\'s own and not\n# something a cartridge project has. Setting them here is what makes `cargo\n# build` work in a scaffolded project.\n#\n# They pin which fabric manifest and which cartridge registry regime this\n# cartridge is compiled against, and they must match the capdag version above.\n[env]\nMFR_FABRIC_MANIFEST_VERSION = "18"\nMFR_CARTRIDGE_REGISTRY_VERSION = "4"\n',
+                contents='# capdag\'s build script bakes two versions into the crate and treats both as\n# MANDATORY — a plain `cargo build` without them fails with a message telling\n# you to build through a workspace tool, which is MachineFabric\'s own and not\n# something a cartridge project has. Setting them here is what makes `cargo\n# build` work in a scaffolded project.\n#\n# They pin which fabric manifest and which cartridge registry regime this\n# cartridge is compiled against, and they must match the capdag version above.\n[env]\nMFR_FABRIC_MANIFEST_VERSION = "19"\nMFR_CARTRIDGE_REGISTRY_VERSION = "4"\n',
                 executable=False,
             ),
             StubFile(
