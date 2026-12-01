@@ -36,6 +36,7 @@ from typing import List, Optional
 from capdag import dev
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION
+from capdag.cap.definition import Cap
 from capdag.fabric.registry import (
     FabricRegistry,
     FabricRegistryError,
@@ -161,6 +162,22 @@ def cmd_dev_new(path: Path, lang_id: str, as_json: bool) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _check_dev_media_published(registry: FabricRegistry, caps: List[Cap]) -> None:
+    """Refuse dev caps that name media the host's fabric publishes no
+    definition of, one line for each such shape of every cap, before anything
+    is installed."""
+    lines: List[str] = []
+    for c in caps:
+        try:
+            dev.check_media_published(registry, c)
+        except dev.UnpublishedMediaError as e:
+            lines.extend(e.lines)
+        except dev.DevError as e:
+            raise CliError(str(e))
+    if lines:
+        raise CliError("\n".join(lines), hint="a type a cartridge names is published in the fabric first; name a published type")
+
+
 async def cmd_dev_install(project_dir: Path, as_json: bool) -> int:
     try:
         entry = dev.project_entry(project_dir)
@@ -170,8 +187,10 @@ async def cmd_dev_install(project_dir: Path, as_json: bool) -> int:
                        "build it first, as `capdag dev new` said; then run this again")
 
     # A dev cartridge may declare caps the fabric does not know, but its aliases
-    # must not collide with the fabric. Every alias it claims is warmed first:
-    # the cached resolver only sees aliases already on disk.
+    # must not collide with the fabric, and the types its caps name are the
+    # fabric's: each must be published there before it is installed. Every
+    # alias it claims is warmed first: the cached resolver only sees aliases
+    # already on disk.
     registry = await _registry()
 
     def resolve(alias: str) -> Optional[str]:
@@ -193,6 +212,7 @@ async def cmd_dev_install(project_dir: Path, as_json: bool) -> int:
                 dev.check_no_fabric_conflict(resolve, c)
     except dev.DevError as e:
         raise CliError("the cartridge's caps conflict with the fabric", [str(e)])
+    _check_dev_media_published(registry, [c for group in manifest.cap_groups for c in group.caps])
 
     try:
         version_dir = dev.stage_dev_cartridge(

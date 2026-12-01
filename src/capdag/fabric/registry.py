@@ -1728,6 +1728,32 @@ class FabricRegistry:
             push(output.media_urn)
         return seen
 
+    def _unpublished_shape_line(self, cap_urn: str, reference: str, shape: str) -> str:
+        """That the cap ``cap_urn`` references ``shape``, a shape of
+        ``reference``, which the pinned manifest holds no definition of."""
+        return (
+            f"cap '{cap_urn}' references media URN '{reference}', "
+            f"whose shape '{shape}' is not in manifest v{self.manifest_version}"
+        )
+
+    def unpublished_shapes(self, cap: Cap) -> List[str]:
+        """Why ``cap`` cannot be held under the pinned manifest: one line for
+        each shape of a media URN it names that the manifest holds no
+        definition of, "cap '<c>' references media URN '<m>', whose shape
+        '<s>' is not in manifest v<N>", as fetching the cap from the registry
+        refuses it. Empty when every shape is published. A cap a cartridge
+        declares itself (a development cartridge's) names the fabric's types,
+        so it is held to this before it is used. A media URN that does not
+        parse is a ``ParseError`` naming it."""
+        cap_urn = cap.urn.to_string()
+        lines: List[str] = []
+        for reference, shape in self._collect_referenced_media_urns(cap):
+            with self.cache_lock:
+                published = shape in self.cached_specs or shape in self.manifest.media
+            if not published:
+                lines.append(self._unpublished_shape_line(cap_urn, reference, shape))
+        return lines
+
     async def _fetch_cap_atomic(self, urn: str) -> Cap:
         """Fetch a cap and every media URN it references atomically.
 
@@ -1778,10 +1804,7 @@ class FabricRegistry:
             if already_cached:
                 continue
             if media_urn not in self.manifest.media:
-                raise NotFoundError(
-                    f"cap '{normalized_urn}' references media URN '{reference}', "
-                    f"whose shape '{media_urn}' is not in manifest v{self.manifest_version}"
-                )
+                raise NotFoundError(self._unpublished_shape_line(normalized_urn, reference, media_urn))
             await self._fetch_media_def_atomic(media_urn)
 
         # Every dim the cap names, at its pinned version, with the value named.
