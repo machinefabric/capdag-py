@@ -1151,6 +1151,8 @@ lungo_obj capdagFormal__l_CapDAG_dExec_dqueryProducing(lungo_obj x_1, lungo_obj 
 lungo_obj capdagFormal__l_CapDAG_dExec_drankingKey(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dExec_droutesInOrder(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dExec_dselect(lungo_obj x_1, lungo_obj x_2);
+uint8_t capdagFormal__l_CapDAG_dExec_dspecializes(lungo_obj x_1, lungo_obj x_2);
+lungo_obj capdagFormal__l_CapDAG_dExec_dspecializes_d__boxed(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dExec_dspecificity(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dExec_dsplits(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dGrade_dctorElim(lungo_obj x_1, lungo_obj x_2, uint8_t x_3, lungo_obj x_4, lungo_obj x_5);
@@ -1615,6 +1617,8 @@ uint8_t capdagFormal__l_CapDAG_dinstDecidableSameClosed(lungo_obj x_1, lungo_obj
 lungo_obj capdagFormal__l_CapDAG_dinstDecidableSameClosed_d__boxed(lungo_obj x_1, lungo_obj x_2);
 uint8_t capdagFormal__l_CapDAG_dinstDecidableServes(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dinstDecidableServes_d__boxed(lungo_obj x_1, lungo_obj x_2);
+uint8_t capdagFormal__l_CapDAG_dinstDecidableSpecializes(lungo_obj x_1, lungo_obj x_2);
+lungo_obj capdagFormal__l_CapDAG_dinstDecidableSpecializes_d__boxed(lungo_obj x_1, lungo_obj x_2);
 uint8_t capdagFormal__l_CapDAG_dinstDecidableUnconstrainedMedia(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dinstDecidableUnconstrainedMedia_d__boxed(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dinstReprAsk(void);
@@ -2497,6 +2501,7 @@ int32_t capdagFormal__call_l_CapDAG_dExec_dqueryProducing(const uint8_t *input, 
 int32_t capdagFormal__call_l_CapDAG_dExec_drankingKey(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_droutesInOrder(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dselect(const uint8_t *input, size_t len, lungo_buffer *out);
+int32_t capdagFormal__call_l_CapDAG_dExec_dspecializes(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dspecificity(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dsplits(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dadmits(const uint8_t *input, size_t len, lungo_buffer *out);
