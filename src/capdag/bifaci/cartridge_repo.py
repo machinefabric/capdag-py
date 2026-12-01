@@ -62,9 +62,7 @@ class CartridgeDistributionInfo:
     There is no derived URL pattern any more.
 
     `format` is the installer format ("pkg" macOS, "deb"/"rpm" Linux,
-    "msi"/"exe" Windows). It defaults to "" so the legacy singular
-    `package` object (which carries no `format`) round-trips through
-    this same struct."""
+    "msi"/"exe" Windows); validation refuses an empty one by name."""
 
     name: str
     sha256: str
@@ -153,30 +151,34 @@ class CartridgeCompatibilityResolution:
 class CartridgeBuild:
     """A platform-specific build of a cartridge version.
 
-    `packages[]` lists every installer format the build ships. The
-    legacy singular `package` is read only as a fallback when
-    `packages[]` is absent, so a registry not yet republished with the
-    dual-write keeps installing."""
+    `packages[]` lists every installer format the build ships, and is the
+    only field read for what installs it. ``None`` when the manifest does
+    not declare it; validation refuses that by name, and an empty list too.
+    The singular `package` a registry writes beside it for installed macOS
+    apps is read by no one."""
 
     platform: str
-    packages: List[CartridgeDistributionInfo] = field(default_factory=list)
-    package: Optional[CartridgeDistributionInfo] = None
+    packages: Optional[List[CartridgeDistributionInfo]] = None
 
     @classmethod
     def from_dict(cls, raw: dict) -> "CartridgeBuild":
-        packages_raw = raw.get("packages", [])
-        package_raw = raw.get("package")
+        packages_raw = raw.get("packages")
         return cls(
             platform=raw["platform"],
-            packages=[CartridgeDistributionInfo.from_dict(item) for item in packages_raw],
-            package=CartridgeDistributionInfo.from_dict(package_raw) if package_raw is not None else None,
+            packages=(
+                None
+                if packages_raw is None
+                else [CartridgeDistributionInfo.from_dict(item) for item in packages_raw]
+            ),
         )
 
     def primary_package(self) -> Optional[CartridgeDistributionInfo]:
         """The installer package the host should use, preferring the
-        platform's native format. Falls back to the legacy singular
-        `package` when `packages[]` is empty (pre-dual-write manifests).
-        Returns ``None`` only when the build ships no installer at all."""
+        platform's native format, from `packages[]` alone. ``None`` when the
+        build declares no packages or an empty list, which a validated
+        manifest never holds."""
+        if not self.packages:
+            return None
         os = self.platform.split("-")[0] if self.platform else ""
         preference: List[str]
         if os == "darwin":
@@ -191,9 +193,7 @@ class CartridgeBuild:
             for pkg in self.packages:
                 if pkg.format == fmt:
                     return pkg
-        if self.packages:
-            return self.packages[0]
-        return self.package
+        return self.packages[0]
 
 
 @dataclass
@@ -331,9 +331,8 @@ class CartridgeInfo:
             build = self._build_for_host(ver, host_platform)
             if build is None:
                 continue
-            # primary_package() returns None only when the build ships no
-            # installer at all — a build entry with an empty packages[]
-            # and no legacy package. That is a malformed registry build;
+            # primary_package() returns None only when the build declares no
+            # packages or an empty list. That is a malformed registry build;
             # skip it rather than resolve to a version the host cannot
             # actually download, and keep scanning older versions.
             pkg = build.primary_package()
@@ -608,11 +607,16 @@ class CartridgeRepoServer:
                 raise CartridgeRepoError(
                     f"Cartridge {cartridge_id} ({channel.value}) v{version}: build[{index}] missing platform"
                 )
-            primary = build.primary_package()
-            if primary is None or not primary.name:
-                raise CartridgeRepoError(
-                    f"Cartridge {cartridge_id} ({channel.value}) v{version}: build[{index}] ({build.platform}) missing package.name"
-                )
+            where = f"Cartridge {cartridge_id} ({channel.value}) v{version}: build[{index}] ({build.platform})"
+            if build.packages is None:
+                raise CartridgeRepoError(f"{where} declares no `packages`")
+            if not build.packages:
+                raise CartridgeRepoError(f"{where} ships no packages")
+            for position, package in enumerate(build.packages):
+                if not package.name:
+                    raise CartridgeRepoError(f"{where} package[{position}] missing name")
+                if not package.format:
+                    raise CartridgeRepoError(f"{where} package[{position}] ({package.name}) missing format")
 
     def _channel_entries(self, channel: CartridgeChannel) -> Dict[str, CartridgeRegistryEntry]:
         if channel is CartridgeChannel.RELEASE:

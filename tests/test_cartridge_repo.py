@@ -43,12 +43,15 @@ def _make_version_data(pkg_name: str = "test-1.0.0.pkg") -> CartridgeVersionData
         builds=[
             CartridgeBuild(
                 platform="darwin-arm64",
-                package=CartridgeDistributionInfo(
-                    name=pkg_name,
-                    sha256="abc123",
-                    size=1000,
-                    url=f"https://cartridges.machinefabric.com/{pkg_name}",
-                ),
+                packages=[
+                    CartridgeDistributionInfo(
+                        name=pkg_name,
+                        sha256="abc123",
+                        size=1000,
+                        url=f"https://cartridges.machinefabric.com/{pkg_name}",
+                        format="pkg",
+                    )
+                ],
             )
         ],
     )
@@ -191,7 +194,7 @@ def test_322_cartridge_info_build_for_platform():
     cartridge = _make_cartridge_info()
     build = cartridge.build_for_platform("darwin-arm64")
     assert build is not None
-    assert build.package.name == "testcartridge-1.0.0.pkg"
+    assert build.primary_package().name == "testcartridge-1.0.0.pkg"
     assert cartridge.build_for_platform("linux-amd64") is None
 
 
@@ -797,43 +800,55 @@ def test_637_deserialize_full_registry_response():
 # ---------------------------------------------------------------------------
 
 
-# TEST1847: A build from a registry manifest published BEFORE `packages[]` existed carries only the legacy singular `package` (no `format`). It must still deserialize (a missing `packages` must not fail the whole parse) and `primary_package()` must fall back to that legacy package, so a registry not yet republished with the dual-write keeps installing. When `packages[]` is present it is preferred over the legacy field.
-def test_1847_cartridge_build_legacy_package_fallback():
-    legacy = CartridgeBuild.from_dict(
+def _version_with_build(build: dict) -> CartridgeVersionData:
+    """The data of version 1.2.3 of a cartridge with one build, written as `build`."""
+    return CartridgeVersionData.from_dict({"releaseDate": "2026-01-01", "builds": [build]})
+
+
+# TEST7400: a build that declares no `packages[]` is refused, naming the cartridge, version, build and platform, whatever singular `package` it carries: nothing is installed from `package`.
+def test_7400_a_build_without_packages_is_refused_whatever_package_it_carries():
+    only_package = _version_with_build(
         {
             "platform": "linux-x86_64",
-            "package": {
-                "name": "imagecartridge-1.0.0.pkg",
-                "url": "https://cartridges.machinefabric.com/imagecartridge-1.0.0.pkg",
-                "sha256": "abc123",
-                "size": 1000,
-            },
+            "package": {"name": "c-1.2.3.deb", "url": "https://x/c-1.2.3.deb", "sha256": "aa", "size": 1},
         }
     )
-    assert legacy.packages == []
-    primary = legacy.primary_package()
-    assert primary is not None, "legacy package must be read as a fallback"
-    assert primary.name == "imagecartridge-1.0.0.pkg"
-    assert primary.format == ""  # legacy object has no format
-    assert primary.url.endswith("imagecartridge-1.0.0.pkg")
+    assert only_package.builds[0].packages is None, "an absent packages[] is read as absent"
+    assert only_package.builds[0].primary_package() is None, "the singular package is read by no one"
+    with pytest.raises(CartridgeRepoError) as refused:
+        CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", only_package)
+    assert str(refused.value) == "Cartridge pdfcartridge (release) v1.2.3: build[0] (linux-x86_64) declares no `packages`"
 
-    modern = CartridgeBuild.from_dict(
+
+# TEST7401: a build whose `packages[]` is empty is refused, naming the cartridge, version, build and platform, whatever singular `package` it carries.
+def test_7401_a_build_with_empty_packages_is_refused():
+    empty = _version_with_build(
+        {
+            "platform": "darwin-arm64",
+            "packages": [],
+            "package": {"name": "c-1.2.3.pkg", "url": "https://x/c-1.2.3.pkg", "sha256": "aa", "size": 1},
+        }
+    )
+    assert empty.builds[0].primary_package() is None, "the singular package is read by no one"
+    with pytest.raises(CartridgeRepoError) as refused:
+        CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", empty)
+    assert str(refused.value) == "Cartridge pdfcartridge (release) v1.2.3: build[0] (darwin-arm64) ships no packages"
+
+
+# TEST7402: a build carrying both `packages[]` and the singular `package` is installed from `packages[]`, the host's native format first; the singular `package` is not read.
+def test_7402_a_build_with_packages_and_package_uses_packages():
+    both = _version_with_build(
         {
             "platform": "linux-x86_64",
-            "package": {
-                "name": "legacy.pkg",
-                "url": "https://x/legacy.pkg",
-                "sha256": "dead",
-                "size": 1,
-            },
+            "package": {"name": "legacy.deb", "url": "https://x/legacy.deb", "sha256": "dead", "size": 1},
             "packages": [
                 {"name": "c.rpm", "url": "https://x/c.rpm", "sha256": "a", "size": 2, "format": "rpm"},
                 {"name": "c.deb", "url": "https://x/c.deb", "sha256": "b", "size": 3, "format": "deb"},
             ],
         }
     )
-    # linux prefers deb over rpm; the legacy `package` is ignored.
-    assert modern.primary_package().name == "c.deb"
+    CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", both)
+    assert both.builds[0].primary_package().name == "c.deb"
 
 
 def _build_for_platform_with_format(platform: str, fmt: str, pkg_name: str) -> CartridgeBuild:
@@ -947,7 +962,6 @@ def test_1852_resolve_for_host_skips_build_with_no_installer():
     # Make 2.0.0's linux build ship nothing installable.
     v2 = cartridge.versions["2.0.0"]
     v2.builds[0].packages = []
-    v2.builds[0].package = None
 
     r = cartridge.resolve_for_host("linux-x86_64")
     # 2.0.0 is skipped (no installer); newest USABLE host build is 1.0.0.
