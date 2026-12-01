@@ -232,7 +232,7 @@ def test_0120_registry_url_under_dev_slug_is_rejected(tmp_path):
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MISPLACED)
 
 
-# TEST1875: scan-all — a chartered registry folder AND the dev slot present on disk are BOTH scanned, regardless of the host's own baked registry. The dev cartridge (null registry under dev/) and the registry cartridge (its url the anchor of its folder's charter) each reach their probe. Both fixtures lack a real bifaci binary, so both end at HandshakeFailed — proving discovery REACHED them (was not filtered out by a registry pin), which is the behavior under test. A registry-pin rejection would instead surface BadInstallation and never probe.
+# TEST1875: scan-all — a chartered registry folder AND the dev slot present on disk are BOTH scanned, regardless of the host's own baked registry. The dev cartridge (null registry under dev/) and the registry cartridge (its url the anchor of its folder's charter) each reach their probe. Both fixtures lack a real bifaci binary, so both end at HandshakeFailed — proving discovery REACHED them (was not filtered out by a registry pin), which is the behavior under test. A registry-pin rejection would instead surface Misplaced and never probe.
 def test_1875_scan_all_reaches_both_dev_and_registry_slugs(tmp_path):
     store_test_charter(tmp_path, CARTRIDGES_SLUG)
     url = CARTRIDGES_ANCHOR
