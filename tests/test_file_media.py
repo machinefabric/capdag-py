@@ -2,9 +2,9 @@
 and what a file is.
 
 A stub registry on a local socket serves, at its ``definition`` location,
-every media definition of fabric manifest 13 that carries the ``ext=``
+every media definition of fabric manifest 17 that carries the ``ext=``
 file-type tag, and the JSON records that list an extension without one, as
-published (``fixtures/fabric13_file_media.json``). The registry's manifest
+published (``fixtures/fabric17_file_media.json``). The registry's manifest
 names them all; what its cache holds is up to each test.
 
 Tests use # TEST###: comments matching the Rust implementation for
@@ -34,13 +34,13 @@ from capdag.input_resolver import (
     ValueAdapterRegistry,
     detect_file_media,
     extension_media,
-    primary_media,
 )
+from capdag.input_resolver.types import TwoKindsError
 from capdag.urn.media_urn import MediaUrn
 from tests.stub_registry import Answer, StubRegistry
 
-FIXTURE = Path(__file__).parent / "fixtures" / "fabric13_file_media.json"
-MANIFEST_VERSION = 13
+FIXTURE = Path(__file__).parent / "fixtures" / "fabric17_file_media.json"
+MANIFEST_VERSION = 17
 
 
 def published() -> Dict[str, dict]:
@@ -88,7 +88,7 @@ class FixtureRegistry:
 
 
 def registry(anchor: str, cached: Sequence[str]) -> FabricRegistry:
-    """A registry pinned at manifest 13 whose manifest names every fixture
+    """A registry pinned at manifest 17 whose manifest names every fixture
     definition, fetching from ``anchor``; the definitions in ``cached`` are
     in its cache already."""
     reg = FabricRegistry.new_for_test_with_config_and_version(
@@ -126,20 +126,20 @@ async def test_7177_extensions_name_the_manifests_file_types_on_a_cold_cache():
         assert await urns(reg, "YML") == yaml
         assert await urns(reg, "json") == [
             "media:enc=utf8;ext=json;fmt=json",
+            "media:enc=utf8;ext=json;fmt=json;json-schema;record",
             "media:enc=utf8;ext=json;fmt=json;list",
             "media:enc=utf8;ext=json;fmt=json;list;record",
             "media:enc=utf8;ext=json;fmt=json;record",
         ]
         assert await urns(reg, "txt") == [
-            "media:digitized;enc=utf8;ext=txt;plain-text",
-            "media:enc=utf8;ext=requirements",
-            "media:enc=utf8;ext=txt;image-description;plain-text",
-            "media:enc=utf8;ext=txt;page;plain-text",
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=pip-requirements",
+            "media:enc=utf8;ext=txt;text=prose",
         ]
+        assert await urns(reg, "ts") == ["media:code;enc=utf8;ext=typescript;typescript", "media:ext=ts;video"]
+        assert await urns(reg, "key") == ["media:document;ext=keynote", "media:enc=utf8;ext=pem"]
 
         file_types = sum(1 for urn in definitions() if is_file_type(urn))
-        assert file_types == 156, "manifest 13 has 156 file media types"
+        assert file_types == 202, "manifest 17 has 202 file media types"
         assert fixture.served() == file_types, "every file media type is fetched once, and nothing else"
 
 
@@ -156,7 +156,7 @@ async def test_7178_file_media_types_load_lazily_and_once():
 
         await urns(reg, "pdf")
         after_first = fixture.served()
-        assert after_first == 1 + 156
+        assert after_first == 1 + 202
         await urns(reg, "csv")
         await urns(reg, "md")
         assert fixture.served() == after_first, "the index is loaded once"
@@ -177,17 +177,17 @@ async def test_7179_cached_file_media_types_are_not_fetched():
 @pytest.mark.asyncio
 async def test_7180_offline_on_a_cold_cache_fails_naming_what_it_could_not_load():
     async with FixtureRegistry() as fixture:
-        reg = registry(fixture.anchor, ["media:enc=utf8;ext=txt;plain-text", "media:document;ext=pdf"])
+        reg = registry(fixture.anchor, ["media:enc=utf8;ext=txt;text=prose", "media:document;ext=pdf"])
         reg.set_offline(True)
 
         with pytest.raises(FileTypesError) as exc_info:
             await reg.file_media_for_extension("txt")
         message = str(exc_info.value)
         assert message.startswith(
-            "154 of the 156 file media types of manifest v13 could not be loaded"
+            "200 of the 202 file media types of manifest v17 could not be loaded"
         ), message
         assert "media:enc=utf8;ext=csv;fmt=csv;list;record: Network access blocked" in message, message
-        assert "media:enc=utf8;ext=txt;plain-text:" not in message, (
+        assert "media:enc=utf8;ext=txt;text=prose:" not in message, (
             f"a cached type is not reported: {message}"
         )
         assert fixture.served() == 0
@@ -209,31 +209,20 @@ def write(directory: Path, name: str, content: str) -> Path:
 
 def warm_machine_registry(anchor: str) -> FabricRegistry:
     """A registry over the fixture whose cache holds what a machine that has
-    run a model download and an OCR cap holds."""
-    return registry(
-        anchor,
-        [
-            "media:download-result;enc=utf8;fmt=json;record",
-            "media:digitized;enc=utf8;ext=txt;plain-text",
-        ],
-    )
+    run a model download holds."""
+    return registry(anchor, ["media:download-result;enc=utf8;fmt=json;record"])
 
 
-#: One file of each common kind, its content, and the media a host with no
+#: One file of each common kind, its content, and the one kind a host with no
 #: cartridge to ask takes it as.
 NO_ADAPTER_TABLE = [
-    ("notes.txt", "A line of text.\n", "media:enc=utf8;ext=txt;plain-text"),
+    ("notes.txt", "A line of text.\n", "media:enc=utf8;ext=txt;text=prose"),
+    ("requirements.txt", "requests>=2.31\nflask==3.0  # web\n", "media:enc=utf8;ext=txt;text=pip-requirements"),
     ("people.csv", "name,age\nann,30\n", "media:enc=utf8;ext=csv;fmt=csv;list;record"),
     ("rows.tsv", "name\tage\nann\t30\n", "media:enc=utf8;ext=tsv;fmt=tsv;list;record"),
-    ("config.yaml", "name: ann\nage: 30\n", "media:enc=utf8;ext=yaml;fmt=yaml"),
-    ("config.yml", "name: ann\n", "media:enc=utf8;ext=yaml;fmt=yaml"),
-    ("a.json", '{"name": "ann"}', "media:enc=utf8;ext=json;fmt=json"),
-    ("events.ndjson", '{"a":1}\n{"a":2}\n', "media:enc=utf8;ext=ndjson;fmt=ndjson"),
-    ("events.jsonl", '{"a":1}\n', "media:enc=utf8;ext=ndjson;fmt=ndjson"),
-    ("data.xml", "<a><b/></a>", "media:enc=utf8;ext=xml;fmt=xml"),
     ("config.toml", "a = 1\n", "media:enc=utf8;ext=toml"),
-    ("README.md", "# Title\n", "media:enc=utf8;ext=md;plain-text"),
-    ("run.log", "started\n", "media:enc=utf8;ext=log;plain-text"),
+    ("README.md", "# Title\n", "media:enc=utf8;ext=md;text=prose"),
+    ("run.log", "started\n", "media:enc=utf8;ext=log;text=prose"),
     ("page.html", "<html></html>", "media:enc=utf8;ext=html"),
     ("notebook.ipynb", '{"cells": []}', "media:enc=utf8;ext=jupyter;record"),
     ("report.pdf", "%PDF-1.4\n", "media:document;ext=pdf"),
@@ -244,6 +233,18 @@ NO_ADAPTER_TABLE = [
     ("song.mp3", "ID3", "media:audio;ext=mp3"),
     ("clip.mp4", "ftyp", "media:ext=mp4;video"),
     ("bundle.zip", "PK", "media:archive;ext=zip"),
+    ("app.ts", "const answer: number = 42;\n", "media:code;enc=utf8;ext=typescript;typescript"),
+    ("server.key", "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n", "media:enc=utf8;ext=pem"),
+    ("talk.key", "PK", "media:document;ext=keynote"),
+]
+
+#: Files whose kinds only the data cartridge tells apart, and the first two
+#: kinds a host with no cartridge to ask refuses them naming.
+REFUSED_WITHOUT_ADAPTERS = [
+    ("a.json", '{"name": "ann"}', "media:enc=utf8;ext=json;fmt=json", "media:enc=utf8;ext=json;fmt=json;json-schema;record"),
+    ("config.yaml", "name: ann\n", "media:enc=utf8;ext=yaml;fmt=yaml", "media:enc=utf8;ext=yaml;fmt=yaml;list"),
+    ("events.jsonl", '{"a":1}\n', "media:enc=utf8;ext=ndjson;fmt=ndjson", "media:enc=utf8;ext=ndjson;fmt=ndjson;list"),
+    ("data.xml", "<a><b/></a>", "media:enc=utf8;ext=xml;fmt=xml", "media:enc=utf8;ext=xml;fmt=xml;list"),
 ]
 
 
@@ -256,11 +257,12 @@ async def primary_without_adapters(reg: FabricRegistry, path: Path) -> str:
 
 
 # TEST7181: with no cartridge to ask (the capdag CLI, a host before its
-# cartridges attach), each common extension is the file type the fabric
-# declares for it: a .txt is plain text, not digitized text; a .json is JSON,
-# not a model download result; .csv, .tsv, .yaml and .yml are known; a
-# refinement nothing proves (a JSON record, digitized text, a filing
-# document) is never claimed
+# cartridges attach), a file is the one kind its content leaves standing: a
+# .txt is prose unless its lines are pip requirements; a .ts is TypeScript
+# unless its bytes are transport-stream packets; a .key is a Keynote document
+# unless it opens as PEM. The shapes of JSON, YAML, NDJSON and XML are kinds no
+# file is two of, which only the data cartridge tells apart, so without it such
+# a file is refused, naming the first two of them
 @pytest.mark.asyncio
 async def test_7181_common_extensions_are_their_file_types_without_adapters(tmp_path):
     async with FixtureRegistry() as fixture:
@@ -271,6 +273,18 @@ async def test_7181_common_extensions_are_their_file_types_without_adapters(tmp_
             if got != expected:
                 wrong.append(f"{name}: {got}, expected {expected}")
         assert not wrong, "wrongly identified:\n  " + "\n  ".join(wrong)
+
+        stream = tmp_path / "broadcast.ts"
+        stream.write_bytes((b"\x47" + b"\x00" * 187) * 2)
+        assert await primary_without_adapters(reg, stream) == "media:ext=ts;video"
+
+        for name, content, first, second in REFUSED_WITHOUT_ADAPTERS:
+            path = write(tmp_path, name, content)
+            with pytest.raises(TwoKindsError) as refused:
+                await detect_file_media(path, reg, NoAdapters(), NoInvoker(), ValueAdapterRegistry())
+            assert (refused.value.path, refused.value.first, refused.value.second, refused.value.proven) == (
+                path, first, second, False,
+            ), name
 
         unknown = write(tmp_path, "thing.zzzz", "x")
         with pytest.raises(UnknownExtensionError) as exc_info:
@@ -283,54 +297,37 @@ async def test_7181_common_extensions_are_their_file_types_without_adapters(tmp_
 
 
 class BundledAdapters:
-    """The adapter URNs datacartridge and txtcartridge declare, and what each
-    claims the table's files are (their adapters' answers for that
+    """The adapter URNs the data cartridge declares, and the one kind it
+    claims each of the test's files is (its adapter's answer for that
     content)."""
 
     async def invoke_adapter_selection(self, cartridge_id: str, file_path: Path) -> Optional[List[str]]:
         name = file_path.name
-        claims = {
-            ("datacartridge", "record.json"): [
-                "media:enc=utf8;ext=json;fmt=json;record",
-                "media:enc=utf8;ext=json;fmt=json",
-            ],
-            ("datacartridge", "rows.json"): [
-                "media:enc=utf8;ext=json;fmt=json;list;record",
-                "media:enc=utf8;ext=json;fmt=json;list",
-                "media:enc=utf8;ext=json;fmt=json",
-            ],
-            ("datacartridge", "people.csv"): ["media:enc=utf8;ext=csv;fmt=csv;list;record"],
-            ("txtcartridge", "notes.txt"): ["media:enc=utf8;ext=txt;plain-text"],
+        claim = {
+            ("datacartridge", "record.json"): "media:enc=utf8;ext=json;fmt=json;record",
+            ("datacartridge", "rows.json"): "media:enc=utf8;ext=json;fmt=json;list;record",
+            ("datacartridge", "schema.json"): "media:enc=utf8;ext=json;fmt=json;json-schema;record",
         }.get((cartridge_id, name))
-        if claims is None:
+        if claim is None:
             raise AssertionError(f"{cartridge_id} was not expected to be asked about {name}")
-        return list(claims)
+        return [claim]
 
 
 def bundled_adapter_registry(fabric: FabricRegistry) -> MediaAdapterRegistry:
     adapters = MediaAdapterRegistry(fabric)
     adapters.register_cap_group(
         "data-formats",
-        [
-            "media:enc=utf8;fmt=json",
-            "media:enc=utf8;fmt=ndjson",
-            "media:enc=utf8;fmt=csv",
-            "media:ext=tsv",
-            "media:ext=psv",
-            "media:enc=utf8;fmt=yaml",
-            "media:ext=xml",
-            "media:ext=toml",
-        ],
+        ["media:enc=utf8;fmt=json", "media:enc=utf8;fmt=ndjson", "media:enc=utf8;fmt=yaml", "media:ext=xml"],
         "datacartridge",
     )
-    adapters.register_cap_group("text-formats", ["media:plain-text", "media:ext=html"], "txtcartridge")
     return adapters
 
 
 # TEST7182: with the bundled cartridges' adapters (a desktop client), what a
-# cartridge claims proves a refinement: a JSON object is a JSON record, an
-# array of objects a list of records, and a .txt the cartridge reads as plain
-# text is plain text, never digitized text
+# cartridge claims proves the one kind a file is: a JSON object is a JSON
+# record, an array of objects a list of records, an object naming "$schema" a
+# JSON Schema document; no cartridge is asked about a .csv or a .txt, and a
+# .txt is prose or pip requirements by its own content
 @pytest.mark.asyncio
 async def test_7182_cartridge_claims_prove_refinements(tmp_path):
     async with FixtureRegistry() as fixture:
@@ -346,27 +343,39 @@ async def test_7182_cartridge_claims_prove_refinements(tmp_path):
         found = await detect(write(tmp_path, "rows.json", '[{"name": "ann"}]'))
         assert found.media == ["media:enc=utf8;ext=json;fmt=json;list;record"]
 
+        found = await detect(write(tmp_path, "schema.json", '{"$schema": "https://json-schema.org/draft/2020-12/schema"}'))
+        assert found.media == ["media:enc=utf8;ext=json;fmt=json;json-schema;record"]
+
         found = await detect(write(tmp_path, "people.csv", "name\nann\n"))
         assert found.media == ["media:enc=utf8;ext=csv;fmt=csv;list;record"]
 
-        # pip's requirements files claim .txt too, and no cartridge speaks for
-        # them, so a .txt is offered as either; a host that cannot ask takes
-        # the plain text, the more specific.
         found = await detect(write(tmp_path, "notes.txt", "A line of text.\n"))
-        assert found.media == ["media:enc=utf8;ext=requirements", "media:enc=utf8;ext=txt;plain-text"]
-        assert found.primary() == "media:enc=utf8;ext=txt;plain-text"
+        assert found.media == ["media:enc=utf8;ext=txt;text=prose"]
+
+        found = await detect(write(tmp_path, "requirements.txt", "numpy>=1.26\n"))
+        assert found.media == ["media:enc=utf8;ext=txt;text=pip-requirements"]
 
 
-# TEST7183: what a file is from its name alone is its extension's base types,
-# never a refinement
+# TEST7183: from its name alone, before its content is read, a file may be any
+# kind its extension names, and every one is listed: a .json may be any of
+# JSON's shapes, a .txt prose or pip requirements
 @pytest.mark.asyncio
-async def test_7183_a_files_media_by_name_alone_is_its_extensions_base_types():
+async def test_7183_a_files_media_by_name_alone_is_every_kind_its_extension_names():
     async with FixtureRegistry() as fixture:
         reg = warm_machine_registry(fixture.anchor)
-        assert await extension_media("json", reg) == ["media:enc=utf8;ext=json;fmt=json"]
+        assert await extension_media("json", reg) == [
+            "media:enc=utf8;ext=json;fmt=json",
+            "media:enc=utf8;ext=json;fmt=json;json-schema;record",
+            "media:enc=utf8;ext=json;fmt=json;list",
+            "media:enc=utf8;ext=json;fmt=json;list;record",
+            "media:enc=utf8;ext=json;fmt=json;record",
+        ]
         txt = await extension_media("TXT", reg)
-        assert txt == ["media:enc=utf8;ext=requirements", "media:enc=utf8;ext=txt;plain-text"]
-        assert primary_media(txt) == "media:enc=utf8;ext=txt;plain-text"
+        assert txt == ["media:enc=utf8;ext=txt;text=pip-requirements", "media:enc=utf8;ext=txt;text=prose"]
+        assert await extension_media("ts", reg) == [
+            "media:code;enc=utf8;ext=typescript;typescript",
+            "media:ext=ts;video",
+        ]
         with pytest.raises(UnknownExtensionError):
             await extension_media("zzzz", reg)
 
@@ -383,24 +392,24 @@ async def test_7184_validation_rules_prove_or_disprove_a_refinement(tmp_path):
         })
 
     base = StoredMediaDef.from_dict({
-        "urn": "media:enc=utf8;ext=txt;plain-text", "version": 1, "media_type": "text/plain",
-        "title": "Plain Text", "extensions": ["txt"],
+        "urn": "media:enc=utf8;ext=txt;text=prose", "version": 1, "media_type": "text/plain",
+        "title": "Prose", "extensions": ["txt"],
     })
     reg = FabricRegistry.new_for_test()
     reg.add_spec(base)
-    reg.add_spec(script("media:enc=utf8;ext=txt;plain-text;shebang", "^#!"))
+    reg.add_spec(script("media:enc=utf8;ext=txt;shebang;text=prose", "^#!"))
 
     async def media(name: str, content: str) -> List[str]:
         path = write(tmp_path, name, content)
         found = await detect_file_media(path, reg, NoAdapters(), NoInvoker(), ValueAdapterRegistry())
         return found.media
 
-    assert await media("run.txt", "#!/bin/sh\n") == ["media:enc=utf8;ext=txt;plain-text;shebang"]
-    assert await media("prose.txt", "hello\n") == ["media:enc=utf8;ext=txt;plain-text"]
+    assert await media("run.txt", "#!/bin/sh\n") == ["media:enc=utf8;ext=txt;shebang;text=prose"]
+    assert await media("prose.txt", "hello\n") == ["media:enc=utf8;ext=txt;text=prose"]
 
     broken = FabricRegistry.new_for_test()
-    broken.add_spec(script("media:broken;enc=utf8;ext=txt;plain-text", "(("))
+    broken.add_spec(script("media:broken;enc=utf8;ext=txt;text=prose", "(("))
     path = write(tmp_path, "x.txt", "x")
     with pytest.raises(InputResolverError) as exc_info:
         await detect_file_media(path, broken, NoAdapters(), NoInvoker(), ValueAdapterRegistry())
-    assert "media:broken;enc=utf8;ext=txt;plain-text" in str(exc_info.value), str(exc_info.value)
+    assert "media:broken;enc=utf8;ext=txt;text=prose" in str(exc_info.value), str(exc_info.value)
