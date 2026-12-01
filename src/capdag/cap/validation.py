@@ -4,10 +4,9 @@ This module provides input/output validation for caps using schemas.
 It validates arguments and outputs against their declared media URNs and schemas.
 """
 
-import re
-from typing import Dict, List, Optional, Any
+import json
+from typing import List, Optional, Any
 from dataclasses import dataclass
-from enum import Enum
 
 
 class ValidationError(Exception):
@@ -23,16 +22,132 @@ class MissingRequiredArgumentError(ValidationError):
         self.argument_name = argument_name
 
 
+class MediaDefRefusal:
+    """Why one media definition refuses a value: the definition, and the
+    schema errors (:class:`MediaDefSchemaRefusal`) or the validation rule
+    (:class:`MediaDefRuleRefusal`) the value broke."""
+
+    media_urn: str
+
+
+@dataclass(frozen=True)
+class MediaDefSchemaRefusal(MediaDefRefusal):
+    """The value does not match the definition's JSON schema (its own, or
+    its profile's)."""
+
+    media_urn: str
+    schema_errors: List[str]
+
+    def __str__(self) -> str:
+        return f"media def '{self.media_urn}' schema: {', '.join(self.schema_errors)}"
+
+
+@dataclass(frozen=True)
+class MediaDefRuleRefusal(MediaDefRefusal):
+    """The value breaks one of the definition's validation rules."""
+
+    media_urn: str
+    validation_rule: str
+
+    def __str__(self) -> str:
+        return f"media def '{self.media_urn}' rule '{self.validation_rule}'"
+
+
+def _join_refusals(refusals: List[MediaDefRefusal]) -> str:
+    return "; ".join(str(refusal) for refusal in refusals)
+
+
+def _value_text(value: Any) -> str:
+    """A value as the reference writes it in a message: its JSON."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
 class InvalidArgumentTypeError(ValidationError):
-    """Invalid argument type"""
-    def __init__(self, cap_urn: str, argument_name: str, expected: str, actual: Any, errors: List[str]):
-        msg = f"Cap '{cap_urn}' argument '{argument_name}' expects '{expected}' but validation failed: {', '.join(errors)}"
-        super().__init__(msg)
+    """The value given an argument is no value of its type: no definition of
+    a shape of the argument's media URN takes it. ``refusals`` holds each
+    definition's refusal, one for every shape."""
+
+    def __init__(
+        self,
+        cap_urn: str,
+        argument_name: str,
+        expected_media_def: str,
+        actual_value: Any,
+        refusals: List[MediaDefRefusal],
+    ):
+        super().__init__(
+            f"Cap '{cap_urn}' argument '{argument_name}' expects media '{expected_media_def}', "
+            f"and the value {_value_text(actual_value)} is a value of none of its definitions: "
+            f"{_join_refusals(refusals)}"
+        )
         self.cap_urn = cap_urn
         self.argument_name = argument_name
-        self.expected_media_def = expected
-        self.actual_value = actual
-        self.schema_errors = errors
+        self.expected_media_def = expected_media_def
+        self.actual_value = actual_value
+        self.refusals = list(refusals)
+
+
+class InvalidOutputTypeError(ValidationError):
+    """The cap's output is no value of its type: no definition of a shape of
+    the output's media URN takes it. ``refusals`` holds each definition's
+    refusal, one for every shape."""
+
+    def __init__(
+        self,
+        cap_urn: str,
+        expected_media_def: str,
+        actual_value: Any,
+        refusals: List[MediaDefRefusal],
+    ):
+        super().__init__(
+            f"Cap '{cap_urn}' output expects media '{expected_media_def}', and the value "
+            f"{_value_text(actual_value)} is a value of none of its definitions: "
+            f"{_join_refusals(refusals)}"
+        )
+        self.cap_urn = cap_urn
+        self.expected_media_def = expected_media_def
+        self.actual_value = actual_value
+        self.refusals = list(refusals)
+
+
+class InvalidMediaDefError(ValidationError):
+    """A media URN the cap names could not be resolved to its definitions."""
+
+    def __init__(self, cap_urn: str, field_name: str, error: str):
+        super().__init__(f"Cap '{cap_urn}' has invalid media_def for '{field_name}': {error}")
+        self.cap_urn = cap_urn
+        self.field_name = field_name
+        self.error = error
+
+
+class UnresolvableMediaUrnError(ValidationError):
+    """A media URN the cap names has a shape the registry holds no
+    definition of (XV3): ``shape`` is that shape of the URN's base."""
+
+    def __init__(self, cap_urn: str, media_urn: str, shape: str, location: str):
+        super().__init__(
+            f"Cap '{cap_urn}' references unresolvable media URN '{media_urn}' in {location}: "
+            f"no definition is its shape '{shape}'"
+        )
+        self.cap_urn = cap_urn
+        self.media_urn = media_urn
+        self.shape = shape
+        self.location = location
+
+
+class MediaUrnUnavailableError(ValidationError):
+    """A media URN the cap names is in the registry and its definition could
+    not be had from it (XV3): its fetch was refused or got no answer."""
+
+    def __init__(self, cap_urn: str, media_urn: str, location: str, error: str):
+        super().__init__(
+            f"Cap '{cap_urn}' references media URN '{media_urn}' in {location}, whose "
+            f"definition could not be had from the registry: {error}"
+        )
+        self.cap_urn = cap_urn
+        self.media_urn = media_urn
+        self.location = location
+        self.error = error
 
 
 class TooManyArgumentsError(ValidationError):
@@ -50,22 +165,6 @@ class InvalidCapSchemaError(ValidationError):
         super().__init__(f"Cap '{cap_urn}' has invalid schema: {issue}")
         self.cap_urn = cap_urn
         self.issue = issue
-
-
-class MediaDefValidationError(ValidationError):
-    """Media def validation rule violation"""
-    def __init__(self, cap_urn: str, argument_name: str, media_urn: str, rule: str, actual: Any):
-        super().__init__(
-            f"Cap '{cap_urn}' argument '{argument_name}' failed media def '{media_urn}' "
-            f"validation rule '{rule}' with value: {actual}"
-        )
-        self.cap_urn = cap_urn
-        self.argument_name = argument_name
-        self.media_urn = media_urn
-        self.validation_rule = rule
-        self.actual_value = actual
-
-
 
 
 # Reserved CLI flags that cannot be used
@@ -365,75 +464,234 @@ def validate_cap_args(cap) -> None:
         flag_set.add(flag)
 
 
-def _matches_expected_type(expected: str, value: Any) -> bool:
-    if expected == "integer":
-        return isinstance(value, int) and not isinstance(value, bool)
-    if expected == "number":
-        return (isinstance(value, int) or isinstance(value, float)) and not isinstance(value, bool)
-    if expected == "boolean":
-        return isinstance(value, bool)
-    if expected == "string":
-        return isinstance(value, str)
-    if expected == "object":
-        return isinstance(value, dict)
-    if expected == "array":
-        return isinstance(value, list)
-    return True
+class InputValidator:
+    """Holds the values given a cap's arguments to their types, with the
+    profile schemas of ``schema_registry`` and the media definitions of
+    ``fabric_registry``."""
+
+    def __init__(self, schema_registry, fabric_registry):
+        self.schema_registry = schema_registry
+        self.fabric_registry = fabric_registry
+
+    async def validate_positional_arguments(self, cap, arguments: List[Any]) -> None:
+        """Hold positional arguments to the cap's positional argument
+        definitions: no more values than positions, every required argument
+        given, and each value given a value of its argument's type."""
+        from capdag.cap.definition import PositionSource
+
+        cap_urn = cap.urn_string()
+        positional_args = [
+            (arg, source.position)
+            for arg in cap.get_args()
+            for source in arg.sources
+            if isinstance(source, PositionSource)
+        ]
+        positional_args.sort(key=lambda x: x[1])
+
+        if len(arguments) > len(positional_args):
+            raise TooManyArgumentsError(cap_urn, len(positional_args), len(arguments))
+
+        for index, (arg_def, _) in enumerate(positional_args):
+            if index >= len(arguments):
+                if arg_def.required:
+                    raise MissingRequiredArgumentError(cap_urn, arg_def.media_urn)
+                continue
+            value = arguments[index]
+            if value is None and arg_def.required:
+                raise MissingRequiredArgumentError(cap_urn, arg_def.media_urn)
+            await self._validate_single_argument(cap, arg_def, value)
+
+    async def _validate_single_argument(self, cap, arg_def, value: Any) -> None:
+        """Hold ``value`` to the argument's media URN: the URN resolves to the
+        definition of each shape of its base, and the value is the
+        argument's when some one of them takes it (:func:`_definition_refusal`).
+        A value none takes is refused once, with each definition's refusal."""
+        from capdag.media.spec import MediaDefError, resolve_media_urn
+
+        cap_urn = cap.urn_string()
+        try:
+            definitions = await resolve_media_urn(arg_def.media_urn, self.fabric_registry)
+        except MediaDefError as e:
+            raise InvalidMediaDefError(cap_urn, arg_def.media_urn, str(e)) from e
+        refusals = _refusals_of_every_definition(self.schema_registry, cap_urn, definitions, value)
+        if refusals is not None:
+            raise InvalidArgumentTypeError(
+                cap_urn, arg_def.media_urn, arg_def.media_urn, value, refusals
+            )
 
 
-async def validate_positional_arguments(cap, arguments: List[Any], registry) -> None:
-    """Validate positional arguments against the cap's argument definitions.
+class OutputValidator:
+    """Holds a cap's output to its type, with the profile schemas of
+    ``schema_registry`` and the media definitions of ``fabric_registry``."""
 
-    Checks:
-      - argument count matches the cap's positional arg count;
-      - required arguments are provided;
-      - each provided value matches the JSON Schema ``type`` declared
-        on the registry-resolved spec for the argument's media URN.
+    def __init__(self, schema_registry, fabric_registry):
+        self.schema_registry = schema_registry
+        self.fabric_registry = fabric_registry
 
-    Type information comes from the registry — there is no built-in
-    URN-to-type fallback. If the resolved spec carries a JSON
-    Schema with a top-level ``type``, the value is checked against
-    it. Specs without a schema or without a ``type`` produce no type
-    constraint and the value passes through.
-    """
-    from capdag.cap.definition import PositionSource
-    from capdag.media.spec import resolve_media_urn
+    async def validate_output(self, cap, output: Any) -> None:
+        """Hold ``output`` to the cap's main output's media URN, as an
+        argument's value is held to its URN: it is the output's when the
+        definition of some shape of the URN's base takes it."""
+        from capdag.media.spec import MediaDefError, resolve_media_urn
+
+        cap_urn = cap.urn_string()
+        output_def = cap.main_output()
+        if output_def is None:
+            raise InvalidCapSchemaError(cap_urn, "No output definition specified")
+        try:
+            definitions = await resolve_media_urn(output_def.media_urn, self.fabric_registry)
+        except MediaDefError as e:
+            raise InvalidMediaDefError(cap_urn, "output", str(e)) from e
+        refusals = _refusals_of_every_definition(self.schema_registry, cap_urn, definitions, output)
+        if refusals is not None:
+            raise InvalidOutputTypeError(cap_urn, output_def.media_urn, output, refusals)
+
+
+def _refusals_of_every_definition(
+    schema_registry, cap_urn: str, definitions, value: Any
+) -> Optional[List[MediaDefRefusal]]:
+    """Each definition's refusal of ``value``, when every one of
+    ``definitions`` refuses it; None when one takes it. Every definition is
+    judged, so a definition whose rules are malformed is the cap's error
+    (``InvalidCapSchemaError``, naming it) whichever definition takes the
+    value."""
+    refusals = [
+        _definition_refusal(schema_registry, cap_urn, definition, value)
+        for definition in definitions
+    ]
+    if any(refusal is None for refusal in refusals):
+        return None
+    return refusals
+
+
+def _definition_refusal(
+    schema_registry, cap_urn: str, definition, value: Any
+) -> Optional[MediaDefRefusal]:
+    """Why ``definition`` refuses ``value``: None when it takes it. The value
+    is held to the definition's JSON schema (its own, or else its
+    profile's), then to its validation rules; a definition with neither
+    takes every value."""
+    from capdag.cap.schema_validation import schema_violations
+
+    if definition.schema is not None:
+        schema_errors = schema_violations(definition.schema, value) or None
+    elif definition.profile_uri is not None:
+        schema_errors = schema_registry.validate(definition.profile_uri, value)
+    else:
+        schema_errors = None
+    if schema_errors is not None:
+        return MediaDefSchemaRefusal(definition.media_urn, schema_errors)
+    if definition.validation is None:
+        return None
+    # The decision is the media definition's (``MediaValidation.violation``).
+    try:
+        rule = definition.validation.violation(value)
+    except ValueError as issue:
+        raise InvalidCapSchemaError(
+            cap_urn, f"{issue} in media def '{definition.media_urn}'"
+        ) from issue
+    if rule is None:
+        return None
+    return MediaDefRuleRefusal(definition.media_urn, rule)
+
+
+class CapValidator:
+    """Holds a cap definition to what its arguments and outputs can be."""
+
+    @staticmethod
+    async def validate_cap(cap, registry) -> None:
+        """Validate a cap definition itself: no required argument with a
+        default, positions and CLI flags each used once, and every
+        argument's media URN and its main output's resolving through the
+        registry."""
+        from capdag.cap.definition import CliFlagSource, PositionSource
+        from capdag.media.spec import MediaDefError, resolve_media_urn
+
+        cap_urn = cap.urn_string()
+        args = cap.get_args()
+
+        for arg in args:
+            if arg.required and arg.default_value is not None:
+                raise InvalidCapSchemaError(
+                    cap_urn, f"Required argument '{arg.media_urn}' cannot have a default value"
+                )
+
+        positions = set()
+        for arg in args:
+            for source in arg.sources:
+                if isinstance(source, PositionSource):
+                    if source.position in positions:
+                        raise InvalidCapSchemaError(
+                            cap_urn,
+                            f"Duplicate argument position {source.position} for argument "
+                            f"'{arg.media_urn}'",
+                        )
+                    positions.add(source.position)
+
+        cli_flags = set()
+        for arg in args:
+            for source in arg.sources:
+                if isinstance(source, CliFlagSource) and source.cli_flag:
+                    if source.cli_flag in cli_flags:
+                        raise InvalidCapSchemaError(
+                            cap_urn,
+                            f"Duplicate CLI flag '{source.cli_flag}' for argument '{arg.media_urn}'",
+                        )
+                    cli_flags.add(source.cli_flag)
+
+        for arg in args:
+            try:
+                await resolve_media_urn(arg.media_urn, registry)
+            except MediaDefError as e:
+                raise InvalidMediaDefError(cap_urn, arg.media_urn, str(e)) from e
+
+        output = cap.main_output()
+        if output is not None:
+            try:
+                await resolve_media_urn(output.media_urn, registry)
+            except MediaDefError as e:
+                raise InvalidMediaDefError(cap_urn, "output", str(e)) from e
+
+
+async def validate_media_urn_references(cap, registry) -> None:
+    """XV3: every media URN a cap names resolves: its ``in`` and ``out``
+    tags, every argument's media URN and the URN it accepts, and every
+    output's media URN. A URN resolves to the definition of each shape of its
+    base (:func:`capdag.media.spec.resolve_media_urn`); one with a shape the
+    registry holds no definition of is ``UnresolvableMediaUrnError``, naming
+    the shape.
+
+    The definitions come from the registry's in-memory and disk cache, or are
+    fetched from the registry (blocked by its offline flag if set)."""
+    from capdag.media.spec import (
+        MediaDefError,
+        MediaDefUnavailable,
+        UnresolvableMediaUrn,
+        resolve_media_urn,
+    )
 
     cap_urn = cap.urn_string()
-    args = cap.get_args()
+    urns_to_check = []
+    in_spec = cap.urn.in_spec()
+    if in_spec != "*":
+        urns_to_check.append(("in tag", in_spec))
+    out_spec = cap.urn.out_spec()
+    if out_spec != "*":
+        urns_to_check.append(("out tag", out_spec))
+    for arg in cap.get_args():
+        urns_to_check.append((f"argument '{arg.name}'", arg.media_urn))
+        if arg.accepted_urn() != arg.media_urn:
+            urns_to_check.append((f"what argument '{arg.name}' accepts", arg.accepted_urn()))
+    for output in cap.get_outputs():
+        urns_to_check.append((f"output '{output.name}'", output.media_urn))
 
-    positional_args = [
-        (arg, source.position)
-        for arg in args
-        for source in arg.sources
-        if isinstance(source, PositionSource)
-    ]
-    positional_args.sort(key=lambda x: x[1])
-
-    if len(arguments) > len(positional_args):
-        raise TooManyArgumentsError(cap_urn, len(positional_args), len(arguments))
-
-    for index, (arg_def, _) in enumerate(positional_args):
-        if index >= len(arguments):
-            if arg_def.required:
-                raise MissingRequiredArgumentError(cap_urn, arg_def.media_urn)
-            continue
-
-        value = arguments[index]
-        if value is None and arg_def.required:
-            raise MissingRequiredArgumentError(cap_urn, arg_def.media_urn)
-
-        resolved = await resolve_media_urn(arg_def.media_urn, registry)
-        schema = resolved.schema
-        expected_type: Optional[str] = (
-            schema.get("type") if isinstance(schema, dict) else None
-        )
-        if expected_type is not None and not _matches_expected_type(expected_type, value):
-            actual_type = type(value).__name__
-            raise InvalidArgumentTypeError(
-                cap_urn,
-                arg_def.media_urn,
-                arg_def.media_urn,
-                value,
-                [f"expected {expected_type}, got {actual_type}"],
-            )
+    # Each media URN resolves to the definition of each shape of its base.
+    for location, media_urn in urns_to_check:
+        try:
+            await resolve_media_urn(media_urn, registry)
+        except UnresolvableMediaUrn as e:
+            raise UnresolvableMediaUrnError(cap_urn, media_urn, e.shape, location) from e
+        except MediaDefUnavailable as e:
+            raise MediaUrnUnavailableError(cap_urn, media_urn, location, str(e.error)) from e
+        except MediaDefError as e:
+            raise InvalidMediaDefError(cap_urn, location, str(e)) from e

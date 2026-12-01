@@ -304,12 +304,13 @@ def normalize_cap_urn(urn: str) -> str:
 
 
 def normalize_media_urn(urn: str) -> str:
-    """The key the registry holds the media definition ``urn`` resolves to
-    under: the canonical string of its ``reference_base``. A URN that refines
-    a published type by an absence or an open key
-    (``media:enc=utf8;fmt=json;!ext``, ``…;?list;?record``) names that
-    published definition, and a published definition writes no such tag, so it
-    is its own key.
+    """The key the registry holds a media definition under: the canonical
+    string of the URN's ``reference_base``. A published definition writes no
+    tag that lets its key be absent, so it is its own key. A reference's base
+    is what its shapes are cut from, not a definition: a reference is looked
+    up by each shape of its base (``splits``), each its own key, and a base
+    naming a set of values (``media:enc=utf8;text=prose|pip-requirements``)
+    is the key of no definition.
 
     A URN that fails to parse is malformed; this raises ``ParseError``
     rather than passing the raw string through (see
@@ -2031,6 +2032,28 @@ class FabricRegistry:
             f"media def '{normalized_urn}' (defver {defver})",
             url,
         )
+
+    def get_cached_shape_defs(self, urn: str) -> List[StoredMediaDef]:
+        """The cached definitions a media URN resolves to: the definition of
+        each shape of its base, in the shapes' order. A URN naming one kind
+        gives one; ``media:enc=utf8;text=prose|pip-requirements;!ext`` gives
+        the prose definition and the pip requirements definition. A shape not
+        at hand is what :meth:`get_cached_media_def` says of it; a URN that
+        does not parse is a ``ParseError`` naming it."""
+        try:
+            parsed = MediaUrn.from_string(urn)
+        except Exception as e:
+            raise ParseError(f"malformed media URN '{urn}': {e}") from e
+        return [
+            self.get_cached_media_def(shape.to_string())
+            for shape in parsed.reference_base().splits()
+        ]
+
+    def get_cached_media_title(self, urn: str) -> str:
+        """The title of a media URN, as a cap side is titled: the title of
+        each definition it resolves to (:meth:`get_cached_shape_defs`), joined
+        by " or "."""
+        return " or ".join(definition.title for definition in self.get_cached_shape_defs(urn))
 
     async def media_def_exists(self, urn: str) -> bool:
         """Whether the registry holds the media def (cached or online), as

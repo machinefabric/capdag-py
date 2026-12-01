@@ -546,10 +546,8 @@ class MediaDef:
 
 
 class ResolvedMediaDef:
-    """Fully resolved media def with all fields populated
-
-    This is the result of resolving a media URN through the media_defs table
-    or from a built-in definition.
+    """A published media definition, as a lookup of a media URN gives it
+    (:func:`resolve_media_urn` gives one for each shape of the URN's base).
     """
 
     def __init__(
@@ -569,7 +567,7 @@ class ResolvedMediaDef:
         """Create a resolved media def
 
         Args:
-            media_urn: The media URN that was resolved
+            media_urn: The URN of the definition: the shape it was resolved for
             media_type: The MIME media type (e.g., "application/json", "text/plain")
             profile_uri: Optional profile URI
             schema: Optional local JSON Schema for validation
@@ -594,6 +592,28 @@ class ResolvedMediaDef:
         self.metadata = metadata
         self.extensions = extensions or []
         self.dims: List["DimRef"] = list(dims or [])
+
+    @classmethod
+    def from_stored(cls, stored) -> "ResolvedMediaDef":
+        """The definition a registry holds (a ``StoredMediaDef``), as a lookup
+        gives it: named by the definition's own URN."""
+        return cls(
+            media_urn=stored.urn,
+            media_type=stored.media_type,
+            profile_uri=stored.profile_uri,
+            schema=stored.schema,
+            title=stored.title,
+            description=stored.description,
+            documentation=stored.documentation,
+            validation=(
+                MediaValidation.from_dict(stored.validation)
+                if stored.validation
+                else None
+            ),
+            metadata=stored.metadata,
+            extensions=stored.extensions,
+            dims=list(stored.dims),
+        )
 
     def _parse_media_urn(self) -> MediaUrn:
         """Parse the media URN, raising if invalid (should never happen for resolved specs)"""
@@ -695,8 +715,25 @@ class MediaDefError(Exception):
 
 
 class UnresolvableMediaUrn(MediaDefError):
-    """Media URN cannot be resolved (not in media_defs and not in registry)"""
-    pass
+    """The registry holds no definition of ``shape``, a shape of the base of
+    ``media_urn``; ``error`` is the registry's account."""
+
+    def __init__(self, media_urn: str, shape: str, error: Exception):
+        super().__init__(
+            f"media URN '{media_urn}' has no definition of its shape '{shape}': {error}"
+        )
+        self.media_urn = media_urn
+        self.shape = shape
+        self.error = error
+
+
+class MalformedMediaUrn(MediaDefError):
+    """The media URN does not parse."""
+
+    def __init__(self, media_urn: str, error: Exception):
+        super().__init__(f"media URN '{media_urn}' does not parse: {error}")
+        self.media_urn = media_urn
+        self.error = error
 
 
 class MediaDefUnavailable(MediaDefError):
@@ -716,51 +753,46 @@ class DuplicateMediaUrn(MediaDefError):
 
 async def resolve_media_urn(
     media_urn: str,
-    registry: "capdag.media_registry.FabricRegistry",
-) -> ResolvedMediaDef:
-    """Resolve a media URN to a full media definition.
+    registry: "capdag.fabric.registry.FabricRegistry",
+) -> List[ResolvedMediaDef]:
+    """Resolve a media URN a cap names to the definitions it is held with: the
+    definition of each shape of its base, in the shapes' order.
 
-    Caps no longer carry inline media defs; the registry is the only source.
+    This is the single resolution path for every lookup of a cap's media URN.
+    The base sets aside every tag that lets its key be absent (``!k``, ``?k``,
+    ``k=a|b|!``), and a base naming a set of values at a key names one kind
+    for each value, so ``media:enc=utf8;text=prose|pip-requirements;!ext``
+    resolves to the prose definition and the pip requirements definition, and
+    a URN naming one kind to its one definition. Each ``ResolvedMediaDef``
+    carries its definition's URN. A value of the URN is a value of some one of
+    them.
 
-    Args:
-        media_urn: The media URN to resolve.
-        registry: The FabricRegistry for cache and remote lookups.
+    The definitions come from the registry's in-memory and disk cache, or are
+    fetched from the registry (blocked by its offline flag if set).
 
     Raises:
-        UnresolvableMediaUrn: If the registry holds no such media def.
-        MediaDefUnavailable: If its fetch was refused or got no answer.
+        UnresolvableMediaUrn: naming the shape the registry holds no
+            definition of.
+        MediaDefUnavailable: why a definition it holds could not be fetched.
+        MalformedMediaUrn: the URN does not parse.
     """
     from capdag.fabric.registry import FabricRegistryError, NotFoundError
 
     try:
-        stored_spec = await registry.get_media_def(media_urn)
-        return ResolvedMediaDef(
-            media_urn=media_urn,
-            media_type=stored_spec.media_type,
-            profile_uri=stored_spec.profile_uri,
-            schema=stored_spec.schema,
-            title=stored_spec.title,
-            description=stored_spec.description,
-            documentation=stored_spec.documentation,
-            validation=(
-                MediaValidation.from_dict(stored_spec.validation)
-                if stored_spec.validation
-                else None
-            ),
-            metadata=stored_spec.metadata,
-            extensions=stored_spec.extensions,
-            dims=list(stored_spec.dims),
-        )
-    except NotFoundError as e:
-        raise UnresolvableMediaUrn(
-            f"cannot resolve media URN '{media_urn}' via registry: {e}"
-        )
-    except FabricRegistryError as e:
-        raise MediaDefUnavailable(media_urn, e) from e
+        parsed = MediaUrn.from_string(media_urn)
     except Exception as e:
-        raise UnresolvableMediaUrn(
-            f"cannot resolve media URN '{media_urn}' via registry: {e}"
-        )
+        raise MalformedMediaUrn(media_urn, e) from e
+    definitions: List[ResolvedMediaDef] = []
+    for shape in parsed.reference_base().splits():
+        shape_text = shape.to_string()
+        try:
+            stored = await registry.get_media_def(shape_text)
+        except NotFoundError as e:
+            raise UnresolvableMediaUrn(media_urn, shape_text, e) from e
+        except FabricRegistryError as e:
+            raise MediaDefUnavailable(media_urn, e) from e
+        definitions.append(ResolvedMediaDef.from_stored(stored))
+    return definitions
 
 
 def validate_media_defs_no_duplicates(media_defs: List[MediaDef]) -> None:

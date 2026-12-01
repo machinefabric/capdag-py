@@ -119,7 +119,7 @@ def test_066_is_json():
     assert not obj_urn.is_json()
 
 
-# TEST67: A media is characters iff it declares an encoding (`enc=`). Every textual value carries it — free text and the textual serializations alike (a JSON record is UTF-8) — while a boolean, a number, an image and the top type do not. Whether text is written to be read is `plain-text`'s to say (TEST1973), never enc's.
+# TEST67: A media is characters iff it declares an encoding (`enc=`). Every textual value carries it — free text and the textual serializations alike (a JSON record is UTF-8) — while a boolean, a number, an image and the top type do not. What a text is for is `text`'s to say (TEST1973), never enc's.
 def test_067_is_text():
     # Has enc= → characters
     assert MediaUrn.from_string(MEDIA_STRING).get_tag("enc") is not None  # media:enc=utf8
@@ -200,7 +200,7 @@ def test_073_extension_helpers():
     assert audio_urn.extension() == "mp3"
 
 
-# TEST1973: Plain text is UTF-8 text written to be read. Every prose file type and the kinds of plain text conform to MEDIA_PLAIN_TEXT; a bare UTF-8 string, markup and serialized data do not. Every textual value — plain text and the textual serializations alike — is a UTF-8 string and conforms to MEDIA_STRING.
+# TEST1973: Prose is UTF-8 text written to be read. Every prose file type, a document page and the kinds of prose conform to MEDIA_PLAIN_TEXT; a bare UTF-8 string, markup, serialized data and pip requirements do not. Every textual value — prose and the textual serializations alike — is a UTF-8 string and conforms to MEDIA_STRING.
 def test_1973_plain_text_and_utf8_strings():
     plain = MediaUrn.from_string(MEDIA_PLAIN_TEXT)
     string = MediaUrn.from_string(MEDIA_STRING)
@@ -213,9 +213,17 @@ def test_1973_plain_text_and_utf8_strings():
         "media:enc=utf8;text=prose;text-kind=digitized",
         "media:enc=utf8;text=prose;text-kind=image-description",
     ):
-        assert MediaUrn.from_string(urn).conforms_to(plain), f"{urn} is plain text"
-    for urn in (MEDIA_STRING, MEDIA_HTML, MEDIA_JSON, MEDIA_YAML, MEDIA_CSV, "media:code;enc=utf8;python"):
-        assert not MediaUrn.from_string(urn).conforms_to(plain), f"{urn} is not plain text"
+        assert MediaUrn.from_string(urn).conforms_to(plain), f"{urn} is prose"
+    for urn in (
+        MEDIA_STRING,
+        MEDIA_HTML,
+        MEDIA_JSON,
+        MEDIA_YAML,
+        MEDIA_CSV,
+        "media:code;enc=utf8;python",
+        "media:enc=utf8;ext=txt;text=pip-requirements",
+    ):
+        assert not MediaUrn.from_string(urn).conforms_to(plain), f"{urn} is not prose"
     for urn in (MEDIA_PLAIN_TEXT, MEDIA_TXT, MEDIA_HTML, MEDIA_JSON, MEDIA_JSON_LIST, MEDIA_YAML, MEDIA_CSV):
         assert MediaUrn.from_string(urn).conforms_to(string), f"{urn} is a UTF-8 string"
     for urn in (MEDIA_BOOLEAN, MEDIA_INTEGER, MEDIA_PNG, MEDIA_OBJECT):
@@ -231,7 +239,7 @@ def test_074_media_urn_matching():
     top_requirement = MediaUrn.from_string("media:")
     assert pdf_listing.conforms_to(top_requirement)
 
-    # A Markdown file conforms to bare UTF-8 text: it carries enc=utf8 and adds ext and plain-text.
+    # A Markdown file conforms to bare UTF-8 text: it carries enc=utf8 and adds ext and text=prose.
     md_listing = MediaUrn.from_string("media:enc=utf8;ext=md;text=prose")
     md_requirement = MediaUrn.from_string("media:enc=utf8")
     assert md_listing.conforms_to(md_requirement)

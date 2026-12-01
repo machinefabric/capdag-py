@@ -8,7 +8,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "capdag"
-version = "1.623.156"
+version = "1.624.161"
 description = "Core capability URN and definition system for CapDAG"
 readme = "README.md"
 authors = [{name = "https://github.com/machinefabric"}]
@@ -22,6 +22,9 @@ dependencies = [
 	"python-pest>=0.1.1",
     # The fabric registry is an HTTP client; the CLI has no offline-only mode.
     "httpx>=0.24",
+    # Media definitions and profiles declare JSON schemas, and every value a
+    # cap is given or gives is held to them.
+    "jsonschema==4.26.0",
 ]
 
 [project.scripts]

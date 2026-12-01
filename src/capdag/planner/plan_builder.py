@@ -8,6 +8,7 @@ and the helpers the reference shares with it.
 Key types:
 - ArgumentResolution: where an argument gets its value in a run
 - ArgumentInfo: full argument metadata for one cap arg
+- ShapeValidation: the rules of one shape of an argument's type
 - StepArgumentRequirements: all argument info for one step of a plan
 - PlanArgumentRequirements: all argument info for a whole plan
 """
@@ -19,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from capdag.cap.definition import Cap
 from capdag.fabric.registry import FabricRegistry
+from capdag.media.spec import ResolvedMediaDef
 
 
 class ArgumentResolution(Enum):
@@ -52,7 +54,7 @@ class ArgumentInfo:
     __slots__ = (
         "name", "media_urn", "description", "resolution",
         "default_value", "is_required", "is_sequence", "is_main_input",
-        "validation",
+        "validations",
     )
 
     def __init__(
@@ -64,7 +66,7 @@ class ArgumentInfo:
         default_value: Optional[Any] = None,
         is_required: bool = True,
         is_sequence: bool = False,
-        validation: Optional[Any] = None,
+        validations: Optional[List["ShapeValidation"]] = None,
         is_main_input: bool = False,
     ) -> None:
         self.name = name
@@ -79,7 +81,12 @@ class ArgumentInfo:
         # in= spec. Mirrors Rust
         # planner::plan_builder::ArgumentInfo::is_main_input.
         self.is_main_input = is_main_input
-        self.validation = validation
+        # The rules a value of the argument meets, one entry per shape of its
+        # media URN: a value is the argument's when it meets some one entry's.
+        # An argument of one kind has one entry. Empty when the definition of
+        # some shape declares neither rules nor a schema: that shape takes
+        # every value, so the argument is unrestricted.
+        self.validations: List[ShapeValidation] = list(validations or [])
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {
@@ -90,15 +97,52 @@ class ArgumentInfo:
             "is_required": self.is_required,
             "is_sequence": self.is_sequence,
             "is_main_input": self.is_main_input,
+            "validations": [v.to_dict() for v in self.validations],
         }
         if self.default_value is not None:
             d["default_value"] = self.default_value
-        if self.validation is not None:
-            d["validation"] = self.validation
         return d
 
     def __repr__(self) -> str:
         return f"ArgumentInfo(name={self.name!r}, resolution={self.resolution.value})"
+
+
+class ShapeValidation:
+    """The rules of one shape of an argument's type: its definition's URN,
+    its validation keys (``min``, ``max``, ``min_length``, ``max_length``,
+    ``pattern``, ``allowed_values``) and its JSON schema, each when it
+    declares them."""
+
+    __slots__ = ("media_urn", "validation", "schema")
+
+    def __init__(
+        self,
+        media_urn: str,
+        validation: Optional[Dict[str, Any]] = None,
+        schema: Optional[Any] = None,
+    ) -> None:
+        self.media_urn = media_urn
+        self.validation = validation
+        self.schema = schema
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "media_urn": self.media_urn,
+            "validation": self.validation,
+            "schema": self.schema,
+        }
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ShapeValidation):
+            return NotImplemented
+        return (
+            self.media_urn == other.media_urn
+            and self.validation == other.validation
+            and self.schema == other.schema
+        )
+
+    def __repr__(self) -> str:
+        return f"ShapeValidation(media_urn={self.media_urn!r})"
 
 
 class StepArgumentRequirements:
@@ -174,7 +218,7 @@ class PlanArgumentRequirements:
 
 class MachinePlanBuilder:
     """The helpers the reference's plan builder shares with this mirror:
-    duplicate-cap detection and the presentation of media validation."""
+    duplicate-cap detection and the rules an argument's shapes carry."""
 
     def __init__(self, fabric_registry: FabricRegistry) -> None:
         self._fabric_registry = fabric_registry
@@ -209,28 +253,17 @@ class MachinePlanBuilder:
         return cls(fabric_registry)
 
     @staticmethod
-    def _validation_to_json(validation: Any) -> Optional[Any]:
-        """Convert MediaValidation to JSON if it has constraints."""
-        if validation is None:
-            return None
-        has_constraints = (
-            getattr(validation, 'min', None) is not None or
-            getattr(validation, 'max', None) is not None or
-            getattr(validation, 'min_length', None) is not None or
-            getattr(validation, 'max_length', None) is not None or
-            getattr(validation, 'pattern', None) is not None or
-            getattr(validation, 'allowed_values', None) is not None
-        )
-        if not has_constraints:
-            return None
-        d: Dict[str, Any] = {}
-        for attr in ('min', 'max', 'min_length', 'max_length', 'pattern', 'allowed_values'):
-            val = getattr(validation, attr, None)
-            if val is not None:
-                d[attr] = val
-        return d
-
-    @staticmethod
-    def validation_to_json(validation: Any) -> Optional[Any]:
-        """Public alias matching the reference API used by parity tests."""
-        return MachinePlanBuilder._validation_to_json(validation)
+    def shape_validations(definitions: List[ResolvedMediaDef]) -> List[ShapeValidation]:
+        """The rules of each of ``definitions``, the shapes of one argument's
+        type: none when one of them declares neither rules nor a schema,
+        since that shape takes every value."""
+        validations: List[ShapeValidation] = []
+        for definition in definitions:
+            rules = definition.validation
+            validation = rules.to_dict() if rules is not None and not rules.is_empty() else None
+            if validation is None and definition.schema is None:
+                return []
+            validations.append(
+                ShapeValidation(definition.media_urn, validation, definition.schema)
+            )
+        return validations
