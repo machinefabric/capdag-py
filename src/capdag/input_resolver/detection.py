@@ -35,7 +35,6 @@ cartridges.
 
 from __future__ import annotations
 
-import codecs
 import logging
 import re
 from dataclasses import dataclass, field
@@ -155,10 +154,34 @@ class Content:
         """The bytes as UTF-8 text, decoded as a stream: a character the
         window of a longer file divides at its end is the window's, not the
         encoding's, and is left out. None when the bytes are no UTF-8."""
+        data = self.data if self.whole else self.data[: len(self.data) - _divided_tail(self.data)]
         try:
-            return codecs.getincrementaldecoder("utf-8")().decode(self.data, final=self.whole)
+            return data.decode("utf-8")
         except UnicodeDecodeError:
             return None
+
+
+#: The range the byte after a lead must fall in, where it is not 80-BF.
+_SECOND_BYTE = {0xE0: (0xA0, 0xBF), 0xED: (0x80, 0x9F), 0xF0: (0x90, 0xBF), 0xF4: (0x80, 0x8F)}
+
+
+def _divided_tail(data: bytes) -> int:
+    """How many bytes at the end of ``data`` begin a character it divides: a
+    lead byte (C2-DF, E0-EF or F0-F4) followed by fewer bytes than the lead
+    needs, the first of them in its lead's range. 0 when the end is no such
+    beginning, so bytes that begin no character stay and are no UTF-8."""
+    for back in range(1, min(3, len(data)) + 1):
+        lead = data[-back]
+        if lead & 0xC0 == 0x80:
+            continue
+        needed = 2 if 0xC2 <= lead <= 0xDF else 3 if 0xE0 <= lead <= 0xEF else 4 if 0xF0 <= lead <= 0xF4 else 0
+        if back >= needed:
+            return 0
+        low, high = _SECOND_BYTE.get(lead, (0x80, 0xBF))
+        if back >= 2 and not low <= data[-back + 1] <= high:
+            return 0
+        return back
+    return 0
 
 
 def _number(text: str) -> Optional[float]:

@@ -218,6 +218,23 @@ async def test_7341_a_character_the_window_divides_is_the_windows(tmp_path: Path
         await detect_file_media(cut_path, registry, NoAdapters(), NoInvoker(), ValueAdapterRegistry())
 
 
+# TEST7343: only a valid sequence the window cuts short is the window's: a
+# lead byte that begins a sequence, followed by fewer bytes than it needs, each
+# in its lead's range. A window ending in a byte that begins no sequence (FF,
+# F5, C0) or in a lead followed by a byte outside its range (E0 80, ED A0,
+# F0 80, F4 90) is no UTF-8, and a kind saying enc=utf8 does not stand on it.
+def test_7343_only_a_valid_sequence_the_window_cuts_is_the_windows():
+    text_alone = [_unruled(DAT_TEXT)]
+    for tail in [b"\xc3", b"\xe0\xa0", b"\xed\x9f", b"\xf0\x90\x80", b"\xf4\x8f\xbf"]:
+        assert surviving_candidates(Content(b"caf" + tail, whole=False), text_alone, _verdict()) == [_urn(DAT_TEXT)], (
+            f"{tail.hex(' ')} begins a character the window divides"
+        )
+    for tail in [b"\xff", b"\xf5", b"\xc0", b"\xe0\x80", b"\xed\xa0", b"\xf0\x80", b"\xf4\x90"]:
+        assert surviving_candidates(Content(b"caf" + tail, whole=False), text_alone, _verdict()) == [], (
+            f"{tail.hex(' ')} begins no character, so the window is no UTF-8"
+        )
+
+
 TS_SOURCE = "media:code;enc=utf8;ext=typescript;typescript"
 TS_STREAM = "media:ext=ts;video"
 
@@ -276,3 +293,27 @@ def test_7342_a_byte_signature_tells_a_transport_stream_from_typescript():
     assert held.violation("MZ90") is None, "a string is held to it by its UTF-8 bytes"
     assert held.violation("ZM") == "signature '4d5a' at 0"
     assert held.violation(3) == "signature '4d5a' at 0", "no other value bears one"
+
+
+# TEST7344: a byte signature is read as a definition declares it: a stride of
+# null is no stride, so the signature stands once, at its offset, and a value
+# breaking it is told so without a stride; a field a signature does not have,
+# and a signature without its hex or offset, are refused, naming the field.
+def test_7344_a_byte_signature_is_read_strictly():
+    import json
+
+    def read(signature: str) -> MediaValidation:
+        return MediaValidation.from_dict(json.loads(f'{{"signature": {signature}}}'))
+
+    once = read('{"hex": "47", "offset": 0, "stride": null}')
+    stream = FileMediaCandidate(urn=_urn(TS_STREAM), validation=once)
+    assert _standing(b"\x47\xff\xff", [stream], _verdict()) == [TS_STREAM], (
+        "the signature stands once, at its offset"
+    )
+    assert once.violation("G") is None
+    assert once.violation("x") == "signature '47' at 0"
+    for signature, field in [('{"hex": "47", "offset": 0, "strides": 188}', "strides"),
+                             ('{"hex": "47"}', "offset"), ('{"offset": 0}', "hex")]:
+        with pytest.raises(ValueError) as refused:
+            read(signature)
+        assert field in str(refused.value), str(refused.value)

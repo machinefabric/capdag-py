@@ -206,10 +206,15 @@ class ByteSignature:
 
     @classmethod
     def from_dict(cls, data: Dict) -> "ByteSignature":
-        """Parse from dict; a key a signature does not have is a ValueError naming it."""
+        """Parse from dict; a key a signature does not have, and a missing
+        ``hex`` or ``offset``, is a ValueError naming it. A ``stride`` of None
+        is no stride."""
         unknown = sorted(set(data) - {"hex", "offset", "stride"})
         if unknown:
             raise ValueError(f"a signature has no field '{unknown[0]}'")
+        for required in ("hex", "offset"):
+            if required not in data:
+                raise ValueError(f"missing field `{required}`")
         return cls(hex=data["hex"], offset=data["offset"], stride=data.get("stride"))
 
     def __eq__(self, other) -> bool:
