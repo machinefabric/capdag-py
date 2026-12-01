@@ -41,6 +41,7 @@ from capdag.orchestrator.executor import (
     CapProgressFn,
     map_progress,
     ProgressMapper,
+    ProgressRangeError,
 )
 
 __all__ = [
@@ -73,4 +74,5 @@ __all__ = [
     "CapProgressFn",
     "map_progress",
     "ProgressMapper",
+    "ProgressRangeError",
 ]

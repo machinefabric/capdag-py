@@ -9,6 +9,7 @@ is in [0.0, 1.0].
 
 from __future__ import annotations
 
+import math
 from typing import Callable
 
 # Callback for reporting per-cap progress.
@@ -59,14 +60,37 @@ class ProgressMapper:
         return _fn
 
     def sub_mapper(self, sub_base: float, sub_weight: float) -> "ProgressMapper":
-        """Create a sub-mapper that maps a child range within this mapper's range.
+        """Create a sub-mapper over a part of this mapper's range: the part
+        from ``sub_base`` of it, ``sub_weight`` long, each a fraction of this
+        range.
 
-        Example: if this mapper maps to [0.2, 0.8] (base=0.2, weight=0.6),
-        and you create a sub-mapper with sub_base=0.5, sub_weight=0.5,
-        the sub-mapper maps to [0.5, 0.8] in the parent's coordinate space.
+        ``sub_base`` is clamped to [0, 1], and ``sub_weight`` to [0, 1] and
+        then to what remains after ``sub_base``, so the part always lies within
+        this mapper's range and never reports into a sibling's share. Example:
+        of a mapper over [0.2, 0.8] (base=0.2, weight=0.6),
+        ``sub_mapper(0.5, 0.5)`` maps to [0.5, 0.8] and ``sub_mapper(0.8, 0.5)``
+        to [0.68, 0.8]. A NaN ``sub_base`` or ``sub_weight`` is refused with a
+        ``ProgressRangeError`` naming it.
         """
+        for argument, value in (("sub_base", sub_base), ("sub_weight", sub_weight)):
+            if math.isnan(value):
+                raise ProgressRangeError(argument, value)
+        sub_base = _clamp(sub_base, 0.0, 1.0)
+        sub_weight = min(_clamp(sub_weight, 0.0, 1.0), 1.0 - sub_base)
         return ProgressMapper(
             self.parent,
-            self.base + sub_base * self.weight,
+            map_progress(sub_base, self.base, self.weight),
             sub_weight * self.weight,
+        )
+
+
+class ProgressRangeError(ValueError):
+    """A part of a progress range that names no part of it: the argument of
+    ``ProgressMapper.sub_mapper`` that is not a number."""
+
+    def __init__(self, argument: str, value: float) -> None:
+        self.argument = argument
+        self.value = value
+        super().__init__(
+            f"a progress sub-range's {argument} is NaN, which is not a number"
         )

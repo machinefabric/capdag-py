@@ -1,6 +1,8 @@
 """Tests for how a run's progress is mapped into the range of its part."""
 
-from capdag.orchestrator.executor import map_progress, ProgressMapper
+import pytest
+
+from capdag.orchestrator.executor import map_progress, ProgressMapper, ProgressRangeError
 
 
 # TEST1126: map_progress is deterministic — same inputs always produce same output
@@ -91,6 +93,48 @@ def test_914_progress_mapper_sub_mapper():
     assert len(reported) == 2
     assert abs(reported[0] - 0.5) < 0.001, "sub 0% maps to 0.5"
     assert abs(reported[1] - 0.8) < 0.001, "sub 100% maps to 0.8"
+
+
+# TEST7395: a sub-mapper's part is clamped to its parent's range: its start
+# and length each to [0, 1], and its length to what remains after its start,
+# so no part reports outside its parent; a NaN start or length is refused,
+# naming it.
+def test_7395_progress_sub_range_lies_within_its_parent():
+    reported = []
+
+    def parent(p, _cap, _msg):
+        reported.append(p)
+
+    # Over [0.2, 0.8].
+    mapper = ProgressMapper(parent, 0.2, 0.6)
+    inf = float("inf")
+    for sub_base, sub_weight, child, expected in [
+        (1.5, 2.0, 0.0, 0.8),
+        (1.5, 2.0, 1.0, 0.8),
+        (-0.5, 0.5, 0.0, 0.2),
+        (-0.5, 0.5, 1.0, 0.5),
+        (0.8, 0.5, 0.0, 0.68),
+        (0.8, 0.5, 1.0, 0.8),
+        (0.5, inf, 1.0, 0.8),
+        (-inf, 0.25, 1.0, 0.35),
+    ]:
+        reported.clear()
+        mapper.sub_mapper(sub_base, sub_weight).report(child, "", "")
+        got = reported[0]
+        assert abs(got - expected) < 1e-9, (
+            f"sub_mapper({sub_base}, {sub_weight}) maps {child} to {got}, not {expected}"
+        )
+        assert 0.2 - 1e-9 <= got <= 0.8 + 1e-9, f"{got} lies within the parent's [0.2, 0.8]"
+    for sub_base, sub_weight, argument in [
+        (float("nan"), 0.5, "sub_base"),
+        (0.5, float("nan"), "sub_weight"),
+    ]:
+        with pytest.raises(ProgressRangeError) as refused:
+            mapper.sub_mapper(sub_base, sub_weight)
+        assert refused.value.argument == argument
+        assert str(refused.value) == (
+            f"a progress sub-range's {argument} is NaN, which is not a number"
+        )
 
 
 # TEST915: Per-group subdivision produces monotonic, bounded progress for N groups Uses pre-computed boundaries (same pattern as production code) to guarantee monotonicity regardless of f32 rounding.

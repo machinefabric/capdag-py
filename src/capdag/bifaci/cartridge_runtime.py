@@ -40,6 +40,7 @@ def main():
 ```
 """
 
+import math
 import sys
 import os
 import json
@@ -186,6 +187,18 @@ class SerializeError(RuntimeError):
 class PeerRequestError(RuntimeError):
     """Peer request error"""
     pass
+
+
+def wire_progress(progress: float) -> float:
+    """The progress value a sender puts on a progress LOG: `progress` clamped
+    to [0, 1], as a handler's own arithmetic can land a hair outside it. NaN
+    is refused: it is no amount of progress, and a receiver refuses it.
+    Mirrors the reference's `wire_progress`."""
+    if math.isnan(progress):
+        raise ValueError(
+            "the handler reported a progress of NaN: progress is a number within [0, 1]"
+        )
+    return min(1.0, max(0.0, float(progress)))
 
 
 class PeerResponseError(RuntimeError):
@@ -997,7 +1010,9 @@ class StreamEmitter(Protocol):
         ...
 
     def progress(self, progress: float, message: str) -> None:
-        """Emit a progress update (0.0-1.0) with a human-readable status message."""
+        """Emit a progress update with a human-readable status message, which
+        may be empty. The value is clamped to [0, 1]; NaN is refused with a
+        ValueError naming it, and nothing is sent."""
         ...
 
 
@@ -1200,29 +1215,21 @@ class PeerResponse:
             if item is None:
                 break
             if item.is_log:
-                frame = item.log
-                level = frame.log_level()
-                if not level:
-                    raise PeerResponseError("peer LOG missing required text level")
-                message = frame.log_message()
-                if not message:
-                    raise PeerResponseError("peer LOG missing required text message")
-                if level == "progress":
-                    progress = frame.log_progress()
-                    if progress is None:
-                        raise PeerResponseError(
-                            "peer progress LOG has no numeric progress — the `progress` "
-                            f"slot is {frame.log_progress_slot_description()} "
-                            '(level is "progress", so a number is required)'
-                        )
-                    clamped = min(1.0, max(0.0, progress))
-                    output.progress(progress_base + clamped * progress_weight, message)
+                try:
+                    record = item.log.log_record()
+                except ValueError as error:
+                    raise PeerResponseError(f"the peer sent {error}") from error
+                if record.is_progress:
+                    # log_record holds the value within [0, 1].
+                    output.progress(
+                        progress_base + record.progress * progress_weight, record.message
+                    )
                 else:
                     output.emit_log(
-                        level,
-                        frame.attribution_class(),
-                        message,
-                        frame.attribution_arg_urn(),
+                        record.level,
+                        record.attribution_class,
+                        record.message,
+                        record.arg_urn,
                     )
                 continue
             err = item.data_error
@@ -1638,8 +1645,9 @@ class CliStreamEmitter:
         print(f"[{level.upper()} {attribution_class.as_str()}{coordinate}] {message}", file=sys.stderr)
 
     def progress(self, progress: float, message: str) -> None:
-        """In CLI mode, progress goes to stderr"""
-        print(f"[PROGRESS {progress*100:.0f}%] {message}", file=sys.stderr)
+        """In CLI mode, progress goes to stderr, clamped to [0, 1]; NaN is
+        refused."""
+        print(f"[PROGRESS {wire_progress(progress)*100:.0f}%] {message}", file=sys.stderr)
 
 
 @dataclass
@@ -2135,10 +2143,11 @@ class ThreadSafeEmitter:
         self.writer.write(frame)
 
     def progress(self, progress: float, message: str) -> None:
-        """Emit a progress update (0.0-1.0) with a human-readable status message.
-        Never credited (L14) — control frames must flow even while the data
-        window is exhausted."""
-        frame = Frame.progress(self.request_id, progress, message)
+        """Emit a progress update with a human-readable status message, which
+        may be empty. The value is clamped to [0, 1]; NaN is refused with a
+        ValueError naming it, and nothing is sent. Never credited (L14) —
+        control frames must flow even while the data window is exhausted."""
+        frame = Frame.progress(self.request_id, wire_progress(progress), message)
         frame.routing_id = self.routing_id
         self.writer.write(frame)
 
@@ -2170,8 +2179,10 @@ class ProgressSender:
         self._routing_id = routing_id
 
     def progress(self, progress: float, message: str) -> None:
-        """Emit a progress update (0.0–1.0) with a human-readable status message."""
-        frame = Frame.progress(self._request_id, progress, message)
+        """Emit a progress update with a human-readable status message, which
+        may be empty. The value is clamped to [0, 1]; NaN is refused with a
+        ValueError naming it, and nothing is sent."""
+        frame = Frame.progress(self._request_id, wire_progress(progress), message)
         frame.routing_id = self._routing_id
         self._writer.write(frame)
 

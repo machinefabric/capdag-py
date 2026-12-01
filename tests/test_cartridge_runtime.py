@@ -4086,6 +4086,144 @@ def test_1949_peer_progress_without_numeric_value_fails_hard():
     )
 
 
+def _log_with_meta(rid, meta):
+    """A LOG frame of rid whose meta is exactly meta, for the fixtures that
+    carry what no frame constructor writes."""
+    frame = Frame(FrameType.LOG, rid)
+    frame.meta = dict(meta)
+    return frame
+
+
+def _forward_log(log):
+    """Send log, then a one-chunk response, through a peer response the
+    forwarding collector reads: what it returned (or the error it raised) and
+    the emitter it forwarded to."""
+    from capdag.bifaci.frame import compute_checksum
+
+    rid = log.id
+    raw_queue = queue.Queue()
+    raw_queue.put(log)
+    raw_queue.put(Frame.stream_start(rid, "s1", "media:enc=utf8"))
+    payload = cbor2.dumps("payload")
+    raw_queue.put(Frame.chunk(rid, "s1", 0, payload, 0, compute_checksum(payload)))
+    raw_queue.put(Frame.stream_end(rid, "s1", 1))
+    raw_queue.put(Frame.end(rid, None))
+    raw_queue.put(None)
+    emitter = _RecordingEmitter()
+    try:
+        return demux_peer_response(raw_queue).collect_bytes_forwarding(emitter, 0.0, 1.0), emitter
+    except PeerResponseError as error:
+        return error, emitter
+
+
+# TEST7390: a progress LOG may carry an empty message, or none: either is
+# taken as an empty message and moves the progress.
+def test_7390_a_progress_log_may_carry_an_empty_message():
+    rid = MessageId.new_uuid()
+    for fixture, log in [
+        ("empty", Frame.progress(rid, 0.5, "")),
+        ("absent", _log_with_meta(rid, {"level": "progress", "progress": 0.5})),
+    ]:
+        collected, emitter = _forward_log(log)
+        assert collected == b"payload", f"{fixture}: {collected}"
+        assert emitter.progress_calls == [(0.5, "")], f"{fixture}: {emitter.progress_calls}"
+        assert not emitter.log_calls, f"{fixture}: progress is never a diagnostic"
+
+
+# TEST7391: a progress LOG whose value is absent, NaN or outside [0, 1] is
+# refused, whatever its message, naming the value; nothing is clamped.
+def test_7391_a_progress_log_needs_a_value_within_whole():
+    rid = MessageId.new_uuid()
+    for value, named in [
+        (None, "`progress` value is absent"),
+        (float("nan"), "`progress` value is NaN, outside [0, 1]"),
+        (1.7, "`progress` value is 1.7, outside [0, 1]"),
+        (-0.2, "`progress` value is -0.2, outside [0, 1]"),
+    ]:
+        for message in ["working", "", None]:
+            meta = {"level": "progress"}
+            if value is not None:
+                meta["progress"] = value
+            if message is not None:
+                meta["message"] = message
+            refused, emitter = _forward_log(_log_with_meta(rid, meta))
+            assert isinstance(refused, PeerResponseError) and named in str(refused), (
+                f"{value} {message!r}: the refusal names the value: {refused}"
+            )
+            assert not emitter.progress_calls, f"{value} {message!r}: nothing moves"
+
+
+# TEST7392: a LOG other than progress must carry a non-empty message: one
+# with an empty message, or none, is refused.
+def test_7392_a_diagnostic_log_needs_a_message():
+    rid = MessageId.new_uuid()
+    header = {"level": "info", "attribution_class": AttributionClass.INTERNAL.as_str()}
+    for fixture, meta, named in [
+        ("empty", {**header, "message": ""}, "a LOG at level 'info' whose message is empty"),
+        ("absent", header, "a LOG at level 'info' with no text message"),
+    ]:
+        refused, emitter = _forward_log(_log_with_meta(rid, meta))
+        assert isinstance(refused, PeerResponseError) and named in str(refused), (
+            f"{fixture}: {refused}"
+        )
+        assert not emitter.log_calls, f"{fixture}: nothing is logged"
+
+
+# TEST7393: a progress LOG carries no attribution, a LOG other than progress
+# carries no progress value, and every LOG has a non-empty level: a LOG that
+# breaks one is refused, naming the field.
+def test_7393_a_log_is_refused_for_a_field_its_kind_does_not_carry():
+    rid = MessageId.new_uuid()
+    internal = AttributionClass.INTERNAL.as_str()
+    progress = {"level": "progress", "progress": 0.5, "message": "working"}
+    diagnostic = {"level": "info", "message": "careful", "attribution_class": internal}
+    for fixture, meta, named in [
+        ("progress with a class", {**progress, "attribution_class": internal},
+         "a progress LOG that carries `attribution_class`"),
+        ("progress with an argument", {**progress, "arg_urn": "media:pdf"},
+         "a progress LOG that carries `arg_urn`"),
+        ("a diagnostic with a progress value", {**diagnostic, "progress": 0.5},
+         "a LOG at level 'info' that carries a `progress` value"),
+        ("a diagnostic with an empty argument", {**diagnostic, "arg_urn": ""},
+         "a LOG at level 'info' with no valid attribution: diagnostic arg_urn must not be empty"),
+        ("a diagnostic with an unknown class", {**diagnostic, "attribution_class": "nobody"},
+         "a LOG at level 'info' with no valid attribution: unknown attribution_class 'nobody'"),
+        ("an empty level", {**diagnostic, "level": ""}, "a LOG frame whose level is empty"),
+    ]:
+        refused, emitter = _forward_log(_log_with_meta(rid, meta))
+        assert isinstance(refused, PeerResponseError) and named in str(refused), (
+            f"{fixture}: {refused}"
+        )
+        assert not emitter.log_calls and not emitter.progress_calls, f"{fixture}: nothing moves"
+    collected, emitter = _forward_log(_log_with_meta(rid, diagnostic))
+    assert collected == b"payload", "a well-formed diagnostic is taken"
+    assert len(emitter.log_calls) == 1, "a well-formed diagnostic is forwarded"
+
+
+# TEST7394: a handler's progress is clamped to [0, 1] before it is sent, by
+# the output stream and its progress sender; a progress of NaN is refused,
+# naming it, and sends nothing.
+def test_7394_a_sent_progress_is_clamped_and_nan_is_refused():
+    emitter, mock_writer = make_mock_emitter()
+    ps = emitter.progress_sender()
+    sends = [
+        (emitter.progress, 1.0000001, "a hair past", 1.0),
+        (emitter.progress, 1.7, "past the end", 1.0),
+        (emitter.progress, -0.5, "", 0.0),
+        (ps.progress, float("inf"), "unbounded", 1.0),
+        (ps.progress, 0.25, "a quarter", 0.25),
+    ]
+    for send, value, message, _ in sends:
+        send(value, message)
+    for send in (emitter.progress, ps.progress):
+        with pytest.raises(ValueError, match="progress of NaN"):
+            send(float("nan"), "nothing")
+    records = [f.log_record() for f in mock_writer.frames if f.frame_type == FrameType.LOG]
+    assert [(r.is_progress, r.progress, r.message) for r in records] == [
+        (True, expected, message) for _, _, message, expected in sends
+    ], "each value is sent clamped, and a refused one never"
+
+
 # ---------------------------------------------------------------------------
 # Reading piped stdin.
 #

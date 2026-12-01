@@ -48,6 +48,7 @@ cancels). A CLOSE_STREAM frame (14) is the tap-off: close the request's live
 input stream(s) and let it drain; it is not a cancel.
 """
 
+import math
 import uuid as uuid_module
 from typing import Optional, Dict, Any
 from enum import Enum
@@ -248,6 +249,22 @@ class CreditDirection(str, Enum):
             return cls(s)
         except ValueError:
             return None
+
+
+@dataclass(frozen=True)
+class LogRecord:
+    """What a LOG frame says, read by its wire contract: a progress LOG
+    (`is_progress`, with `progress` and `message`), or an attributed diagnostic
+    (`level`, `message`, `attribution_class` and `arg_urn`). Every receiver
+    reads a LOG through `Frame.log_record`, so each holds a LOG to the same
+    contract. Mirrors the reference's `LogRecord`.
+    """
+    is_progress: bool
+    progress: Optional[float]
+    level: str
+    message: str
+    attribution_class: Optional["AttributionClass"] = None
+    arg_urn: Optional[str] = None
 
 
 class AttributionClass(str, Enum):
@@ -1295,9 +1312,76 @@ class Frame:
         if level != "progress":
             return None
         progress = self.meta.get("progress")
-        if isinstance(progress, (int, float)):
+        if isinstance(progress, (int, float)) and not isinstance(progress, bool):
             return float(progress)
         return None
+
+    def log_record(self) -> "LogRecord":
+        """Read this LOG frame by its wire contract.
+
+        A progress LOG carries a numeric `progress` value within [0, 1] and no
+        attribution, and its message may be empty or absent (read as empty).
+        Any other LOG carries a non-empty level and message, the attribution
+        `attribution_class` and `attribution_arg_urn` read, and no `progress`
+        value. A frame that breaks the contract is refused with a ValueError
+        that names the field, as "a ... LOG ...", for the receiver to name who
+        sent it. Mirrors the reference's `Frame::log_record`.
+        """
+        if self.frame_type != FrameType.LOG:
+            raise ValueError(f"a {self.frame_type.name} frame, which is not a LOG")
+        meta = self.meta if self.meta is not None else {}
+        level = self.log_level()
+        if level is None:
+            raise ValueError("a LOG frame with no text level")
+        if level == "":
+            raise ValueError("a LOG frame whose level is empty")
+        message = meta.get("message")
+        if level == "progress":
+            progress = self.log_progress()
+            if progress is None:
+                raise ValueError(
+                    "a progress LOG whose `progress` value is "
+                    f"{self.log_progress_slot_description()} — level is \"progress\", "
+                    "so a numeric value is required"
+                )
+            if not 0.0 <= progress <= 1.0:
+                shown = "NaN" if math.isnan(progress) else repr(progress)
+                raise ValueError(
+                    f"a progress LOG whose `progress` value is {shown}, outside [0, 1]"
+                )
+            for key in ("attribution_class", "arg_urn"):
+                if key in meta:
+                    raise ValueError(
+                        f"a progress LOG that carries `{key}`: progress is never attributed"
+                    )
+            if "message" in meta and not isinstance(message, str):
+                raise ValueError(
+                    "a progress LOG whose message is not text: "
+                    "a progress LOG's message is text, or absent"
+                )
+            return LogRecord(
+                is_progress=True, progress=progress, level=level, message=message or "",
+            )
+        if not isinstance(message, str):
+            raise ValueError(f"a LOG at level '{level}' with no text message")
+        if message == "":
+            raise ValueError(f"a LOG at level '{level}' whose message is empty")
+        if "progress" in meta:
+            raise ValueError(
+                f"a LOG at level '{level}' that carries a `progress` value: "
+                "only a progress LOG does"
+            )
+        try:
+            attribution_class = self.attribution_class()
+            arg_urn = self.attribution_arg_urn()
+        except ValueError as error:
+            raise ValueError(
+                f"a LOG at level '{level}' with no valid attribution: {error}"
+            ) from error
+        return LogRecord(
+            is_progress=False, progress=None, level=level, message=message,
+            attribution_class=attribution_class, arg_urn=arg_urn,
+        )
 
     def hello_max_frame(self) -> Optional[int]:
         """Extract max_frame from HELLO metadata"""
