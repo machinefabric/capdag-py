@@ -465,7 +465,28 @@ async def test_6317_media_urn_resolution_with_registry():
             title=urn,
         ).to_stored())
 
-    resolved = await resolve_media_urn("media:enc=utf8", registry)
+    [resolved] = await resolve_media_urn("media:enc=utf8", registry)
     assert resolved.media_type == "text/plain"
-    json_resolved = await resolve_media_urn("media:enc=utf8;fmt=json;record", registry)
+    [json_resolved] = await resolve_media_urn("media:enc=utf8;fmt=json;record", registry)
     assert json_resolved.media_type == "application/json"
+
+
+# TEST8491: schema validation runs on the jsonschema the package declares: the
+# validator is jsonschema's own, never a stand-in for a missing install, and
+# the package's dependencies pin jsonschema to one exact release.
+def test_8491_jsonschema_is_a_declared_dependency():
+    import re
+    import tomllib
+
+    import jsonschema
+
+    from capdag.cap import schema_validation
+
+    assert schema_validation.Draft7Validator is jsonschema.Draft7Validator
+    assert not hasattr(schema_validation, "JSONSCHEMA_AVAILABLE")
+    assert schema_validation.schema_violations({"type": "integer"}, "seven"), "a real schema refuses"
+
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["dependencies"]
+    declared = [d for d in dependencies if re.match(r"jsonschema\b", d)]
+    assert len(declared) == 1 and re.fullmatch(r"jsonschema==\d+\.\d+\.\d+", declared[0]), declared

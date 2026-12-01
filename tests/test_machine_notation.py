@@ -407,7 +407,41 @@ def test_12738_a_constant_is_bound_and_validated():
     assert not equivalent("[(path, window=20) -> compare -> r]", "[path -> compare -> r]")
 
 
-# TEST12739: the outputs a wiring takes. An unnamed target takes the step's
+# TEST7354: a constant for an arg whose type names a set of values is held to
+# the definition of each shape: it is bound when one of them takes it, and
+# refused, naming each definition, when none does.
+def test_7354_a_constant_of_a_set_of_values_is_held_to_a_shapes_definition():
+    size = "media:enc=utf8;size=large|small"
+    small = "media:enc=utf8;size=small"
+    large = "media:enc=utf8;size=large"
+    measure = definition(
+        f'cap:in="{SERIES}";measure;out="{NOTE}"',
+        "measure",
+        [stdin_arg(SERIES, "series"), flag_arg(size, "size")],
+        [output_of(NOTE, "note", "A note")],
+    )
+    registry = registry_of([measure])
+    registry.add_spec(media_def(small, {"max_length": 3}))
+    registry.add_spec(media_def(large, {"min_length": 10}))
+    header = f'[measure cap:in="{SERIES}";measure;out="{NOTE}"]'
+
+    def parsed(value: str) -> Machine:
+        return parse_machine(f'{header}[(path, size="{value}") -> measure -> note]', registry)
+
+    parsed("ab")  # a size the small definition takes
+    parsed("abcdefghijk")  # a size the large definition takes
+    with pytest.raises(MachineParseError) as exc_info:
+        parsed("abcdef")
+    refusal = exc_info.value.cause
+    assert isinstance(refusal, ConstantFailsValidationError), (
+        f"a size neither definition takes must be refused, got {refusal!r}"
+    )
+    assert refusal.name == "size"
+    assert small in refusal.reason and large in refusal.reason, f"each definition is named: {refusal.reason}"
+    assert "maximum length 3" in refusal.reason and "minimum length 10" in refusal.reason, refusal.reason
+
+
+# TEST12739:the outputs a wiring takes. An unnamed target takes the step's
 # main output, a named one the output of that name; one that is not taken is
 # discarded; a sink takes none and a source is given nothing.
 def test_12739_outputs_sources_and_sinks():
@@ -834,6 +868,38 @@ def test_12838_urns_are_ordered_by_their_parts_not_their_text():
     for wirings in ("[x -> first -> a][x -> second -> b]", "[x -> second -> b][x -> first -> a]"):
         steps = parse_machine(headers + wirings, registry).strands()[0].edges()
         assert ["zz-first" in step.cap_urn.to_string() for step in steps] == [True, False], wirings
+
+
+# TEST8492: the render payload titles a node whose type names a set of values
+# by the definition of each shape, joined with " or ", as a cap side is
+# titled: save-as-txt's content is "Pip Requirements or Prose".
+def test_8492_a_node_of_a_set_of_values_is_titled_by_each_shape():
+    content = "media:enc=utf8;text=prose|pip-requirements;!ext"
+    txt = "media:enc=utf8;ext=txt;text=prose|pip-requirements"
+    save = definition(
+        f'cap:in="{content}";save;out="{txt}"',
+        "save",
+        [stdin_arg(content, "content")],
+        [output_of(txt, "txt", "The text file")],
+    )
+    registry = registry_of([save])
+    titles = {
+        "media:enc=utf8;text=prose": "Prose",
+        "media:enc=utf8;text=pip-requirements": "Pip Requirements",
+        "media:enc=utf8;ext=txt;text=prose": "Prose File",
+        "media:enc=utf8;ext=txt;text=pip-requirements": "Pip Requirements File",
+    }
+    for urn, title in titles.items():
+        spec = media_def(urn)
+        spec.title = title
+        registry.add_spec(spec)
+    machine = parse_machine(f'[save cap:in="{content}";save;out="{txt}"][text -> save -> file]', registry)
+    nodes = json.loads(machine.to_render_payload_json(registry))["strands"][0]["nodes"]
+    title_of = {node["urn"]: node["title"] for node in nodes}
+    assert title_of == {
+        canonical(content): "Pip Requirements or Prose",
+        canonical(txt): "Pip Requirements File or Prose File",
+    }
 
 
 # TEST12867: the render payload says which binding feeds a step's main input

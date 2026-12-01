@@ -6,15 +6,8 @@ Schemas are embedded in cap definitions or resolved from registry.
 
 import json
 from typing import Dict, Any, Optional
-try:
-    import jsonschema
-    from jsonschema import Draft7Validator, ValidationError as JsonSchemaValidationError
-    JSONSCHEMA_AVAILABLE = True
-except ImportError:
-    JSONSCHEMA_AVAILABLE = False
-    # Provide stub for when jsonschema is not available
-    class Draft7Validator:
-        pass
+
+from jsonschema import Draft7Validator
 
 
 class SchemaValidationError(Exception):
@@ -57,11 +50,6 @@ def schema_violations(schema: Any, value: Any) -> list:
     reading of a media definition's schema: what an argument value and an
     output are held to at run time, and what a constant written in a machine
     is held to when the machine is resolved."""
-    if not JSONSCHEMA_AVAILABLE:
-        raise ImportError(
-            "jsonschema package is required for schema validation. "
-            "Install with: pip install jsonschema"
-        )
     try:
         Draft7Validator.check_schema(schema)
         validator = Draft7Validator(schema)
@@ -79,58 +67,63 @@ class SchemaValidator:
 
     def __init__(self):
         self.schema_cache: Dict[str, Any] = {}
-        if not JSONSCHEMA_AVAILABLE:
-            raise ImportError("jsonschema package is required for schema validation. Install with: pip install jsonschema")
 
-    def validate_value_against_schema(self, name: str, value: Any, schema: Dict[str, Any]) -> None:
-        """Validate a JSON value against a schema"""
-        # Cache compiled schemas by schema JSON
+    def _schema_refusal(self, value: Any, schema: Dict[str, Any]) -> Optional[str]:
+        """Why ``schema`` refuses ``value``, one line for each of its errors:
+        None when it takes it."""
         schema_key = json.dumps(schema, sort_keys=True)
 
         if schema_key not in self.schema_cache:
             try:
-                validator = Draft7Validator(schema)
-                self.schema_cache[schema_key] = validator
+                Draft7Validator.check_schema(schema)
+                self.schema_cache[schema_key] = Draft7Validator(schema)
             except Exception as e:
                 raise SchemaCompilationError(str(e))
 
-        validator = self.schema_cache[schema_key]
+        errors = list(self.schema_cache[schema_key].iter_errors(value))
+        if not errors:
+            return None
+        return "\n".join(f"  - {e.message}" for e in errors)
 
-        # Validate the value
-        errors = list(validator.iter_errors(value))
-        if errors:
-            error_details = "\n".join([f"  - {e.message}" for e in errors])
+    async def _shape_refusals(self, media_urn: str, value: Any, registry) -> Optional[str]:
+        """Why no definition ``media_urn`` resolves to takes ``value``, each
+        refusal naming its definition: None when one takes it."""
+        from capdag.media.spec import MediaDefError, resolve_media_urn
 
-            if name == "output":
-                raise OutputValidationError(error_details)
-            else:
-                raise ArgumentValidationError(name, error_details)
+        try:
+            definitions = await resolve_media_urn(media_urn, registry)
+        except MediaDefError as e:
+            raise MediaUrnNotResolvedError(media_urn, str(e)) from e
+        refusals = []
+        for definition in definitions:
+            if definition.schema is None:
+                return None
+            details = self._schema_refusal(value, definition.schema)
+            if details is None:
+                return None
+            refusals.append(f"media def '{definition.media_urn}':\n{details}")
+        return "\n".join(refusals)
 
     async def validate_argument(self, arg_def, value: Any, registry) -> None:
-        """Validate a single argument against its registry-resolved schema.
+        """Validate a single argument against the schemas its media URN
+        resolves to: the definition of each shape of its base. The value
+        passes when one of them takes it; a definition declaring no schema
+        takes every value.
 
-        The cap's referenced media URNs land in the registry as part of
-        the atomic cap fetch, so resolution failure here is a real
-        problem — surface it instead of silently skipping validation.
-        Specs without a schema return early as a normal no-op.
+        The cap's referenced media URNs land in the registry as part of the
+        atomic cap fetch, so a resolution failure here is a real problem:
+        it is raised (``MediaUrnNotResolvedError``), never skipped.
         """
-        from capdag.media.spec import resolve_media_urn
-
-        resolved = await resolve_media_urn(arg_def.media_urn, registry)
-        schema = resolved.schema
-        if schema is None:
-            return
-        self.validate_value_against_schema(arg_def.media_urn, value, schema)
+        details = await self._shape_refusals(arg_def.media_urn, value, registry)
+        if details is not None:
+            raise ArgumentValidationError(arg_def.media_urn, details)
 
     async def validate_output(self, output_def, value: Any, registry) -> None:
-        """Validate output against its registry-resolved schema."""
-        from capdag.media.spec import resolve_media_urn
-
-        resolved = await resolve_media_urn(output_def.media_urn, registry)
-        schema = resolved.schema
-        if schema is None:
-            return
-        self.validate_value_against_schema("output", value, schema)
+        """Validate output against the schemas its media URN resolves to, as
+        an argument is validated."""
+        details = await self._shape_refusals(output_def.media_urn, value, registry)
+        if details is not None:
+            raise OutputValidationError(details)
 
     async def validate_arguments(self, cap, arguments: list, registry) -> None:
         """Validate all positional arguments for a capability against the

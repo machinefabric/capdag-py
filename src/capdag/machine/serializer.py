@@ -202,8 +202,9 @@ def to_render_payload_json(graph: Machine, registry) -> str:
 
     Node names are those of the canonical notation, so a notation string and
     its render payload share node identities; each step is its canonical
-    ``edge_N``. Each node carries the title of its cached media definition and
-    each step the title of its cached cap definition. One that is not cached
+    ``edge_N``. Each node carries the title of its cached media definitions
+    (the definition of each shape of its URN's base, titles joined by " or ")
+    and each step the title of its cached cap definition. One that is not cached
     is refused (``UncachedMediaDefError``, ``UncachedCapError``): a title is
     never made up from a URN. Each binding and output says whether it is the
     step's main input or main output, by the step's definition, so a view
@@ -214,8 +215,7 @@ def to_render_payload_json(graph: Machine, registry) -> str:
     plans = _serialization_plan(graph, None)
 
     def media_title(urn: str) -> str:
-        spec = definition_lookup(registry.get_cached_media_def, urn, lambda: UncachedMediaDefError(urn))
-        return spec.title
+        return definition_lookup(registry.get_cached_media_title, urn, lambda: UncachedMediaDefError(urn))
 
     def cap_definition(urn: str):
         return definition_lookup(registry.get_cached_cap, urn, lambda: UncachedCapError(urn))

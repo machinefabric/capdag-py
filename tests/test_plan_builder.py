@@ -6,7 +6,7 @@ import pytest
 
 from capdag.cap.definition import Cap, CapArg, CapOutput, StdinSource
 from capdag.fabric.registry import FabricRegistry
-from capdag.media.spec import MediaValidation
+from capdag.media.spec import MediaValidation, ResolvedMediaDef
 from capdag.planner.live_cap_fab import (
     StepToken,
     StepTokenError,
@@ -17,6 +17,7 @@ from capdag.planner.plan_builder import (
     ArgumentInfo,
     ArgumentResolution,
     MachinePlanBuilder,
+    ShapeValidation,
 )
 from capdag.urn.cap_urn import CapUrn
 from capdag.urn.media_urn import MediaUrn
@@ -36,20 +37,29 @@ def _make_test_cap(op: str, in_spec: str, out_spec: str, title: str) -> Cap:
     return cap
 
 
-# TEST765: Tests validation_to_json() returns None for empty validation constraints Verifies that default MediaValidation with no constraints produces JSON None
-def test_765_validation_to_json_empty():
-    validation = MediaValidation()
-    payload = MachinePlanBuilder.validation_to_json(validation)
-    assert payload is None
+def _shape(urn: str, validation=None, schema=None) -> ResolvedMediaDef:
+    """A resolved definition of ``urn`` with the given rules and schema."""
+    return ResolvedMediaDef(media_urn=urn, media_type="text/plain", validation=validation, schema=schema)
 
 
-# TEST766: Tests validation_to_json() converts MediaValidation with constraints to JSON Verifies that min/max validation rules are correctly serialized as JSON fields
-def test_766_validation_to_json_with_constraints():
-    validation = MediaValidation(min=50.0, max=2000.0)
-    payload = MachinePlanBuilder.validation_to_json(validation)
-    assert payload is not None
-    assert payload["min"] == 50.0
-    assert payload["max"] == 2000.0
+# TEST765: rules with no constraint are no rules: a definition declaring empty validation and no schema leaves the argument unrestricted
+def test_765_shape_validations_empty():
+    validations = MachinePlanBuilder.shape_validations([_shape("media:integer", MediaValidation())])
+    assert validations == [], "empty rules restrict nothing"
+
+
+# TEST766: a definition's rules are the argument's one entry, named by the definition, its keys serialized as JSON fields
+def test_766_shape_validations_with_constraints():
+    validations = MachinePlanBuilder.shape_validations(
+        [_shape("media:integer", MediaValidation(min=50.0, max=2000.0))]
+    )
+    assert len(validations) == 1
+    assert validations[0].media_urn == "media:integer"
+    rules = validations[0].validation
+    assert rules is not None, "the rules are carried"
+    assert rules["min"] == 50.0
+    assert rules["max"] == 2000.0
+    assert validations[0].schema is None
 
 
 # TEST767: Tests ArgumentInfo struct serialization to JSON Verifies that argument metadata including resolution status and validation is correctly serialized
@@ -62,12 +72,28 @@ def test_767_argument_info_serialization():
         default_value=200,
         is_required=False,
         is_sequence=False,
-        validation={"min": 50, "max": 2000},
+        validations=[ShapeValidation("media:integer", {"min": 50, "max": 2000})],
     )
     payload = json.dumps(arg_info.to_dict())
     assert '"name": "width"' in payload or '"name":"width"' in payload
     assert '"resolution": "has_default"' in payload or '"resolution":"has_default"' in payload
     assert '"default_value": 200' in payload or '"default_value":200' in payload
+    assert json.loads(payload)["validations"] == [
+        {"media_urn": "media:integer", "validation": {"min": 50, "max": 2000}, "schema": None}
+    ]
+
+
+# TEST8489: an argument whose type names a set of values carries the rules of each shape, each named by its definition, the schema among them; when one shape's definition declares no rules, that shape takes every value and the argument carries none
+def test_8489_shape_validations_of_a_set_of_values():
+    small = _shape("media:enc=utf8;size=small", MediaValidation(max_length=3))
+    large = _shape("media:enc=utf8;size=large", schema={"type": "string", "minLength": 10})
+    validations = MachinePlanBuilder.shape_validations([large, small])
+    assert [v.media_urn for v in validations] == ["media:enc=utf8;size=large", "media:enc=utf8;size=small"]
+    assert validations[0].schema == large.schema
+    assert validations[0].validation is None
+    assert validations[1].validation["max_length"] == 3
+    any_size = _shape("media:enc=utf8;size=any")
+    assert MachinePlanBuilder.shape_validations([small, any_size]) == []
 
 
 # TEST991: Tests duplicate detection identifies caps with identical URNs Verifies that check_for_duplicate_caps() returns an error when multiple caps share the same cap_urn
@@ -118,9 +144,10 @@ def test_993_same_op_different_input_types_not_duplicates():
     assert MachinePlanBuilder.check_for_duplicate_caps(caps) == 2
 
 
-# TEST1019: Tests validation_to_json() returns None for None input Verifies that missing validation metadata is converted to JSON None
-def test_1019_validation_to_json_none():
-    assert MachinePlanBuilder.validation_to_json(None) is None
+# TEST1019: an argument whose one definition declares neither rules nor a schema is unrestricted: it carries no validations
+def test_1019_shape_validations_none():
+    validations = MachinePlanBuilder.shape_validations([_shape("media:integer")])
+    assert validations == [], "a definition with no rules restricts nothing"
 
 
 # TEST1462: An unidentified step is not a state the program can hold. StepToken is the type that makes it so - minting is the only way to create one and parse, the sole path back from text, refuses an empty id

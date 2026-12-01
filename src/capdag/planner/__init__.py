@@ -90,6 +90,7 @@ from capdag.planner.policy import (
 from capdag.planner.plan_builder import (
     ArgumentResolution,
     ArgumentInfo,
+    ShapeValidation,
     StepArgumentRequirements,
     PlanArgumentRequirements,
     MachinePlanBuilder,
@@ -161,6 +162,7 @@ __all__ = [
     # Plan Builder
     "ArgumentResolution",
     "ArgumentInfo",
+    "ShapeValidation",
     "StepArgumentRequirements",
     "PlanArgumentRequirements",
     "MachinePlanBuilder",
