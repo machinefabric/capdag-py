@@ -133,8 +133,8 @@ def test_1462_a_step_token_cannot_be_empty():
     with pytest.raises(StepTokenError):
         StrandStep(
             step_type=StrandStepType.FOR_EACH,
-            from_spec=MediaUrn.from_string("media:ext=txt;text=prose;text"),
-            to_spec=MediaUrn.from_string("media:ext=txt;text=prose;text"),
+            from_spec=MediaUrn.from_string("media:ext=txt;text=prose"),
+            to_spec=MediaUrn.from_string("media:ext=txt;text=prose"),
             token_id="",
         )
 
