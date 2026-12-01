@@ -62,13 +62,14 @@ class CartridgeDistributionInfo:
     There is no derived URL pattern any more.
 
     `format` is the installer format ("pkg" macOS, "deb"/"rpm" Linux,
-    "msi"/"exe" Windows); validation refuses an empty one by name."""
+    "msi"/"exe" Windows). ``None`` when the manifest does not declare it;
+    validation refuses that, and an empty one, by name."""
 
     name: str
     sha256: str
     size: int
     url: str
-    format: str = ""
+    format: Optional[str] = None
 
     @classmethod
     def from_dict(cls, raw: dict) -> "CartridgeDistributionInfo":
@@ -77,7 +78,7 @@ class CartridgeDistributionInfo:
             sha256=raw["sha256"],
             size=int(raw["size"]),
             url=raw["url"],
-            format=str(raw.get("format", "")),
+            format=None if raw.get("format") is None else str(raw["format"]),
         )
 
 
@@ -615,6 +616,8 @@ class CartridgeRepoServer:
             for position, package in enumerate(build.packages):
                 if not package.name:
                     raise CartridgeRepoError(f"{where} package[{position}] missing name")
+                if package.format is None:
+                    raise CartridgeRepoError(f"{where} package[{position}] declares no `format`")
                 if not package.format:
                     raise CartridgeRepoError(f"{where} package[{position}] ({package.name}) missing format")
 

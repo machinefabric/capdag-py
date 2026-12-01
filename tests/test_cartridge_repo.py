@@ -851,6 +851,20 @@ def test_7402_a_build_with_packages_and_package_uses_packages():
     assert both.builds[0].primary_package().name == "c.deb"
 
 
+# TEST7403: a package that declares no `format` is refused, naming the cartridge, version, build, platform and package, rather than read as a format that is empty.
+def test_7403_a_package_without_format_is_refused():
+    no_format = _version_with_build(
+        {
+            "platform": "linux-x86_64",
+            "packages": [{"name": "c.deb", "url": "https://x/c.deb", "sha256": "a", "size": 1}],
+        }
+    )
+    assert no_format.builds[0].packages[0].format is None, "an absent format is read as absent"
+    with pytest.raises(CartridgeRepoError) as refused:
+        CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", no_format)
+    assert str(refused.value) == "Cartridge pdfcartridge (release) v1.2.3: build[0] (linux-x86_64) package[0] declares no `format`"
+
+
 def _build_for_platform_with_format(platform: str, fmt: str, pkg_name: str) -> CartridgeBuild:
     """One platform build carrying a single native-format package, so a
     resolution test can assert exactly which package the host gets."""
