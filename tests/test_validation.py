@@ -33,7 +33,6 @@ from capdag.cap.validation import (
     RESERVED_CLI_FLAGS,
 )
 from capdag.fabric.registry import StoredMediaDef
-from capdag.media.profile import ProfileSchemaRegistry
 from capdag.urn.media_urn import MediaUrn
 from capdag.urn.media_urn import MEDIA_STRING, MEDIA_INTEGER, MEDIA_VOID, MEDIA_OBJECT
 
@@ -48,7 +47,7 @@ def registry():
 def _input_validator(registry) -> InputValidator:
     """An input validator over ``registry``'s media definitions and no
     profile schemas."""
-    return InputValidator(ProfileSchemaRegistry(), registry)
+    return InputValidator(registry)
 
 
 def _test_urn(tags: str) -> str:
@@ -662,7 +661,7 @@ def _size_registry(registry) -> FabricRegistry:
 @pytest.mark.asyncio
 async def test_7352_an_argument_of_a_set_of_values_is_held_to_a_shapes_definition(registry):
     fabric_registry = _size_registry(registry)
-    validator = InputValidator(ProfileSchemaRegistry(), fabric_registry)
+    validator = InputValidator(fabric_registry)
     cap = Cap(CapUrn.from_string(_test_urn("measure")), "Measure", ["measure"])
     arg = CapArg(SIZE, "size", True, [PositionSource(0)])
     cap.add_arg(arg)
@@ -688,7 +687,7 @@ async def test_7352_an_argument_of_a_set_of_values_is_held_to_a_shapes_definitio
 @pytest.mark.asyncio
 async def test_7353_an_output_of_a_set_of_values_is_held_to_a_shapes_definition(registry):
     fabric_registry = _size_registry(registry)
-    validator = OutputValidator(ProfileSchemaRegistry(), fabric_registry)
+    validator = OutputValidator(fabric_registry)
     cap = Cap(CapUrn.from_string(f'cap:in="media:void";measure;out="{SIZE}"'), "Measure", ["measure"])
     output = CapOutput(SIZE, "size", "The size")
     cap.add_output(output)
@@ -707,6 +706,56 @@ async def test_7353_an_output_of_a_set_of_values_is_held_to_a_shapes_definition(
         await schemas.validate_output(output, "abcdef", fabric_registry)
     refusal = str(refused.value)
     assert SMALL in refusal and LARGE in refusal, f"each definition is named: {refusal}"
+
+
+# TEST7356: a media definition's profile URL is no rule: a definition naming a
+# profile and declaring neither a schema nor validation keys takes every value,
+# a string under a URL ending /schema/integer among them, as an argument's
+# value and as an output, and nothing is fetched from the URL.
+@pytest.mark.asyncio
+async def test_7356_a_profile_url_is_no_rule_and_nothing_is_fetched(registry):
+    import http.server
+    import threading
+
+    requests = []
+
+    class Recording(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            body = b'{"type": "integer"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Recording)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        count = "media:count;numeric"
+        registry.add_spec(StoredMediaDef(
+            urn=count,
+            media_type="application/json",
+            title="Count",
+            version=1,
+            profile_uri=f"http://127.0.0.1:{server.server_address[1]}/schema/integer",
+        ))
+        cap = Cap(CapUrn.from_string(f'cap:in="media:void";count;out="{count}"'), "Count", ["count"])
+        cap.add_arg(CapArg(count, "count", True, [PositionSource(0)]))
+        cap.add_output(CapOutput(count, "count", "The count"))
+        inputs = InputValidator(registry)
+        outputs = OutputValidator(registry)
+        for value in ("twelve", 2.5, {"n": 1}, 12):
+            await inputs.validate_positional_arguments(cap, [value])  # an argument value
+            await outputs.validate_output(cap, value)  # an output
+        assert requests == [], "nothing is fetched from a profile URL"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 # TEST7355: the cap's media references resolve shape by shape: save-as-txt,

@@ -466,11 +466,9 @@ def validate_cap_args(cap) -> None:
 
 class InputValidator:
     """Holds the values given a cap's arguments to their types, with the
-    profile schemas of ``schema_registry`` and the media definitions of
-    ``fabric_registry``."""
+    media definitions of ``fabric_registry``."""
 
-    def __init__(self, schema_registry, fabric_registry):
-        self.schema_registry = schema_registry
+    def __init__(self, fabric_registry):
         self.fabric_registry = fabric_registry
 
     async def validate_positional_arguments(self, cap, arguments: List[Any]) -> None:
@@ -513,7 +511,7 @@ class InputValidator:
             definitions = await resolve_media_urn(arg_def.media_urn, self.fabric_registry)
         except MediaDefError as e:
             raise InvalidMediaDefError(cap_urn, arg_def.media_urn, str(e)) from e
-        refusals = _refusals_of_every_definition(self.schema_registry, cap_urn, definitions, value)
+        refusals = _refusals_of_every_definition(cap_urn, definitions, value)
         if refusals is not None:
             raise InvalidArgumentTypeError(
                 cap_urn, arg_def.media_urn, arg_def.media_urn, value, refusals
@@ -521,11 +519,10 @@ class InputValidator:
 
 
 class OutputValidator:
-    """Holds a cap's output to its type, with the profile schemas of
-    ``schema_registry`` and the media definitions of ``fabric_registry``."""
+    """Holds a cap's output to its type, with the media definitions of
+    ``fabric_registry``."""
 
-    def __init__(self, schema_registry, fabric_registry):
-        self.schema_registry = schema_registry
+    def __init__(self, fabric_registry):
         self.fabric_registry = fabric_registry
 
     async def validate_output(self, cap, output: Any) -> None:
@@ -542,13 +539,13 @@ class OutputValidator:
             definitions = await resolve_media_urn(output_def.media_urn, self.fabric_registry)
         except MediaDefError as e:
             raise InvalidMediaDefError(cap_urn, "output", str(e)) from e
-        refusals = _refusals_of_every_definition(self.schema_registry, cap_urn, definitions, output)
+        refusals = _refusals_of_every_definition(cap_urn, definitions, output)
         if refusals is not None:
             raise InvalidOutputTypeError(cap_urn, output_def.media_urn, output, refusals)
 
 
 def _refusals_of_every_definition(
-    schema_registry, cap_urn: str, definitions, value: Any
+    cap_urn: str, definitions, value: Any
 ) -> Optional[List[MediaDefRefusal]]:
     """Each definition's refusal of ``value``, when every one of
     ``definitions`` refuses it; None when one takes it. Every definition is
@@ -556,7 +553,7 @@ def _refusals_of_every_definition(
     (``InvalidCapSchemaError``, naming it) whichever definition takes the
     value."""
     refusals = [
-        _definition_refusal(schema_registry, cap_urn, definition, value)
+        _definition_refusal(cap_urn, definition, value)
         for definition in definitions
     ]
     if any(refusal is None for refusal in refusals):
@@ -565,20 +562,18 @@ def _refusals_of_every_definition(
 
 
 def _definition_refusal(
-    schema_registry, cap_urn: str, definition, value: Any
+    cap_urn: str, definition, value: Any
 ) -> Optional[MediaDefRefusal]:
     """Why ``definition`` refuses ``value``: None when it takes it. The value
-    is held to the definition's JSON schema (its own, or else its
-    profile's), then to its validation rules; a definition with neither
-    takes every value."""
+    is held to the definition's own JSON schema, then to its validation
+    rules; a definition with neither takes every value. Its profile URI is no
+    rule: it names where the type is described, and nothing is fetched from
+    it."""
     from capdag.cap.schema_validation import schema_violations
 
+    schema_errors = None
     if definition.schema is not None:
         schema_errors = schema_violations(definition.schema, value) or None
-    elif definition.profile_uri is not None:
-        schema_errors = schema_registry.validate(definition.profile_uri, value)
-    else:
-        schema_errors = None
     if schema_errors is not None:
         return MediaDefSchemaRefusal(definition.media_urn, schema_errors)
     if definition.validation is None:
