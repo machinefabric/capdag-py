@@ -110,9 +110,10 @@ def test_8151_unreadable_format_is_unverifiable_and_rejected_key_is_untrusted():
         registry_verdict_state_for_chain_failure("bad_signature")
 
 
-def test_8152_only_verified_permits_attachment():
-    """TEST8152: only a verified registry lets a cartridge attach — PENDING
-    included, which must never read as permission."""
+def test_8152_verified_and_unenforced_permit_attachment():
+    """TEST8152: a verified registry and a build that enforces no release
+    roots let a cartridge attach; every other state, PENDING included, holds
+    it back."""
     for state in RegistryVerdictState:
         assert state.permits_attachment == (
             state in (RegistryVerdictState.VERIFIED, RegistryVerdictState.UNENFORCED)

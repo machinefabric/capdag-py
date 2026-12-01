@@ -90,8 +90,8 @@ class RegistryVerdictState(str, Enum):
     @property
     def permits_attachment(self) -> bool:
         """Whether a cartridge claiming provenance from a registry in this
-        state may attach. True for VERIFIED alone: every other state, the
-        hopeful ones included, means the claim is unconfirmed."""
+        state may attach. True for VERIFIED and UNENFORCED: every other state,
+        the hopeful ones included, holds the cartridge back."""
         return self in (
             RegistryVerdictState.VERIFIED,
             RegistryVerdictState.UNENFORCED,

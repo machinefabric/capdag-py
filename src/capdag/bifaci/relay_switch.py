@@ -158,8 +158,8 @@ class CartridgeAttachmentErrorKind(str, Enum):
     #: Operator explicitly disabled this cartridge through the host UI.
     DISABLED = "disabled"
     #: The cartridge declares a non-null registry_url and that registry's
-    #: verdict is not VERIFIED, so its provenance claim is unconfirmed and it
-    #: is held back. WHY belongs to the REGISTRY, not the cartridge:
+    #: verdict does not permit attaching (RegistryVerdictState.permits_attachment),
+    #: so its provenance claim is unconfirmed and it is held back. WHY belongs to the REGISTRY, not the cartridge:
     #: a RegistryVerdict is one fact per registry URL, shared by every
     #: cartridge from it, and consumers join on registry_url to state it
     #: once. The kind this replaces carried its own reason, called itself
