@@ -532,6 +532,13 @@ class LiveCapFab:
         empty when it ends on none."""
         return list(self._bookend_nodes.get(node, []))
 
+    def bookends(self) -> List[MediaUrn]:
+        """Every bookend this graph knows, in structural order: the file types
+        a plan may begin on (``admits_source``) and end on, each a media
+        definition that lists file extensions. Mirrors Rust's
+        ``LiveCapFab::bookends``."""
+        return list(self._bookends)
+
     @staticmethod
     def _reaches(node: MediaUrn, target: MediaUrn) -> bool:
         """Whether a route reaching ``node`` reaches ``target``: what the node

@@ -697,6 +697,46 @@ async def test_7283_the_fabrics_file_types_are_the_definitions_that_list_extensi
     assert fab.admits_source(quote, False) is True, "a live feed's content is planned as a sequence"
 
 
+# TEST7292: the graph lists its bookends, the file types a plan may begin on:
+# in the whole fabric's graph, a text file and the JSON record file a cap
+# gives, the definitions that list extensions, and neither a log whose URN
+# carries `ext=log` and whose definition lists none, nor a JSON record, a
+# model list or a market quote.
+@pytest.mark.asyncio
+async def test_7292_a_graph_lists_its_bookends():
+    from capdag.fabric.registry import FabricRegistry as Registry, StoredMediaDef
+
+    text_file = "media:enc=utf8;ext=txt"
+    record_file = "media:enc=utf8;ext=json;fmt=json;record"
+    record = "media:enc=utf8;fmt=json;!list;record;!ext"
+    log = "media:enc=utf8;ext=log"
+    model_list = "media:enc=utf8;fmt=json;model-list;record"
+    quote = "media:enc=utf8;fmt=json;market-quote;record"
+    registry = Registry.new_for_test()
+    for urn, extensions in [
+        (text_file, ["txt"]),
+        (record_file, ["json"]),
+        (record, []),
+        (log, []),
+        (model_list, []),
+        (quote, []),
+    ]:
+        registry.add_spec(StoredMediaDef(urn=urn, media_type="text/plain", title=urn, version=1, extensions=extensions))
+    registry.add_caps_to_cache([
+        _make_test_cap(record, record_file, "save-json", "Save as JSON Record"),
+        _make_test_cap(text_file, log, "log-text", "Log Text"),
+        _make_test_cap(model_list, record, "model-record", "Model Record"),
+        _make_test_cap(quote, record, "quote-record", "Quote Record"),
+    ])
+
+    fab = await LiveCapFab.from_fabric(registry)
+
+    expected = sorted((_media(record_file), _media(text_file)), key=MediaUrn.ordering_key)
+    assert [str(u) for u in fab.bookends()] == [str(u) for u in expected], (
+        "the definitions that list extensions, in structural order"
+    )
+
+
 # TEST7286: a graph synced from the caps cartridges advertise takes its
 # bookends from the registry, not from what the media cache holds. A file
 # type the manifest publishes and nothing has fetched yet is admitted as a
