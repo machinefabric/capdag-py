@@ -17,6 +17,38 @@ lungo_obj capdagFormal__l_String_dPos_dnext(lungo_obj x_1, lungo_obj x_2, lungo_
     return r;
 }
 
+/* Lean: String.decLE */
+/* Source: <lean>/Init/Data/String/Basic.lean:438:1 */
+uint8_t capdagFormal__l_String_ddecLE(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    uint8_t x_4;
+    uint8_t x_5;
+    x_3 = capdagFormal__l_String_ddecidableLT(x_2, x_1);
+    switch (x_3) {
+        case 0: {
+            x_4 = (uint8_t)1u;
+            return x_4;
+        }
+        default: {
+            x_5 = (uint8_t)0u;
+            return x_5;
+        }
+    }
+}
+
+/* Lean: String.decLE._boxed */
+/* Compiled from: String.decLE */
+/* Source: <lean>/Init/Data/String/Basic.lean:438:1 */
+lungo_obj capdagFormal__l_String_ddecLE_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l_String_ddecLE(x_1, x_2);
+    lungo_dec_ref(x_2);
+    lungo_dec_ref(x_1);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
 /* Lean: String.decidableLT */
 /* Source: <lean>/Init/Data/String/Basic.lean:424:1 */
 uint8_t capdagFormal__l_String_ddecidableLT(lungo_obj x_1, lungo_obj x_2) {

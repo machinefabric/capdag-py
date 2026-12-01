@@ -2,27 +2,31 @@
 
 A file's extension names the file media types the fabric declares for it
 (its candidates: every definition in the pinned manifest that carries the
-``ext=`` file-type tag and lists the extension,
-:meth:`FabricRegistry.file_media_for_extension`). Its content decides between
-them, by the proved model (``capdag/formal/CapDAG/Detect.lean``, generated
-into ``capdag._formal``):
+``ext=`` file-type tag and lists the extension, in the structural order of
+their URNs, :meth:`FabricRegistry.file_media_for_extension`). Each candidate
+is the kind a file may be, read complete: a key it does not name the file does
+not have. Its content decides between them, by the proved model
+(``capdag/formal/CapDAG/Detect.lean``, generated into ``capdag._formal``):
 
 - a candidate whose definition declares validation rules the content fails
   never stands;
 - a candidate under a cartridge's content-inspection adapter stands only if a
-  consulted cartridge claims the file as it or as something more specific
-  (the adapter speaks for its whole domain);
+  consulted cartridge claims the file as it, or as a kind inside it (the
+  adapter speaks for its whole domain);
 - any other candidate stands if the content met rules it declares, or if it
-  is a base type of the extension: no other candidate is more general. A
-  refinement (digitized text of a ``.txt``, a JSON record of a ``.json``) is a
-  claim about the content, and an unproven claim is never made.
+  is a base of the extension that no proven candidate is disjoint from: the
+  extension presumes it, and what the bytes prove (rules met, or a cartridge's
+  claim) outweighs that presumption.
 
-What stands is refined by the value adapters; each line of refinement then
-keeps only its most specific member. A ``list`` tag stays: it says what the
-content is (a CSV file is a list of records), never how many values are in
-transit, which is the planner's ``is_sequence``. What is left is what the file
-is; more than one is a genuine alternative a host may offer.
-:func:`primary_media` picks the one a host that cannot ask uses.
+A file two of whose standing candidates no file can be at once is refused,
+naming both (:class:`TwoKindsError`): either nothing in its bytes proves
+either, or its bytes prove both. What stands is refined by the value adapters;
+each line of refinement then keeps only its most specific member. A ``list``
+tag stays: it says what the content is (a CSV file is a list of records),
+never how many values are in transit, which is the planner's ``is_sequence``.
+What is left is what the file is; more than one is a genuine alternative a
+host may offer. :func:`primary_media` picks the one a host that cannot ask
+uses.
 
 What this module does itself is the I/O the model is handed: reading the
 content, evaluating each definition's rules against it, and asking the
@@ -31,11 +35,12 @@ cartridges.
 
 from __future__ import annotations
 
+import codecs
 import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Protocol, Sequence, Tuple
+from typing import List, Optional, Protocol, Sequence, Tuple, Union
 
 from tagged_urn import TaggedUrnError
 
@@ -50,6 +55,7 @@ from capdag.input_resolver.types import (
     NoExtensionError,
     NotFoundError,
     PermissionDeniedError,
+    TwoKindsError,
     UnknownExtensionError,
 )
 from capdag.input_resolver.value_adapter import ValueAdapterError
@@ -135,11 +141,24 @@ class FileMedia:
         return chosen
 
 
-def _decoded(content: bytes) -> Optional[str]:
-    try:
-        return content.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
+@dataclass(frozen=True)
+class Content:
+    """What detection reads of a file: its first bytes, at most
+    ``MAX_CONTENT_INSPECTION_BYTES``, and whether they are the whole file."""
+
+    data: bytes
+    #: Whether ``data`` is the whole file, rather than the window read of a
+    #: longer one.
+    whole: bool = True
+
+    def text(self) -> Optional[str]:
+        """The bytes as UTF-8 text, decoded as a stream: a character the
+        window of a longer file divides at its end is the window's, not the
+        encoding's, and is left out. None when the bytes are no UTF-8."""
+        try:
+            return codecs.getincrementaldecoder("utf-8")().decode(self.data, final=self.whole)
+        except UnicodeDecodeError:
+            return None
 
 
 def _number(text: str) -> Optional[float]:
@@ -152,10 +171,18 @@ def _number(text: str) -> Optional[float]:
         return None
 
 
-def _meets(content: bytes, urn: MediaUrn, rules: MediaValidation) -> bool:
+def _meets(read: Content, urn: MediaUrn, rules: MediaValidation) -> bool:
     """Does the content meet the rules? An invalid pattern is a defect of
     the definition and an error naming it."""
-    text = _decoded(content)
+    text = read.text()
+    content = read.data
+    if rules.signature is not None:
+        try:
+            held = rules.signature.held_by(content)
+        except ValueError as e:
+            raise _Unsound(f"the media definition '{urn}' declares an invalid signature: {e}") from e
+        if not held:
+            return False
     if rules.pattern is not None:
         try:
             compiled = re.compile(rules.pattern)
@@ -184,8 +211,13 @@ def _meets(content: bytes, urn: MediaUrn, rules: MediaValidation) -> bool:
     return True
 
 
-def _rules_verdict(content: bytes, candidate: FileMediaCandidate) -> model.Rules:
-    """What a candidate's rules say of the content, as the model takes it."""
+def _rules_verdict(content: Content, candidate: FileMediaCandidate) -> model.Rules:
+    """What a candidate's rules say of the content, as the model takes it. A
+    kind that says its encoding is UTF-8 (``enc=utf8``) is refuted by bytes
+    that are no UTF-8, whatever rules it declares: what a kind says of its
+    encoding, its bytes show. That check refutes and never proves."""
+    if candidate.urn.has_tag("enc", "utf8") and content.text() is None:
+        return model.RulesUnmet()
     rules = candidate.validation
     if rules is None or rules.is_empty():
         return model.RulesUnruled()
@@ -196,19 +228,39 @@ def _formal(urn: MediaUrn):
     return urn.inner().formal
 
 
+@dataclass(frozen=True)
+class TwoKinds:
+    """Two standing candidates no file is both, for which detection refuses a
+    file: both unproven, or both proven by its bytes."""
+
+    first: MediaUrn
+    second: MediaUrn
+    #: Whether the file's bytes prove both; otherwise nothing proves either.
+    proven: bool
+
+
 def surviving_candidates(
-    content: bytes,
+    content: Content,
     candidates: Sequence[FileMediaCandidate],
     verdict: AdapterVerdict,
-) -> List[MediaUrn]:
+) -> Union[List[MediaUrn], TwoKinds]:
     """The candidates that stand (the module's rule, decided by the model's
-    ``stands``), in the candidates' order. An invalid validation pattern is a
+    ``stands``), in the candidates' order, or the two standing candidates no
+    file is both (the model's ``refusal``). An invalid validation pattern is a
     ValueError naming its definition."""
     modelled = [
         model.Candidate(_formal(c.urn), _rules_verdict(content, c)) for c in candidates
     ]
     owners = [_formal(u) for u in verdict.owners]
     claims = [_formal(u) for u in verdict.claimed]
+    refused = model.refusal(modelled, owners, claims)
+    if refused is not None:
+        i, j = refused
+        return TwoKinds(
+            first=candidates[i].urn,
+            second=candidates[j].urn,
+            proven=model.proven(owners, claims, modelled[i]),
+        )
     return [
         c.urn
         for c, m in zip(candidates, modelled)
@@ -219,14 +271,14 @@ def surviving_candidates(
 def settle(
     survivors: Sequence[MediaUrn],
     value_adapters: ValueAdapterRegistry,
-    content: bytes,
+    content: Content,
 ) -> List[str]:
     """Refine what stands through the value adapters and keep only the most
     specific member of each line of refinement (the model's
     ``mostSpecific``), in order. Content that is not UTF-8 holds no text, so
     no value adapter is asked of it. A refinement the registry refuses
     (ambiguous, no media URN, or outside its base) is a ValueError naming it."""
-    text = _decoded(content)
+    text = content.text()
     refined: List[MediaUrn] = []
     for urn in survivors:
         if text is None:
@@ -287,7 +339,12 @@ async def _candidates_for(
         if d.validation is None:
             validation = None
         elif isinstance(d.validation, dict):
-            validation = MediaValidation.from_dict(d.validation)
+            try:
+                validation = MediaValidation.from_dict(d.validation)
+            except (ValueError, KeyError, TypeError) as e:
+                raise InspectionFailedError(
+                    path, f"the fabric's media definition '{d.urn}' declares validation that cannot be read: {e}"
+                ) from e
         else:
             raise InspectionFailedError(
                 path,
@@ -368,10 +425,15 @@ async def detect_file_media(
     path = Path(path)
     extension = _lowercase_extension(path)
     candidates = await _candidates_for(path, extension, registry)
-    size_bytes, content = _read_prefix(path)
+    size_bytes, data = _read_prefix(path)
+    content = Content(data, whole=len(data) == size_bytes)
     verdict = await _consult(path, candidates, adapters, invoker)
     try:
         survivors = surviving_candidates(content, candidates, verdict)
+        if isinstance(survivors, TwoKinds):
+            raise TwoKindsError(
+                path, survivors.first.to_string(), survivors.second.to_string(), survivors.proven
+            )
         if not survivors:
             raise InspectionFailedError(
                 path,
@@ -391,13 +453,18 @@ async def detect_file_media(
 
 
 async def extension_media(extension: str, registry: FabricRegistry) -> List[str]:
-    """What a file with this extension is before its content is read: the
-    extension's base types (no candidate is more general), in the
-    candidates' order — the model's rule with no rules read and no cartridge
-    asked. Hosts that name a file's media from its name alone use this, and
-    :func:`primary_media` when they need one."""
+    """What a file with this extension may be before its content is read: the
+    kinds its extension names, in the candidates' order, each read complete.
+    With no rules read and no cartridge asked, the model's rule keeps every
+    base (``bases_stand``); a file of the extension is one of them, and their
+    join is what it is known to be by its name. Hosts that name a file's media
+    from its name alone use this, and :func:`primary_media` when they need
+    one."""
     path = Path(f"*.{extension}")
     candidates = await _candidates_for(path, extension.lower(), registry)
-    unread = [FileMediaCandidate(urn=c.urn, validation=None) for c in candidates]
-    bases = surviving_candidates(b"", unread, AdapterVerdict())
-    return [u.to_string() for u in bases]
+    modelled = [model.Candidate(_formal(c.urn), model.RulesUnruled()) for c in candidates]
+    return [
+        c.urn.to_string()
+        for c, m in zip(candidates, modelled)
+        if model.stands(modelled, [], [], m)
+    ]

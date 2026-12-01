@@ -509,6 +509,23 @@ class MediaUrn:
         """
         return self.accepts(other) and other.accepts(self)
 
+    def structural_cmp(self, other: "MediaUrn") -> int:
+        """The structural order of two media URNs, read from what they say and
+        never from their text: the scheme, then the tags in key order, each by
+        its key, then by its constraint's form in the truth table's order
+        (``?k``, ``k?=…``, ``k=…|!``, ``k``, ``k!=…``, ``k=…``, ``!k``), then by
+        its values as a sorted set; a URN whose tags are the beginning of
+        another's stands first. It is -1, 0 or 1, decided by the proved model
+        (``Detect.mediaOrder``), whose ``mediaOrder_eq`` says two URNs it puts
+        in one place are equivalent. Where media types are listed in a fixed
+        order, they are put in this one."""
+        order = _formal.media_order(self._urn.formal, other._urn.formal)
+        if isinstance(order, _formal.OrderingLt):
+            return -1
+        if isinstance(order, _formal.OrderingEq):
+            return 0
+        return 1
+
     def specificity(self) -> int:
         """Get the specificity of this media URN
 

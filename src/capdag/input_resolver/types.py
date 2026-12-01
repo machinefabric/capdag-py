@@ -90,6 +90,19 @@ class FabricUnavailableError(InputResolverError):
         super().__init__(f"the type of {self.path} cannot be told: {reason}")
 
 
+class TwoKindsError(InputResolverError):
+    """Two of the file's standing candidates are kinds no file is at once:
+    nothing in its bytes proves either, or its bytes prove both."""
+
+    def __init__(self, path: Path, first: str, second: str, proven: bool):
+        self.path = Path(path)
+        self.first = first
+        self.second = second
+        self.proven = proven
+        why = "its bytes prove both" if proven else "nothing in its bytes proves either"
+        super().__init__(f"{self.path} could be '{first}' or '{second}': {why}, and no file is both")
+
+
 @dataclass(frozen=True)
 class InputItem:
     kind: str

@@ -148,6 +148,79 @@ def _number_text(value) -> str:
     return text
 
 
+class ByteSignature:
+    """Bytes a file holds at ``offset`` and, with a ``stride``, again at every
+    ``offset + k·stride`` (the MPEG transport stream's sync byte at every
+    188-byte packet: ``hex="47"``, ``offset=0``, ``stride=188``)."""
+
+    def __init__(self, hex: str, offset: int, stride: Optional[int] = None):
+        #: The bytes, written as lower-case hexadecimal digits, two per byte.
+        self.hex = hex
+        #: Where the first of them stands.
+        self.offset = offset
+        #: How far apart they repeat; None, they stand once, at ``offset``.
+        self.stride = stride
+
+    def signature_bytes(self) -> bytes:
+        """The signature's bytes. Raises ``ValueError`` naming the field and
+        what is wrong when ``hex`` is no bytes (an even number of lower-case
+        hexadecimal digits, at least two), ``offset`` is no whole number from 0
+        or ``stride`` is no positive whole number: a defect in the media
+        definition."""
+        if not isinstance(self.hex, str) or not re.fullmatch(r"(?:[0-9a-f]{2})+", self.hex):
+            raise ValueError(f"signature.hex '{self.hex}' is no bytes: an even number of hex digits, lower case")
+        if isinstance(self.offset, bool) or not isinstance(self.offset, int) or self.offset < 0:
+            raise ValueError(f"signature.offset '{self.offset}' is no offset: a whole number, 0 or more")
+        if self.stride is not None and (isinstance(self.stride, bool) or not isinstance(self.stride, int) or self.stride < 1):
+            raise ValueError(f"signature.stride '{self.stride}' is no stride: a positive whole number")
+        return bytes.fromhex(self.hex)
+
+    def held_by(self, content: bytes) -> bool:
+        """Whether ``content``, the bytes read of a file, holds the signature:
+        its bytes at ``offset`` and, with a stride, at every
+        ``offset + k·stride`` whose whole signature ``content`` holds. Bytes
+        shorter than ``offset`` and the signature do not hold it."""
+        data = self.signature_bytes()
+        if len(content) < self.offset + len(data):
+            return False
+        if self.stride is None:
+            return content[self.offset:self.offset + len(data)] == data
+        start = self.offset
+        while start + len(data) <= len(content):
+            if content[start:start + len(data)] != data:
+                return False
+            start += self.stride
+        return True
+
+    def describe(self) -> str:
+        """How the rule is named where a value breaks it."""
+        if self.stride is None:
+            return f"signature '{self.hex}' at {self.offset}"
+        return f"signature '{self.hex}' at {self.offset} every {self.stride}"
+
+    def to_dict(self) -> Dict:
+        result: Dict[str, Any] = {"hex": self.hex, "offset": self.offset}
+        if self.stride is not None:
+            result["stride"] = self.stride
+        return result
+
+    @classmethod
+    def from_dict(cls, data: Dict) -> "ByteSignature":
+        """Parse from dict; a key a signature does not have is a ValueError naming it."""
+        unknown = sorted(set(data) - {"hex", "offset", "stride"})
+        if unknown:
+            raise ValueError(f"a signature has no field '{unknown[0]}'")
+        return cls(hex=data["hex"], offset=data["offset"], stride=data.get("stride"))
+
+    def __eq__(self, other) -> bool:
+        return (
+            isinstance(other, ByteSignature)
+            and self.hex == other.hex
+            and self.offset == other.offset
+            and self.stride == other.stride
+        )
+
+
 class MediaValidation:
     """Validation rules for media types
 
@@ -163,6 +236,7 @@ class MediaValidation:
         max_length: Optional[int] = None,
         pattern: Optional[str] = None,
         allowed_values: Optional[List[str]] = None,
+        signature: Optional[ByteSignature] = None,
     ):
         self.min = min
         self.max = max
@@ -170,6 +244,9 @@ class MediaValidation:
         self.max_length = max_length
         self.pattern = pattern
         self.allowed_values = allowed_values
+        #: Bytes a file of the type holds at a fixed place, judged on a file's
+        #: raw bytes whatever their encoding.
+        self.signature = signature
 
     def violation(self, value: Any) -> Optional[str]:
         """The first of these rules ``value`` breaks, described, or None when
@@ -179,7 +256,9 @@ class MediaValidation:
 
         A rule applies to the values it is about and passes the rest: ``min``
         and ``max`` to numbers, the length rules to strings and arrays,
-        ``pattern`` and ``allowed_values`` to strings. This is the one
+        ``pattern`` and ``allowed_values`` to strings. A ``signature`` holds a
+        string by its UTF-8 bytes, and no other value bears one. This is the
+        one
         decision of whether a value satisfies a media definition's validation
         — what an argument value is held to at run time and what a constant
         written in a machine is held to when the machine is resolved.
@@ -214,6 +293,10 @@ class MediaValidation:
             if value not in self.allowed_values:
                 quoted = ", ".join(json.dumps(each, ensure_ascii=False) for each in self.allowed_values)
                 return f"allowed values: [{quoted}]"
+        if self.signature is not None:
+            held = isinstance(value, str) and self.signature.held_by(value.encode("utf-8"))
+            if not held:
+                return self.signature.describe()
         return None
 
     def is_empty(self) -> bool:
@@ -225,6 +308,7 @@ class MediaValidation:
             and self.max_length is None
             and self.pattern is None
             and self.allowed_values is None
+            and self.signature is None
         )
 
     @staticmethod
@@ -264,6 +348,8 @@ class MediaValidation:
             result["pattern"] = self.pattern
         if self.allowed_values is not None:
             result["allowed_values"] = self.allowed_values
+        if self.signature is not None:
+            result["signature"] = self.signature.to_dict()
         return result
 
     @classmethod
@@ -276,6 +362,7 @@ class MediaValidation:
             max_length=data.get("max_length"),
             pattern=data.get("pattern"),
             allowed_values=data.get("allowed_values"),
+            signature=ByteSignature.from_dict(data["signature"]) if data.get("signature") is not None else None,
         )
 
     def __eq__(self, other) -> bool:
@@ -288,6 +375,7 @@ class MediaValidation:
             and self.max_length == other.max_length
             and self.pattern == other.pattern
             and self.allowed_values == other.allowed_values
+            and self.signature == other.signature
         )
 
 

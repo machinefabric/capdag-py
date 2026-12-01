@@ -3,7 +3,7 @@
 #include "capdagFormal_program.h"
 
 /* Lean: CapDAG.Detect.AdapterChoice.ambiguous.elim */
-/* Source: CapDAG/Detect.lean:330:3 */
+/* Source: CapDAG/Detect.lean:529:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dambiguous_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_3;
@@ -14,7 +14,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dambiguous_delim(lungo_o
 
 /* Lean: CapDAG.Detect.AdapterChoice.ambiguous.elim._redArg */
 /* Compiled from: CapDAG.Detect.AdapterChoice.ambiguous.elim */
-/* Source: CapDAG/Detect.lean:330:3 */
+/* Source: CapDAG/Detect.lean:529:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dambiguous_delim_d__redArg(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim_d__redArg(x_1, x_2);
@@ -22,7 +22,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dambiguous_delim_d__redA
 }
 
 /* Lean: CapDAG.Detect.AdapterChoice.ctorElim */
-/* Source: CapDAG/Detect.lean:324:1 */
+/* Source: CapDAG/Detect.lean:523:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
     (void)x_1;
     (void)x_2;
@@ -34,7 +34,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim(lungo_obj x_1,
 
 /* Lean: CapDAG.Detect.AdapterChoice.ctorElim._boxed */
 /* Compiled from: CapDAG.Detect.AdapterChoice.ctorElim */
-/* Source: CapDAG/Detect.lean:324:1 */
+/* Source: CapDAG/Detect.lean:523:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
     lungo_obj x_6;
     x_6 = capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim(x_1, x_2, x_3, x_4, x_5);
@@ -44,7 +44,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim_d__boxed(lungo
 
 /* Lean: CapDAG.Detect.AdapterChoice.ctorElim._redArg */
 /* Compiled from: CapDAG.Detect.AdapterChoice.ctorElim */
-/* Source: CapDAG/Detect.lean:324:1 */
+/* Source: CapDAG/Detect.lean:523:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim_d__redArg(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -107,7 +107,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorIdx_d__boxed(lungo_
 }
 
 /* Lean: CapDAG.Detect.AdapterChoice.one.elim */
-/* Source: CapDAG/Detect.lean:329:3 */
+/* Source: CapDAG/Detect.lean:528:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_done_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_3;
@@ -118,7 +118,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_done_delim(lungo_obj x_1
 
 /* Lean: CapDAG.Detect.AdapterChoice.one.elim._redArg */
 /* Compiled from: CapDAG.Detect.AdapterChoice.one.elim */
-/* Source: CapDAG/Detect.lean:329:3 */
+/* Source: CapDAG/Detect.lean:528:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_done_delim_d__redArg(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim_d__redArg(x_1, x_2);
@@ -126,7 +126,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_done_delim_d__redArg(lun
 }
 
 /* Lean: CapDAG.Detect.AdapterChoice.uncovered.elim */
-/* Source: CapDAG/Detect.lean:328:3 */
+/* Source: CapDAG/Detect.lean:527:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_duncovered_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_3;
@@ -137,7 +137,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_duncovered_delim(lungo_o
 
 /* Lean: CapDAG.Detect.AdapterChoice.uncovered.elim._redArg */
 /* Compiled from: CapDAG.Detect.AdapterChoice.uncovered.elim */
-/* Source: CapDAG/Detect.lean:328:3 */
+/* Source: CapDAG/Detect.lean:527:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_duncovered_delim_d__redArg(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dDetect_dAdapterChoice_dctorElim_d__redArg(x_1, x_2);
@@ -145,7 +145,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dAdapterChoice_duncovered_delim_d__redA
 }
 
 /* Lean: CapDAG.Detect.Rules.ctorElim */
-/* Source: CapDAG/Detect.lean:50:1 */
+/* Source: CapDAG/Detect.lean:71:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dctorElim(lungo_obj x_1, lungo_obj x_2, uint8_t x_3, lungo_obj x_4, lungo_obj x_5) {
     (void)x_1;
     (void)x_2;
@@ -157,7 +157,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dctorElim(lungo_obj x_1, lungo_o
 
 /* Lean: CapDAG.Detect.Rules.ctorElim._boxed */
 /* Compiled from: CapDAG.Detect.Rules.ctorElim */
-/* Source: CapDAG/Detect.lean:50:1 */
+/* Source: CapDAG/Detect.lean:71:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dctorElim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
     uint8_t x_6;
     lungo_obj x_7;
@@ -170,7 +170,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dctorElim_d__boxed(lungo_obj x_1
 
 /* Lean: CapDAG.Detect.Rules.ctorElim._redArg */
 /* Compiled from: CapDAG.Detect.Rules.ctorElim */
-/* Source: CapDAG/Detect.lean:50:1 */
+/* Source: CapDAG/Detect.lean:71:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dctorElim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -178,7 +178,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dctorElim_d__redArg(lungo_obj x_
 
 /* Lean: CapDAG.Detect.Rules.ctorElim._redArg._boxed */
 /* Compiled from: CapDAG.Detect.Rules.ctorElim */
-/* Source: CapDAG/Detect.lean:50:1 */
+/* Source: CapDAG/Detect.lean:71:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dctorElim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dDetect_dRules_dctorElim_d__redArg(x_1);
@@ -220,7 +220,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dctorIdx_d__boxed(lungo_obj x_1)
 }
 
 /* Lean: CapDAG.Detect.Rules.met.elim */
-/* Source: CapDAG/Detect.lean:54:3 */
+/* Source: CapDAG/Detect.lean:75:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dmet_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -231,7 +231,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dmet_delim(lungo_obj x_1, uint8_
 
 /* Lean: CapDAG.Detect.Rules.met.elim._boxed */
 /* Compiled from: CapDAG.Detect.Rules.met.elim */
-/* Source: CapDAG/Detect.lean:54:3 */
+/* Source: CapDAG/Detect.lean:75:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dmet_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -243,7 +243,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dmet_delim_d__boxed(lungo_obj x_
 
 /* Lean: CapDAG.Detect.Rules.met.elim._redArg */
 /* Compiled from: CapDAG.Detect.Rules.met.elim */
-/* Source: CapDAG/Detect.lean:54:3 */
+/* Source: CapDAG/Detect.lean:75:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dmet_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -251,7 +251,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dmet_delim_d__redArg(lungo_obj x
 
 /* Lean: CapDAG.Detect.Rules.met.elim._redArg._boxed */
 /* Compiled from: CapDAG.Detect.Rules.met.elim */
-/* Source: CapDAG/Detect.lean:54:3 */
+/* Source: CapDAG/Detect.lean:75:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dmet_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dDetect_dRules_dmet_delim_d__redArg(x_1);
@@ -306,7 +306,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dofNat_d__boxed(lungo_obj x_1) {
 }
 
 /* Lean: CapDAG.Detect.Rules.unmet.elim */
-/* Source: CapDAG/Detect.lean:56:3 */
+/* Source: CapDAG/Detect.lean:77:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -317,7 +317,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim(lungo_obj x_1, uint
 
 /* Lean: CapDAG.Detect.Rules.unmet.elim._boxed */
 /* Compiled from: CapDAG.Detect.Rules.unmet.elim */
-/* Source: CapDAG/Detect.lean:56:3 */
+/* Source: CapDAG/Detect.lean:77:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -329,7 +329,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim_d__boxed(lungo_obj 
 
 /* Lean: CapDAG.Detect.Rules.unmet.elim._redArg */
 /* Compiled from: CapDAG.Detect.Rules.unmet.elim */
-/* Source: CapDAG/Detect.lean:56:3 */
+/* Source: CapDAG/Detect.lean:77:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -337,7 +337,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim_d__redArg(lungo_obj
 
 /* Lean: CapDAG.Detect.Rules.unmet.elim._redArg._boxed */
 /* Compiled from: CapDAG.Detect.Rules.unmet.elim */
-/* Source: CapDAG/Detect.lean:56:3 */
+/* Source: CapDAG/Detect.lean:77:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim_d__redArg(x_1);
@@ -346,7 +346,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunmet_delim_d__redArg_d__boxed(
 }
 
 /* Lean: CapDAG.Detect.Rules.unruled.elim */
-/* Source: CapDAG/Detect.lean:52:3 */
+/* Source: CapDAG/Detect.lean:73:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -357,7 +357,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim(lungo_obj x_1, ui
 
 /* Lean: CapDAG.Detect.Rules.unruled.elim._boxed */
 /* Compiled from: CapDAG.Detect.Rules.unruled.elim */
-/* Source: CapDAG/Detect.lean:52:3 */
+/* Source: CapDAG/Detect.lean:73:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -369,7 +369,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim_d__boxed(lungo_ob
 
 /* Lean: CapDAG.Detect.Rules.unruled.elim._redArg */
 /* Compiled from: CapDAG.Detect.Rules.unruled.elim */
-/* Source: CapDAG/Detect.lean:52:3 */
+/* Source: CapDAG/Detect.lean:73:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -377,7 +377,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim_d__redArg(lungo_o
 
 /* Lean: CapDAG.Detect.Rules.unruled.elim._redArg._boxed */
 /* Compiled from: CapDAG.Detect.Rules.unruled.elim */
-/* Source: CapDAG/Detect.lean:52:3 */
+/* Source: CapDAG/Detect.lean:73:3 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim_d__redArg(x_1);
@@ -386,7 +386,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dRules_dunruled_delim_d__redArg_d__boxe
 }
 
 /* Lean: CapDAG.Detect.adapterFor */
-/* Source: CapDAG/Detect.lean:485:1 */
+/* Source: CapDAG/Detect.lean:684:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dadapterFor(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -468,17 +468,16 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dadapterFor(lungo_obj x_1, lungo_obj x_
 
 /* Lean: CapDAG.Detect.adapterFor._boxed */
 /* Compiled from: CapDAG.Detect.adapterFor */
-/* Source: CapDAG/Detect.lean:485:1 */
+/* Source: CapDAG/Detect.lean:684:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dadapterFor_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dDetect_dadapterFor(x_1, x_2);
-    lungo_dec_ref(x_2);
     lungo_dec(x_1);
     return x_3;
 }
 
 /* Lean: CapDAG.Detect.instDecidableEqAdapterChoice */
-/* Source: CapDAG/Detect.lean:331:12 */
+/* Source: CapDAG/Detect.lean:530:12 */
 uint8_t capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     x_3 = capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice_ddecEq(x_1, x_2);
@@ -487,7 +486,7 @@ uint8_t capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice(lungo_obj x
 
 /* Lean: CapDAG.Detect.instDecidableEqAdapterChoice._boxed */
 /* Compiled from: CapDAG.Detect.instDecidableEqAdapterChoice */
-/* Source: CapDAG/Detect.lean:331:12 */
+/* Source: CapDAG/Detect.lean:530:12 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -499,7 +498,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice_d__boxed(
 }
 
 /* Lean: CapDAG.Detect.instDecidableEqAdapterChoice.decEq */
-/* Source: CapDAG/Detect.lean:331:12 */
+/* Source: CapDAG/Detect.lean:530:12 */
 uint8_t capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice_ddecEq(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     uint8_t x_4;
@@ -584,7 +583,7 @@ uint8_t capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice_ddecEq(lung
 
 /* Lean: CapDAG.Detect.instDecidableEqAdapterChoice.decEq._boxed */
 /* Compiled from: CapDAG.Detect.instDecidableEqAdapterChoice.decEq */
-/* Source: CapDAG/Detect.lean:331:12 */
+/* Source: CapDAG/Detect.lean:530:12 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice_ddecEq_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -596,7 +595,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstDecidableEqAdapterChoice_ddecEq_d_
 }
 
 /* Lean: CapDAG.Detect.instDecidableEqRules */
-/* Source: CapDAG/Detect.lean:58:12 */
+/* Source: CapDAG/Detect.lean:79:12 */
 uint8_t capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules(uint8_t x_1, uint8_t x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -611,7 +610,7 @@ uint8_t capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules(uint8_t x_1, uint8_
 
 /* Lean: CapDAG.Detect.instDecidableEqRules._boxed */
 /* Compiled from: CapDAG.Detect.instDecidableEqRules */
-/* Source: CapDAG/Detect.lean:58:12 */
+/* Source: CapDAG/Detect.lean:79:12 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     uint8_t x_4;
@@ -625,7 +624,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules_d__boxed(lungo_ob
 }
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_d__closed__0();
@@ -638,7 +637,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice(void) {
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice._closed_0 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__boxed, 2, 0);
@@ -650,7 +649,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_d__closed__0(voi
 }
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_4;
     lungo_obj x_5;
@@ -879,7 +878,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr(lungo_obj 
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._boxed */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr(x_1, x_2);
@@ -889,7 +888,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__boxed(l
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._closed_0 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Detect.AdapterChoice.uncovered", 37, 37);
@@ -902,7 +901,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed_
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._closed_1 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed__1__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -918,7 +917,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed_
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._closed_2 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed__2__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Detect.AdapterChoice.one", 31, 31);
@@ -931,7 +930,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed_
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._closed_3 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -947,7 +946,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed_
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._closed_4 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed__4__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -966,7 +965,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed_
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._closed_5 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed__5__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Detect.AdapterChoice.ambiguous", 37, 37);
@@ -979,7 +978,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed_
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._closed_6 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed__6__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -995,7 +994,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed_
 
 /* Lean: CapDAG.Detect.instReprAdapterChoice.repr._closed_7 */
 /* Compiled from: CapDAG.Detect.instReprAdapterChoice.repr */
-/* Source: CapDAG/Detect.lean:331:25 */
+/* Source: CapDAG/Detect.lean:530:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed__7__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -1013,7 +1012,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprAdapterChoice_drepr_d__closed_
 }
 
 /* Lean: CapDAG.Detect.instReprRules */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dDetect_dinstReprRules_d__closed__0();
@@ -1026,7 +1025,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules(void) {
 
 /* Lean: CapDAG.Detect.instReprRules._closed_0 */
 /* Compiled from: CapDAG.Detect.instReprRules */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__boxed, 2, 0);
@@ -1038,7 +1037,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_d__closed__0(void) {
 }
 
 /* Lean: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr(uint8_t x_1, lungo_obj x_2) {
     lungo_obj x_4;
     lungo_obj x_5;
@@ -1160,7 +1159,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr(uint8_t x_1, lungo
 
 /* Lean: CapDAG.Detect.instReprRules.repr._boxed */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1172,7 +1171,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__boxed(lungo_obj
 
 /* Lean: CapDAG.Detect.instReprRules.repr._closed_0 */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Detect.Rules.unruled", 27, 27);
@@ -1185,7 +1184,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__0(void)
 
 /* Lean: CapDAG.Detect.instReprRules.repr._closed_1 */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__1__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -1201,7 +1200,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__1(void)
 
 /* Lean: CapDAG.Detect.instReprRules.repr._closed_2 */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__2__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Detect.Rules.met", 23, 23);
@@ -1214,7 +1213,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__2(void)
 
 /* Lean: CapDAG.Detect.instReprRules.repr._closed_3 */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -1230,7 +1229,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__3(void)
 
 /* Lean: CapDAG.Detect.instReprRules.repr._closed_4 */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__4__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Detect.Rules.unmet", 25, 25);
@@ -1243,7 +1242,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__4(void)
 
 /* Lean: CapDAG.Detect.instReprRules.repr._closed_5 */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__5__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -1259,7 +1258,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__5(void)
 
 /* Lean: CapDAG.Detect.instReprRules.repr._closed_6 */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__6__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -1274,7 +1273,7 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__6(void)
 
 /* Lean: CapDAG.Detect.instReprRules.repr._closed_7 */
 /* Compiled from: CapDAG.Detect.instReprRules.repr */
-/* Source: CapDAG/Detect.lean:58:25 */
+/* Source: CapDAG/Detect.lean:79:25 */
 static lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__7__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -1287,8 +1286,46 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__7(void)
     return lungo_lazy_obj_get(&capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__7__cell, capdagFormal__l_CapDAG_dDetect_dinstReprRules_drepr_d__closed__7__init);
 }
 
+/* Lean: CapDAG.Detect.mediaOrder */
+/* Source: CapDAG/Detect.lean:925:1 */
+uint8_t capdagFormal__l_CapDAG_dDetect_dmediaOrder(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    uint8_t x_7;
+    uint8_t x_8;
+    x_3 = lungo_ctor_get(x_1, 0);
+    x_4 = lungo_ctor_get(x_1, 1);
+    x_5 = lungo_ctor_get(x_2, 0);
+    x_6 = lungo_ctor_get(x_2, 1);
+    x_7 = capdagFormal__l_String_dcompare(x_3, x_5);
+    switch (x_7) {
+        case 1: {
+            x_8 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexTags(x_4, x_6);
+            return x_8;
+        }
+        default: {
+            return x_7;
+        }
+    }
+}
+
+/* Lean: CapDAG.Detect.mediaOrder._boxed */
+/* Compiled from: CapDAG.Detect.mediaOrder */
+/* Source: CapDAG/Detect.lean:925:1 */
+lungo_obj capdagFormal__l_CapDAG_dDetect_dmediaOrder_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l_CapDAG_dDetect_dmediaOrder(x_1, x_2);
+    lungo_dec_ref(x_2);
+    lungo_dec_ref(x_1);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
 /* Lean: CapDAG.Detect.mostSpecific */
-/* Source: CapDAG/Detect.lean:163:1 */
+/* Source: CapDAG/Detect.lean:307:1 */
 uint8_t capdagFormal__l_CapDAG_dDetect_dmostSpecific(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     uint8_t x_4;
@@ -1308,19 +1345,17 @@ uint8_t capdagFormal__l_CapDAG_dDetect_dmostSpecific(lungo_obj x_1, lungo_obj x_
 
 /* Lean: CapDAG.Detect.mostSpecific._boxed */
 /* Compiled from: CapDAG.Detect.mostSpecific */
-/* Source: CapDAG/Detect.lean:163:1 */
+/* Source: CapDAG/Detect.lean:307:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dmostSpecific_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
     x_3 = capdagFormal__l_CapDAG_dDetect_dmostSpecific(x_1, x_2);
-    lungo_dec_ref(x_2);
-    lungo_dec(x_1);
     x_4 = lungo_box((size_t)x_3);
     return x_4;
 }
 
 /* Lean: CapDAG.Detect.primary */
-/* Source: CapDAG/Detect.lean:185:1 */
+/* Source: CapDAG/Detect.lean:329:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dprimary(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -1377,8 +1412,132 @@ lungo_obj capdagFormal__l_CapDAG_dDetect_dprimary(lungo_obj x_1) {
     }
 }
 
+/* Lean: CapDAG.Detect.proven */
+/* Source: CapDAG/Detect.lean:213:1 */
+uint8_t capdagFormal__l_CapDAG_dDetect_dproven(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    uint8_t x_4;
+    uint8_t x_5;
+    uint8_t x_6;
+    uint8_t x_7;
+    uint8_t x_8;
+    uint8_t x_9;
+    uint8_t x_10;
+    uint8_t x_11;
+    x_4 = lungo_ctor_get_uint8(x_3, 1 * sizeof(size_t));
+    x_5 = (uint8_t)2u;
+    x_6 = capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules(x_4, x_5);
+    switch (x_6) {
+        case 0: {
+            lungo_inc_ref(x_3);
+            x_7 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed_dspec__0(x_3, x_1);
+            switch (x_7) {
+                case 0: {
+                    lungo_dec_ref(x_3);
+                    lungo_dec(x_2);
+                    x_8 = (uint8_t)1u;
+                    x_9 = capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules(x_4, x_8);
+                    return x_9;
+                }
+                default: {
+                    x_10 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed_dspec__0(x_3, x_2);
+                    return x_10;
+                }
+            }
+        }
+        default: {
+            lungo_dec_ref(x_3);
+            lungo_dec(x_2);
+            lungo_dec(x_1);
+            x_11 = (uint8_t)0u;
+            return x_11;
+        }
+    }
+}
+
+/* Lean: CapDAG.Detect.proven._boxed */
+/* Compiled from: CapDAG.Detect.proven */
+/* Source: CapDAG/Detect.lean:213:1 */
+lungo_obj capdagFormal__l_CapDAG_dDetect_dproven_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    uint8_t x_4;
+    lungo_obj x_5;
+    x_4 = capdagFormal__l_CapDAG_dDetect_dproven(x_1, x_2, x_3);
+    x_5 = lungo_box((size_t)x_4);
+    return x_5;
+}
+
+/* Lean: CapDAG.Detect.refusal */
+/* Source: CapDAG/Detect.lean:803:1 */
+lungo_obj capdagFormal__l_CapDAG_dDetect_drefusal(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    lungo_obj x_4;
+    lungo_obj x_5;
+    x_4 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstanding(x_1, x_2, x_3);
+    x_5 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfirstDisjoint(x_4);
+    return x_5;
+}
+
+/* Lean: CapDAG.Detect.shares */
+/* Source: CapDAG/Detect.lean:196:1 */
+uint8_t capdagFormal__l_CapDAG_dDetect_dshares(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    uint8_t x_7;
+    lungo_obj x_8;
+    uint8_t x_9;
+    x_3 = lungo_ctor_get(x_1, 0);
+    lungo_inc_ref(x_3);
+    x_4 = lungo_ctor_get(x_1, 1);
+    lungo_inc(x_4);
+    lungo_dec_ref(x_1);
+    x_5 = lungo_ctor_get(x_2, 0);
+    lungo_inc_ref(x_5);
+    x_6 = lungo_ctor_get(x_2, 1);
+    lungo_inc(x_6);
+    lungo_dec_ref(x_2);
+    x_7 = capdagFormal__l_String_ddecEq(x_3, x_5);
+    lungo_dec_ref(x_5);
+    lungo_dec_ref(x_3);
+    switch (x_7) {
+        case 0: {
+            lungo_dec(x_6);
+            lungo_dec(x_4);
+            return x_7;
+        }
+        default: {
+            x_8 = capdagFormal__l_CapDAG_dDetect_dshares_d__closed__0();
+            x_9 = capdagFormal__l_TaggedUrn_dmergeWith(x_8, x_4, x_6);
+            return x_9;
+        }
+    }
+}
+
+/* Lean: CapDAG.Detect.shares._boxed */
+/* Compiled from: CapDAG.Detect.shares */
+/* Source: CapDAG/Detect.lean:196:1 */
+lungo_obj capdagFormal__l_CapDAG_dDetect_dshares_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l_CapDAG_dDetect_dshares(x_1, x_2);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
+/* Lean: CapDAG.Detect.shares._closed_0 */
+/* Compiled from: CapDAG.Detect.shares */
+/* Source: CapDAG/Detect.lean:196:1 */
+static lungo_obj capdagFormal__l_CapDAG_dDetect_dshares_d__closed__0__init(void) {
+    lungo_obj x_1;
+    x_1 = lungo_alloc_closure((void *)capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dtagShares_d__boxed, 2, 0);
+    return x_1;
+}
+static lungo_lazy_obj capdagFormal__l_CapDAG_dDetect_dshares_d__closed__0__cell;
+lungo_obj capdagFormal__l_CapDAG_dDetect_dshares_d__closed__0(void) {
+    return lungo_lazy_obj_get(&capdagFormal__l_CapDAG_dDetect_dshares_d__closed__0__cell, capdagFormal__l_CapDAG_dDetect_dshares_d__closed__0__init);
+}
+
 /* Lean: CapDAG.Detect.stands */
-/* Source: CapDAG/Detect.lean:115:1 */
+/* Source: CapDAG/Detect.lean:218:1 */
 uint8_t capdagFormal__l_CapDAG_dDetect_dstands(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     uint8_t x_6;
@@ -1390,58 +1549,81 @@ uint8_t capdagFormal__l_CapDAG_dDetect_dstands(lungo_obj x_1, lungo_obj x_2, lun
     uint8_t x_12;
     uint8_t x_13;
     uint8_t x_14;
+    uint8_t x_15;
     x_5 = lungo_ctor_get_uint8(x_4, 1 * sizeof(size_t));
     x_6 = (uint8_t)2u;
     x_7 = capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules(x_5, x_6);
     switch (x_7) {
         case 0: {
-            x_8 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__0(x_4, x_2);
+            lungo_inc(x_2);
+            lungo_inc_ref(x_4);
+            x_8 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed_dspec__0(x_4, x_2);
             switch (x_8) {
                 case 0: {
                     x_9 = (uint8_t)1u;
                     x_10 = capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules(x_5, x_9);
                     switch (x_10) {
                         case 0: {
-                            x_11 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1(x_4, x_1);
+                            lungo_inc(x_1);
+                            lungo_inc_ref(x_4);
+                            x_11 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__0(x_4, x_1);
                             switch (x_11) {
                                 case 0: {
-                                    x_12 = (uint8_t)1u;
-                                    return x_12;
+                                    x_12 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1(x_2, x_3, x_4, x_5, x_1);
+                                    switch (x_12) {
+                                        case 0: {
+                                            x_13 = (uint8_t)1u;
+                                            return x_13;
+                                        }
+                                        default: {
+                                            return x_10;
+                                        }
+                                    }
                                 }
                                 default: {
+                                    lungo_dec_ref(x_4);
+                                    lungo_dec(x_3);
+                                    lungo_dec(x_2);
+                                    lungo_dec(x_1);
                                     return x_10;
                                 }
                             }
                         }
                         default: {
+                            lungo_dec_ref(x_4);
+                            lungo_dec(x_3);
+                            lungo_dec(x_2);
+                            lungo_dec(x_1);
                             return x_10;
                         }
                     }
                 }
                 default: {
-                    x_13 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__2(x_4, x_3);
-                    return x_13;
+                    lungo_dec(x_2);
+                    lungo_dec(x_1);
+                    x_14 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed_dspec__0(x_4, x_3);
+                    return x_14;
                 }
             }
         }
         default: {
-            x_14 = (uint8_t)0u;
-            return x_14;
+            lungo_dec_ref(x_4);
+            lungo_dec(x_3);
+            lungo_dec(x_2);
+            lungo_dec(x_1);
+            x_15 = (uint8_t)0u;
+            return x_15;
         }
     }
 }
 
 /* Lean: CapDAG.Detect.stands._boxed */
 /* Compiled from: CapDAG.Detect.stands */
-/* Source: CapDAG/Detect.lean:115:1 */
+/* Source: CapDAG/Detect.lean:218:1 */
 lungo_obj capdagFormal__l_CapDAG_dDetect_dstands_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
     x_5 = capdagFormal__l_CapDAG_dDetect_dstands(x_1, x_2, x_3, x_4);
-    lungo_dec_ref(x_4);
-    lungo_dec(x_3);
-    lungo_dec(x_2);
-    lungo_dec(x_1);
     x_6 = lungo_box((size_t)x_5);
     return x_6;
 }
@@ -1457,12 +1639,17 @@ uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dmostSpecific_dspec__0
     _start:
     switch (lungo_obj_tag(x_2)) {
         case 0: {
+            lungo_dec_ref(x_1);
             x_3 = (uint8_t)0u;
             return x_3;
         }
         default: {
             x_4 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_4);
             x_5 = lungo_ctor_get(x_2, 1);
+            lungo_inc(x_5);
+            lungo_dec_ref(x_2);
+            lungo_inc_ref(x_1);
             x_6 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly(x_4, x_1);
             switch (x_6) {
                 case 0: {
@@ -1475,6 +1662,8 @@ uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dmostSpecific_dspec__0
                     }
                 }
                 default: {
+                    lungo_dec(x_5);
+                    lungo_dec_ref(x_1);
                     return x_6;
                 }
             }
@@ -1489,8 +1678,6 @@ lungo_obj capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dmostSpecific_dspec_
     uint8_t x_3;
     lungo_obj x_4;
     x_3 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dmostSpecific_dspec__0(x_1, x_2);
-    lungo_dec(x_2);
-    lungo_dec_ref(x_1);
     x_4 = lungo_box((size_t)x_3);
     return x_4;
 }
@@ -1503,19 +1690,28 @@ uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__0(lungo
     lungo_obj x_4;
     lungo_obj x_5;
     lungo_obj x_6;
-    uint8_t x_7;
+    lungo_obj x_7;
+    uint8_t x_8;
     _start:
     switch (lungo_obj_tag(x_2)) {
         case 0: {
+            lungo_dec_ref(x_1);
             x_3 = (uint8_t)0u;
             return x_3;
         }
         default: {
             x_4 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_4);
             x_5 = lungo_ctor_get(x_2, 1);
+            lungo_inc(x_5);
+            lungo_dec_ref(x_2);
             x_6 = lungo_ctor_get(x_1, 0);
-            x_7 = capdagFormal__l_TaggedUrn_dExec_drefines(x_6, x_4);
-            switch (x_7) {
+            x_7 = lungo_ctor_get(x_4, 0);
+            lungo_inc_ref(x_7);
+            lungo_dec(x_4);
+            lungo_inc_ref(x_6);
+            x_8 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly(x_6, x_7);
+            switch (x_8) {
                 case 0: {
                     {
                         lungo_obj t_0 = x_1;
@@ -1526,7 +1722,9 @@ uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__0(lungo
                     }
                 }
                 default: {
-                    return x_7;
+                    lungo_dec(x_5);
+                    lungo_dec_ref(x_1);
+                    return x_8;
                 }
             }
         }
@@ -1540,8 +1738,6 @@ lungo_obj capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__0_d__
     uint8_t x_3;
     lungo_obj x_4;
     x_3 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__0(x_1, x_2);
-    lungo_dec(x_2);
-    lungo_dec_ref(x_1);
     x_4 = lungo_box((size_t)x_3);
     return x_4;
 }
@@ -1549,37 +1745,85 @@ lungo_obj capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__0_d__
 /* Lean: List.any._at_.CapDAG.Detect.stands.spec_1 */
 /* Compiled from: List.any */
 /* Source: <lean>/Init/Data/List/Basic.lean:1894:1 */
-uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1(lungo_obj x_1, lungo_obj x_2) {
-    uint8_t x_3;
-    lungo_obj x_4;
-    lungo_obj x_5;
-    lungo_obj x_6;
+uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, uint8_t x_4, lungo_obj x_5) {
+    uint8_t x_6;
     lungo_obj x_7;
-    uint8_t x_8;
+    lungo_obj x_8;
+    uint8_t x_10;
+    uint8_t x_12;
+    lungo_obj x_13;
+    lungo_obj x_14;
+    uint8_t x_15;
+    uint8_t x_16;
+    uint8_t x_17;
     _start:
-    switch (lungo_obj_tag(x_2)) {
+    switch (lungo_obj_tag(x_5)) {
         case 0: {
-            x_3 = (uint8_t)0u;
-            return x_3;
+            lungo_dec_ref(x_3);
+            lungo_dec(x_2);
+            lungo_dec(x_1);
+            x_6 = (uint8_t)0u;
+            return x_6;
         }
         default: {
-            x_4 = lungo_ctor_get(x_2, 0);
-            x_5 = lungo_ctor_get(x_2, 1);
-            x_6 = lungo_ctor_get(x_1, 0);
-            x_7 = lungo_ctor_get(x_4, 0);
-            x_8 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly(x_6, x_7);
-            switch (x_8) {
+            x_7 = lungo_ctor_get(x_5, 0);
+            lungo_inc_n(x_7, 2);
+            x_8 = lungo_ctor_get(x_5, 1);
+            lungo_inc(x_8);
+            lungo_dec_ref(x_5);
+            lungo_inc(x_2);
+            lungo_inc(x_1);
+            x_12 = capdagFormal__l_CapDAG_dDetect_dproven(x_1, x_2, x_7);
+            switch (x_12) {
+                case 0: {
+                    lungo_dec(x_7);
+                    x_10 = x_12;
+                    goto block_9;
+                }
+                default: {
+                    x_13 = lungo_ctor_get(x_7, 0);
+                    lungo_inc_ref(x_13);
+                    lungo_dec(x_7);
+                    x_14 = lungo_ctor_get(x_3, 0);
+                    lungo_inc_ref(x_14);
+                    x_15 = capdagFormal__l_CapDAG_dDetect_dshares(x_13, x_14);
+                    switch (x_15) {
+                        case 0: {
+                            x_10 = x_12;
+                            goto block_9;
+                        }
+                        default: {
+                            x_16 = (uint8_t)1u;
+                            x_17 = capdagFormal__l_CapDAG_dDetect_dinstDecidableEqRules(x_4, x_16);
+                            x_10 = x_17;
+                            goto block_9;
+                        }
+                    }
+                }
+            }
+            block_9:;
+            switch (x_10) {
                 case 0: {
                     {
                         lungo_obj t_0 = x_1;
-                        lungo_obj t_1 = x_5;
+                        lungo_obj t_1 = x_2;
+                        lungo_obj t_2 = x_3;
+                        uint8_t t_3 = x_4;
+                        lungo_obj t_4 = x_8;
                         x_1 = t_0;
                         x_2 = t_1;
+                        x_3 = t_2;
+                        x_4 = t_3;
+                        x_5 = t_4;
                         goto _start;
                     }
                 }
                 default: {
-                    return x_8;
+                    lungo_dec(x_8);
+                    lungo_dec_ref(x_3);
+                    lungo_dec(x_2);
+                    lungo_dec(x_1);
+                    return x_10;
                 }
             }
         }
@@ -1589,20 +1833,20 @@ uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1(lungo
 /* Lean: List.any._at_.CapDAG.Detect.stands.spec_1._boxed */
 /* Compiled from: List.any */
 /* Source: <lean>/Init/Data/List/Basic.lean:1894:1 */
-lungo_obj capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1_d__boxed(lungo_obj x_1, lungo_obj x_2) {
-    uint8_t x_3;
-    lungo_obj x_4;
-    x_3 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1(x_1, x_2);
-    lungo_dec(x_2);
-    lungo_dec_ref(x_1);
-    x_4 = lungo_box((size_t)x_3);
-    return x_4;
+lungo_obj capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
+    uint8_t x_6;
+    uint8_t x_7;
+    lungo_obj x_8;
+    x_6 = (uint8_t)lungo_unbox(x_4);
+    x_7 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__1(x_1, x_2, x_3, x_6, x_5);
+    x_8 = lungo_box((size_t)x_7);
+    return x_8;
 }
 
-/* Lean: List.any._at_.CapDAG.Detect.stands.spec_2 */
+/* Lean: List.any._at_._private.CapDAG.Detect.0.CapDAG.Detect.claimed.spec_0 */
 /* Compiled from: List.any */
 /* Source: <lean>/Init/Data/List/Basic.lean:1894:1 */
-uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__2(lungo_obj x_1, lungo_obj x_2) {
+uint8_t capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed_dspec__0(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
     lungo_obj x_5;
@@ -1611,14 +1855,19 @@ uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__2(lungo
     _start:
     switch (lungo_obj_tag(x_2)) {
         case 0: {
+            lungo_dec_ref(x_1);
             x_3 = (uint8_t)0u;
             return x_3;
         }
         default: {
             x_4 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_4);
             x_5 = lungo_ctor_get(x_2, 1);
+            lungo_inc(x_5);
+            lungo_dec_ref(x_2);
             x_6 = lungo_ctor_get(x_1, 0);
-            x_7 = capdagFormal__l_TaggedUrn_dExec_drefines(x_4, x_6);
+            lungo_inc_ref(x_6);
+            x_7 = capdagFormal__l_TaggedUrn_dExec_drefinesBothClosed(x_4, x_6);
             switch (x_7) {
                 case 0: {
                     {
@@ -1630,6 +1879,8 @@ uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__2(lungo
                     }
                 }
                 default: {
+                    lungo_dec(x_5);
+                    lungo_dec_ref(x_1);
                     return x_7;
                 }
             }
@@ -1637,15 +1888,13 @@ uint8_t capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__2(lungo
     }
 }
 
-/* Lean: List.any._at_.CapDAG.Detect.stands.spec_2._boxed */
+/* Lean: List.any._at_._private.CapDAG.Detect.0.CapDAG.Detect.claimed.spec_0._boxed */
 /* Compiled from: List.any */
 /* Source: <lean>/Init/Data/List/Basic.lean:1894:1 */
-lungo_obj capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__2_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+lungo_obj capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed_dspec__0_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
-    x_3 = capdagFormal__l_List_dany_d__at___dCapDAG_dDetect_dstands_dspec__2(x_1, x_2);
-    lungo_dec(x_2);
-    lungo_dec_ref(x_1);
+    x_3 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed_dspec__0(x_1, x_2);
     x_4 = lungo_box((size_t)x_3);
     return x_4;
 }
@@ -1707,6 +1956,62 @@ lungo_obj capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDA
     return x_5;
 }
 
+/* Lean: List.any._at_._private.CapDAG.Detect.0.CapDAG.Detect.owned.spec_0 */
+/* Compiled from: List.any */
+/* Source: <lean>/Init/Data/List/Basic.lean:1894:1 */
+uint8_t capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed_dspec__0(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    uint8_t x_7;
+    _start:
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec_ref(x_1);
+            x_3 = (uint8_t)0u;
+            return x_3;
+        }
+        default: {
+            x_4 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_4);
+            x_5 = lungo_ctor_get(x_2, 1);
+            lungo_inc(x_5);
+            lungo_dec_ref(x_2);
+            x_6 = lungo_ctor_get(x_1, 0);
+            lungo_inc_ref(x_6);
+            x_7 = capdagFormal__l_TaggedUrn_dExec_drefinesClosed(x_6, x_4);
+            switch (x_7) {
+                case 0: {
+                    {
+                        lungo_obj t_0 = x_1;
+                        lungo_obj t_1 = x_5;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        goto _start;
+                    }
+                }
+                default: {
+                    lungo_dec(x_5);
+                    lungo_dec_ref(x_1);
+                    return x_7;
+                }
+            }
+        }
+    }
+}
+
+/* Lean: List.any._at_._private.CapDAG.Detect.0.CapDAG.Detect.owned.spec_0._boxed */
+/* Compiled from: List.any */
+/* Source: <lean>/Init/Data/List/Basic.lean:1894:1 */
+lungo_obj capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed_dspec__0_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed_dspec__0(x_1, x_2);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
 /* Lean: List.filterTR.loop._at_._private.CapDAG.Detect.0.CapDAG.Detect.matching.spec_0 */
 /* Compiled from: List.filterTR.loop */
 /* Source: <lean>/Init/Data/List/Basic.lean:2472:17 */
@@ -1723,6 +2028,7 @@ lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetec
     _start:
     switch (lungo_obj_tag(x_3)) {
         case 0: {
+            lungo_dec_ref(x_2);
             x_5 = capdagFormal__l_List_dreverse_d__redArg(x_4);
             return x_5;
         }
@@ -1747,6 +2053,7 @@ lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetec
             }
             block_8:;
             lungo_inc(x_6);
+            lungo_inc_ref(x_2);
             x_11 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dcovers(x_1, x_2, x_6);
             switch (x_11) {
                 case 0: {
@@ -1803,7 +2110,6 @@ lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetec
 lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching_dspec__0_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     lungo_obj x_5;
     x_5 = capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching_dspec__0(x_1, x_2, x_3, x_4);
-    lungo_dec_ref(x_2);
     lungo_dec(x_1);
     return x_5;
 }
@@ -1825,6 +2131,7 @@ lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetec
     _start:
     switch (lungo_obj_tag(x_3)) {
         case 0: {
+            lungo_dec_ref(x_2);
             x_5 = capdagFormal__l_List_dreverse_d__redArg(x_4);
             return x_5;
         }
@@ -1848,6 +2155,7 @@ lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetec
                 }
             }
             block_8:;
+            lungo_inc_ref(x_2);
             x_11 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching(x_1, x_2);
             lungo_inc(x_6);
             x_12 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal_dspec__0(x_1, x_6, x_11);
@@ -1906,9 +2214,164 @@ lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetec
 lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal_dspec__1_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     lungo_obj x_5;
     x_5 = capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal_dspec__1(x_1, x_2, x_3, x_4);
-    lungo_dec_ref(x_2);
     lungo_dec(x_1);
     return x_5;
+}
+
+/* Lean: List.filterTR.loop._at_._private.CapDAG.Detect.0.CapDAG.Detect.standing.spec_0 */
+/* Compiled from: List.filterTR.loop */
+/* Source: <lean>/Init/Data/List/Basic.lean:2472:17 */
+lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstanding_dspec__0(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_10;
+    uint8_t x_11;
+    lungo_obj x_12;
+    uint8_t x_13;
+    lungo_obj x_16;
+    lungo_obj x_18;
+    uint8_t x_19;
+    _start:
+    switch (lungo_obj_tag(x_4)) {
+        case 0: {
+            lungo_dec(x_3);
+            lungo_dec(x_2);
+            lungo_dec(x_1);
+            x_6 = capdagFormal__l_List_dreverse_d__redArg(x_5);
+            return x_6;
+        }
+        default: {
+            x_7 = lungo_ctor_get(x_4, 0);
+            x_8 = lungo_ctor_get(x_4, 1);
+            x_19 = !lungo_is_exclusive(x_4);
+            switch (x_19) {
+                case 0: {
+                    x_10 = x_4;
+                    x_11 = x_19;
+                    goto block_9;
+                }
+                default: {
+                    lungo_inc(x_8);
+                    lungo_inc(x_7);
+                    lungo_dec(x_4);
+                    x_10 = lungo_box(0);
+                    x_11 = x_19;
+                    goto block_9;
+                }
+            }
+            block_9:;
+            x_12 = lungo_ctor_get(x_7, 0);
+            lungo_inc(x_12);
+            lungo_inc(x_3);
+            lungo_inc(x_2);
+            lungo_inc(x_1);
+            x_13 = capdagFormal__l_CapDAG_dDetect_dstands(x_1, x_2, x_3, x_12);
+            switch (x_13) {
+                case 0: {
+                    lungo_del_object(x_10);
+                    lungo_dec(x_7);
+                    {
+                        lungo_obj t_0 = x_1;
+                        lungo_obj t_1 = x_2;
+                        lungo_obj t_2 = x_3;
+                        lungo_obj t_3 = x_8;
+                        lungo_obj t_4 = x_5;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        x_3 = t_2;
+                        x_4 = t_3;
+                        x_5 = t_4;
+                        goto _start;
+                    }
+                }
+                default: {
+                    switch (x_11) {
+                        case 0: {
+                            lungo_ctor_set(x_10, 1, x_5);
+                            x_16 = x_10;
+                            goto block_15;
+                        }
+                        default: {
+                            x_18 = lungo_alloc_ctor(1, 2, 0);
+                            lungo_ctor_set(x_18, 0, x_7);
+                            lungo_ctor_set(x_18, 1, x_5);
+                            x_16 = x_18;
+                            goto block_15;
+                        }
+                    }
+                    block_15:;
+                    {
+                        lungo_obj t_0 = x_1;
+                        lungo_obj t_1 = x_2;
+                        lungo_obj t_2 = x_3;
+                        lungo_obj t_3 = x_8;
+                        lungo_obj t_4 = x_16;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        x_3 = t_2;
+                        x_4 = t_3;
+                        x_5 = t_4;
+                        goto _start;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Lean: List.find?._at_._private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.spec_0 */
+/* Compiled from: List.find? */
+/* Source: <lean>/Init/Data/List/Basic.lean:1606:1 */
+lungo_obj capdagFormal__l_List_dfind_x3f__d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfirstDisjoint_dspec__0(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    uint8_t x_9;
+    lungo_obj x_10;
+    _start:
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec_ref(x_1);
+            x_3 = lungo_box(0);
+            return x_3;
+        }
+        default: {
+            x_4 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_4);
+            x_5 = lungo_ctor_get(x_4, 0);
+            x_6 = lungo_ctor_get(x_2, 1);
+            lungo_inc(x_6);
+            lungo_dec_ref(x_2);
+            x_7 = lungo_ctor_get(x_1, 0);
+            x_8 = lungo_ctor_get(x_5, 0);
+            lungo_inc_ref(x_8);
+            lungo_inc_ref(x_7);
+            x_9 = capdagFormal__l_CapDAG_dDetect_dshares(x_7, x_8);
+            switch (x_9) {
+                case 0: {
+                    lungo_dec(x_6);
+                    lungo_dec_ref(x_1);
+                    x_10 = lungo_alloc_ctor(1, 1, 0);
+                    lungo_ctor_set(x_10, 0, x_4);
+                    return x_10;
+                }
+                default: {
+                    lungo_dec(x_4);
+                    {
+                        lungo_obj t_0 = x_1;
+                        lungo_obj t_1 = x_6;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        goto _start;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.adapterFor.match_1.splitter */
@@ -2016,7 +2479,7 @@ lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dadapterF
 }
 
 /* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.best */
-/* Source: CapDAG/Detect.lean:177:1 */
+/* Source: CapDAG/Detect.lean:321:1 */
 lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dbest(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -2347,8 +2810,84 @@ lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dbest_dma
     }
 }
 
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.claimed */
+/* Source: CapDAG/Detect.lean:210:1 */
+uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    x_3 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed_dspec__0(x_2, x_1);
+    return x_3;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.claimed._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.claimed */
+/* Source: CapDAG/Detect.lean:210:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dclaimed(x_1, x_2);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.constraintOrder */
+/* Source: CapDAG/Detect.lean:915:1 */
+uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dconstraintOrder(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    uint8_t x_5;
+    uint8_t x_6;
+    uint8_t x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    uint8_t x_10;
+    uint8_t x_11;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dform(x_1);
+    x_4 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dform(x_2);
+    x_5 = capdagFormal__l_Nat_ddecLt(x_3, x_4);
+    switch (x_5) {
+        case 0: {
+            x_6 = capdagFormal__l_Nat_ddecEq(x_3, x_4);
+            lungo_dec(x_4);
+            lungo_dec(x_3);
+            switch (x_6) {
+                case 0: {
+                    x_7 = (uint8_t)2u;
+                    return x_7;
+                }
+                default: {
+                    x_8 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers(x_1);
+                    x_9 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers(x_2);
+                    x_10 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexStrings(x_8, x_9);
+                    lungo_dec(x_9);
+                    lungo_dec(x_8);
+                    return x_10;
+                }
+            }
+        }
+        default: {
+            lungo_dec(x_4);
+            lungo_dec(x_3);
+            x_11 = (uint8_t)0u;
+            return x_11;
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.constraintOrder._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.constraintOrder */
+/* Source: CapDAG/Detect.lean:915:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dconstraintOrder_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dconstraintOrder(x_1, x_2);
+    lungo_dec(x_2);
+    lungo_dec(x_1);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
 /* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.covers */
-/* Source: CapDAG/Detect.lean:339:1 */
+/* Source: CapDAG/Detect.lean:538:1 */
 uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dcovers(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
     uint8_t x_5;
@@ -2357,6 +2896,7 @@ uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dcovers(lun
     x_4 = capdagFormal__l_List_dget_x3f_Internal_d__redArg(x_1, x_3);
     switch (lungo_obj_tag(x_4)) {
         case 0: {
+            lungo_dec_ref(x_2);
             x_5 = (uint8_t)0u;
             return x_5;
         }
@@ -2364,8 +2904,7 @@ uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dcovers(lun
             x_6 = lungo_ctor_get(x_4, 0);
             lungo_inc(x_6);
             lungo_dec_ref(x_4);
-            x_7 = capdagFormal__l_TaggedUrn_dExec_drefines(x_2, x_6);
-            lungo_dec(x_6);
+            x_7 = capdagFormal__l_TaggedUrn_dExec_drefinesClosed(x_2, x_6);
             return x_7;
         }
     }
@@ -2373,19 +2912,18 @@ uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dcovers(lun
 
 /* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.covers._boxed */
 /* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.covers */
-/* Source: CapDAG/Detect.lean:339:1 */
+/* Source: CapDAG/Detect.lean:538:1 */
 lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dcovers_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     uint8_t x_4;
     lungo_obj x_5;
     x_4 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dcovers(x_1, x_2, x_3);
-    lungo_dec_ref(x_2);
     lungo_dec(x_1);
     x_5 = lungo_box((size_t)x_4);
     return x_5;
 }
 
 /* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.finer */
-/* Source: CapDAG/Detect.lean:351:1 */
+/* Source: CapDAG/Detect.lean:550:1 */
 uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfiner(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
     uint8_t x_5;
@@ -2416,7 +2954,7 @@ uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfiner(lung
                     x_9 = lungo_ctor_get(x_7, 0);
                     lungo_inc(x_9);
                     lungo_dec_ref(x_7);
-                    x_10 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly(x_6, x_9);
+                    x_10 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dkeyStrictly(x_6, x_9);
                     lungo_dec(x_9);
                     lungo_dec(x_6);
                     return x_10;
@@ -2428,7 +2966,7 @@ uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfiner(lung
 
 /* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.finer._boxed */
 /* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.finer */
-/* Source: CapDAG/Detect.lean:351:1 */
+/* Source: CapDAG/Detect.lean:550:1 */
 lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfiner_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     uint8_t x_4;
     lungo_obj x_5;
@@ -2438,57 +2976,364 @@ lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfiner_d_
     return x_5;
 }
 
-/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.matching */
-/* Source: CapDAG/Detect.lean:418:1 */
-lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching(lungo_obj x_1, lungo_obj x_2) {
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint */
+/* Source: CapDAG/Detect.lean:790:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfirstDisjoint(lungo_obj x_1) {
+    lungo_obj x_2;
     lungo_obj x_3;
     lungo_obj x_4;
     lungo_obj x_5;
     lungo_obj x_6;
-    x_3 = capdagFormal__l_List_dlengthTR_d__redArg(x_1);
-    x_4 = capdagFormal__l_List_drange(x_3);
-    x_5 = lungo_box(0);
-    x_6 = capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching_dspec__0(x_1, x_2, x_4, x_5);
-    return x_6;
+    lungo_obj x_7;
+    lungo_obj x_9;
+    lungo_obj x_11;
+    uint8_t x_12;
+    lungo_obj x_13;
+    lungo_obj x_15;
+    uint8_t x_16;
+    lungo_obj x_18;
+    lungo_obj x_20;
+    lungo_obj x_21;
+    lungo_obj x_22;
+    uint8_t x_23;
+    lungo_obj x_24;
+    uint8_t x_25;
+    _start:
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            x_2 = lungo_box(0);
+            return x_2;
+        }
+        default: {
+            x_3 = lungo_ctor_get(x_1, 0);
+            lungo_inc(x_3);
+            x_4 = lungo_ctor_get(x_1, 1);
+            lungo_inc_n(x_4, 2);
+            lungo_dec_ref(x_1);
+            x_5 = lungo_ctor_get(x_3, 0);
+            lungo_inc(x_5);
+            x_6 = lungo_ctor_get(x_3, 1);
+            lungo_inc(x_6);
+            lungo_dec(x_3);
+            x_7 = capdagFormal__l_List_dfind_x3f__d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfirstDisjoint_dspec__0(x_5, x_4);
+            switch (lungo_obj_tag(x_7)) {
+                case 0: {
+                    lungo_dec(x_6);
+                    {
+                        lungo_obj t_0 = x_4;
+                        x_1 = t_0;
+                        goto _start;
+                    }
+                }
+                default: {
+                    lungo_dec(x_4);
+                    x_9 = lungo_ctor_get(x_7, 0);
+                    x_25 = !lungo_is_exclusive(x_7);
+                    switch (x_25) {
+                        case 0: {
+                            x_11 = x_7;
+                            x_12 = x_25;
+                            goto block_10;
+                        }
+                        default: {
+                            lungo_inc(x_9);
+                            lungo_dec(x_7);
+                            x_11 = lungo_box(0);
+                            x_12 = x_25;
+                            goto block_10;
+                        }
+                    }
+                    block_10:;
+                    x_13 = lungo_ctor_get(x_9, 1);
+                    x_23 = !lungo_is_exclusive(x_9);
+                    switch (x_23) {
+                        case 0: {
+                            x_24 = lungo_ctor_get(x_9, 0);
+                            lungo_dec(x_24);
+                            x_15 = x_9;
+                            x_16 = x_23;
+                            goto block_14;
+                        }
+                        default: {
+                            lungo_inc(x_13);
+                            lungo_dec(x_9);
+                            x_15 = lungo_box(0);
+                            x_16 = x_23;
+                            goto block_14;
+                        }
+                    }
+                    block_14:;
+                    switch (x_16) {
+                        case 0: {
+                            lungo_ctor_set(x_15, 0, x_6);
+                            x_18 = x_15;
+                            goto block_17;
+                        }
+                        default: {
+                            x_22 = lungo_alloc_ctor(0, 2, 0);
+                            lungo_ctor_set(x_22, 0, x_6);
+                            lungo_ctor_set(x_22, 1, x_13);
+                            x_18 = x_22;
+                            goto block_17;
+                        }
+                    }
+                    block_17:;
+                    switch (x_12) {
+                        case 0: {
+                            lungo_ctor_set(x_11, 0, x_18);
+                            x_20 = x_11;
+                            goto block_19;
+                        }
+                        default: {
+                            x_21 = lungo_alloc_ctor(1, 1, 0);
+                            lungo_ctor_set(x_21, 0, x_18);
+                            x_20 = x_21;
+                            goto block_19;
+                        }
+                    }
+                    block_19:;
+                    return x_20;
+                }
+            }
+        }
+    }
 }
 
-/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.matching._boxed */
-/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.matching */
-/* Source: CapDAG/Detect.lean:418:1 */
-lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching_d__boxed(lungo_obj x_1, lungo_obj x_2) {
-    lungo_obj x_3;
-    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching(x_1, x_2);
-    lungo_dec_ref(x_2);
-    lungo_dec(x_1);
-    return x_3;
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.match_1.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfirstDisjoint_dmatch__1_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    (void)x_1;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec(x_3);
+            x_5 = lungo_box(0);
+            x_6 = lungo_apply_1(x_4, x_5);
+            return x_6;
+        }
+        default: {
+            lungo_dec(x_4);
+            x_7 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_7);
+            lungo_dec_ref(x_2);
+            x_8 = lungo_ctor_get(x_7, 0);
+            lungo_inc(x_8);
+            x_9 = lungo_ctor_get(x_7, 1);
+            lungo_inc(x_9);
+            lungo_dec(x_7);
+            x_10 = lungo_apply_2(x_3, x_8, x_9);
+            return x_10;
+        }
+    }
 }
 
-/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.minimal */
-/* Source: CapDAG/Detect.lean:422:1 */
-lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal(lungo_obj x_1, lungo_obj x_2) {
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.match_1.splitter._redArg */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.match_1.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfirstDisjoint_dmatch__1_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            lungo_dec(x_2);
+            x_4 = lungo_box(0);
+            x_5 = lungo_apply_1(x_3, x_4);
+            return x_5;
+        }
+        default: {
+            lungo_dec(x_3);
+            x_6 = lungo_ctor_get(x_1, 0);
+            lungo_inc(x_6);
+            lungo_dec_ref(x_1);
+            x_7 = lungo_ctor_get(x_6, 0);
+            lungo_inc(x_7);
+            x_8 = lungo_ctor_get(x_6, 1);
+            lungo_inc(x_8);
+            lungo_dec(x_6);
+            x_9 = lungo_apply_2(x_2, x_7, x_8);
+            return x_9;
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.match_3.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfirstDisjoint_dmatch__3_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    (void)x_1;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    lungo_obj x_11;
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec(x_4);
+            x_5 = lungo_box(0);
+            x_6 = lungo_apply_1(x_3, x_5);
+            return x_6;
+        }
+        default: {
+            lungo_dec(x_3);
+            x_7 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_7);
+            x_8 = lungo_ctor_get(x_2, 1);
+            lungo_inc(x_8);
+            lungo_dec_ref(x_2);
+            x_9 = lungo_ctor_get(x_7, 0);
+            lungo_inc(x_9);
+            x_10 = lungo_ctor_get(x_7, 1);
+            lungo_inc(x_10);
+            lungo_dec(x_7);
+            x_11 = lungo_apply_3(x_4, x_9, x_10, x_8);
+            return x_11;
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.match_3.splitter._redArg */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.match_3.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dfirstDisjoint_dmatch__3_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            lungo_dec(x_3);
+            x_4 = lungo_box(0);
+            x_5 = lungo_apply_1(x_2, x_4);
+            return x_5;
+        }
+        default: {
+            lungo_dec(x_2);
+            x_6 = lungo_ctor_get(x_1, 0);
+            lungo_inc(x_6);
+            x_7 = lungo_ctor_get(x_1, 1);
+            lungo_inc(x_7);
+            lungo_dec_ref(x_1);
+            x_8 = lungo_ctor_get(x_6, 0);
+            lungo_inc(x_8);
+            x_9 = lungo_ctor_get(x_6, 1);
+            lungo_inc(x_9);
+            lungo_dec(x_6);
+            x_10 = lungo_apply_3(x_3, x_8, x_9, x_7);
+            return x_10;
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.form */
+/* Source: CapDAG/Detect.lean:892:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dform(lungo_obj x_1) {
+    uint8_t x_2;
     lungo_obj x_3;
     lungo_obj x_4;
     lungo_obj x_5;
-    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching(x_1, x_2);
-    x_4 = lungo_box(0);
-    x_5 = capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal_dspec__1(x_1, x_2, x_3, x_4);
-    return x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    lungo_obj x_11;
+    lungo_obj x_12;
+    lungo_obj x_13;
+    lungo_obj x_14;
+    x_2 = capdagFormal__l_TaggedUrn_dConstraint_dmayBeAbsent(x_1);
+    switch (x_2) {
+        case 0: {
+            x_3 = capdagFormal__l_TaggedUrn_dConstraint_dvals(x_1);
+            switch (lungo_obj_tag(x_3)) {
+                case 0: {
+                    lungo_dec_ref(x_3);
+                    x_4 = lungo_usize_to_nat(5u);
+                    return x_4;
+                }
+                default: {
+                    x_5 = lungo_ctor_get(x_3, 0);
+                    lungo_inc(x_5);
+                    lungo_dec_ref(x_3);
+                    switch (lungo_obj_tag(x_5)) {
+                        case 0: {
+                            x_6 = lungo_usize_to_nat(3u);
+                            return x_6;
+                        }
+                        default: {
+                            lungo_dec_ref(x_5);
+                            x_7 = lungo_usize_to_nat(4u);
+                            return x_7;
+                        }
+                    }
+                }
+            }
+        }
+        default: {
+            x_8 = capdagFormal__l_TaggedUrn_dConstraint_dvals(x_1);
+            switch (lungo_obj_tag(x_8)) {
+                case 0: {
+                    x_9 = lungo_ctor_get(x_8, 0);
+                    lungo_inc(x_9);
+                    lungo_dec_ref(x_8);
+                    switch (lungo_obj_tag(x_9)) {
+                        case 0: {
+                            x_10 = lungo_usize_to_nat(6u);
+                            return x_10;
+                        }
+                        default: {
+                            lungo_dec_ref(x_9);
+                            x_11 = lungo_usize_to_nat(2u);
+                            return x_11;
+                        }
+                    }
+                }
+                default: {
+                    x_12 = lungo_ctor_get(x_8, 0);
+                    lungo_inc(x_12);
+                    lungo_dec_ref(x_8);
+                    switch (lungo_obj_tag(x_12)) {
+                        case 0: {
+                            x_13 = lungo_usize_to_nat(0u);
+                            return x_13;
+                        }
+                        default: {
+                            lungo_dec_ref(x_12);
+                            x_14 = lungo_usize_to_nat(1u);
+                            return x_14;
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.minimal._boxed */
-/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.minimal */
-/* Source: CapDAG/Detect.lean:422:1 */
-lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal_d__boxed(lungo_obj x_1, lungo_obj x_2) {
-    lungo_obj x_3;
-    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal(x_1, x_2);
-    lungo_dec_ref(x_2);
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.form._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.form */
+/* Source: CapDAG/Detect.lean:892:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dform_d__boxed(lungo_obj x_1) {
+    lungo_obj x_2;
+    x_2 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dform(x_1);
     lungo_dec(x_1);
-    return x_3;
+    return x_2;
 }
 
-/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.strictly */
-/* Source: CapDAG/Detect.lean:100:1 */
-uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly(lungo_obj x_1, lungo_obj x_2) {
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.keyStrictly */
+/* Source: CapDAG/Detect.lean:508:1 */
+uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dkeyStrictly(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     uint8_t x_4;
     uint8_t x_5;
@@ -2512,15 +3357,746 @@ uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly(l
     }
 }
 
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.keyStrictly._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.keyStrictly */
+/* Source: CapDAG/Detect.lean:508:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dkeyStrictly_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dkeyStrictly(x_1, x_2);
+    lungo_dec_ref(x_2);
+    lungo_dec_ref(x_1);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.lexStrings */
+/* Source: CapDAG/Detect.lean:909:1 */
+uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexStrings(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    uint8_t x_4;
+    uint8_t x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    uint8_t x_10;
+    _start:
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            switch (lungo_obj_tag(x_2)) {
+                case 0: {
+                    x_3 = (uint8_t)1u;
+                    return x_3;
+                }
+                default: {
+                    x_4 = (uint8_t)0u;
+                    return x_4;
+                }
+            }
+        }
+        default: {
+            switch (lungo_obj_tag(x_2)) {
+                case 0: {
+                    x_5 = (uint8_t)2u;
+                    return x_5;
+                }
+                default: {
+                    x_6 = lungo_ctor_get(x_1, 0);
+                    x_7 = lungo_ctor_get(x_1, 1);
+                    x_8 = lungo_ctor_get(x_2, 0);
+                    x_9 = lungo_ctor_get(x_2, 1);
+                    x_10 = capdagFormal__l_String_dcompare(x_6, x_8);
+                    switch (x_10) {
+                        case 1: {
+                            {
+                                lungo_obj t_0 = x_7;
+                                lungo_obj t_1 = x_9;
+                                x_1 = t_0;
+                                x_2 = t_1;
+                                goto _start;
+                            }
+                        }
+                        default: {
+                            return x_10;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.lexStrings._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.lexStrings */
+/* Source: CapDAG/Detect.lean:909:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexStrings_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexStrings(x_1, x_2);
+    lungo_dec(x_2);
+    lungo_dec(x_1);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.lexStrings.match_1.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexStrings_dmatch__1_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5, lungo_obj x_6, lungo_obj x_7) {
+    (void)x_1;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    lungo_obj x_11;
+    lungo_obj x_12;
+    lungo_obj x_13;
+    lungo_obj x_14;
+    lungo_obj x_15;
+    lungo_obj x_16;
+    lungo_obj x_17;
+    lungo_obj x_18;
+    lungo_obj x_19;
+    lungo_obj x_20;
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec(x_7);
+            lungo_dec(x_6);
+            switch (lungo_obj_tag(x_3)) {
+                case 0: {
+                    lungo_dec(x_5);
+                    x_8 = lungo_box(0);
+                    x_9 = lungo_apply_1(x_4, x_8);
+                    return x_9;
+                }
+                default: {
+                    lungo_dec(x_4);
+                    x_10 = lungo_ctor_get(x_3, 0);
+                    lungo_inc(x_10);
+                    x_11 = lungo_ctor_get(x_3, 1);
+                    lungo_inc(x_11);
+                    lungo_dec_ref(x_3);
+                    x_12 = lungo_apply_2(x_5, x_10, x_11);
+                    return x_12;
+                }
+            }
+        }
+        default: {
+            lungo_dec(x_5);
+            lungo_dec(x_4);
+            switch (lungo_obj_tag(x_3)) {
+                case 0: {
+                    lungo_dec(x_7);
+                    x_13 = lungo_ctor_get(x_2, 0);
+                    lungo_inc(x_13);
+                    x_14 = lungo_ctor_get(x_2, 1);
+                    lungo_inc(x_14);
+                    lungo_dec_ref(x_2);
+                    x_15 = lungo_apply_2(x_6, x_13, x_14);
+                    return x_15;
+                }
+                default: {
+                    lungo_dec(x_6);
+                    x_16 = lungo_ctor_get(x_2, 0);
+                    lungo_inc(x_16);
+                    x_17 = lungo_ctor_get(x_2, 1);
+                    lungo_inc(x_17);
+                    lungo_dec_ref(x_2);
+                    x_18 = lungo_ctor_get(x_3, 0);
+                    lungo_inc(x_18);
+                    x_19 = lungo_ctor_get(x_3, 1);
+                    lungo_inc(x_19);
+                    lungo_dec_ref(x_3);
+                    x_20 = lungo_apply_4(x_7, x_16, x_17, x_18, x_19);
+                    return x_20;
+                }
+            }
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.lexStrings.match_1.splitter._redArg */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.lexStrings.match_1.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexStrings_dmatch__1_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5, lungo_obj x_6) {
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    lungo_obj x_11;
+    lungo_obj x_12;
+    lungo_obj x_13;
+    lungo_obj x_14;
+    lungo_obj x_15;
+    lungo_obj x_16;
+    lungo_obj x_17;
+    lungo_obj x_18;
+    lungo_obj x_19;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            lungo_dec(x_6);
+            lungo_dec(x_5);
+            switch (lungo_obj_tag(x_2)) {
+                case 0: {
+                    lungo_dec(x_4);
+                    x_7 = lungo_box(0);
+                    x_8 = lungo_apply_1(x_3, x_7);
+                    return x_8;
+                }
+                default: {
+                    lungo_dec(x_3);
+                    x_9 = lungo_ctor_get(x_2, 0);
+                    lungo_inc(x_9);
+                    x_10 = lungo_ctor_get(x_2, 1);
+                    lungo_inc(x_10);
+                    lungo_dec_ref(x_2);
+                    x_11 = lungo_apply_2(x_4, x_9, x_10);
+                    return x_11;
+                }
+            }
+        }
+        default: {
+            lungo_dec(x_4);
+            lungo_dec(x_3);
+            switch (lungo_obj_tag(x_2)) {
+                case 0: {
+                    lungo_dec(x_6);
+                    x_12 = lungo_ctor_get(x_1, 0);
+                    lungo_inc(x_12);
+                    x_13 = lungo_ctor_get(x_1, 1);
+                    lungo_inc(x_13);
+                    lungo_dec_ref(x_1);
+                    x_14 = lungo_apply_2(x_5, x_12, x_13);
+                    return x_14;
+                }
+                default: {
+                    lungo_dec(x_5);
+                    x_15 = lungo_ctor_get(x_1, 0);
+                    lungo_inc(x_15);
+                    x_16 = lungo_ctor_get(x_1, 1);
+                    lungo_inc(x_16);
+                    lungo_dec_ref(x_1);
+                    x_17 = lungo_ctor_get(x_2, 0);
+                    lungo_inc(x_17);
+                    x_18 = lungo_ctor_get(x_2, 1);
+                    lungo_inc(x_18);
+                    lungo_dec_ref(x_2);
+                    x_19 = lungo_apply_4(x_6, x_15, x_16, x_17, x_18);
+                    return x_19;
+                }
+            }
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.lexTags */
+/* Source: CapDAG/Detect.lean:918:1 */
+uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexTags(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    uint8_t x_4;
+    uint8_t x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    lungo_obj x_11;
+    lungo_obj x_12;
+    lungo_obj x_13;
+    uint8_t x_14;
+    uint8_t x_15;
+    _start:
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            switch (lungo_obj_tag(x_2)) {
+                case 0: {
+                    x_3 = (uint8_t)1u;
+                    return x_3;
+                }
+                default: {
+                    x_4 = (uint8_t)0u;
+                    return x_4;
+                }
+            }
+        }
+        default: {
+            switch (lungo_obj_tag(x_2)) {
+                case 0: {
+                    x_5 = (uint8_t)2u;
+                    return x_5;
+                }
+                default: {
+                    x_6 = lungo_ctor_get(x_2, 0);
+                    x_7 = lungo_ctor_get(x_1, 0);
+                    x_8 = lungo_ctor_get(x_1, 1);
+                    x_9 = lungo_ctor_get(x_2, 1);
+                    x_10 = lungo_ctor_get(x_6, 0);
+                    x_11 = lungo_ctor_get(x_6, 1);
+                    x_12 = lungo_ctor_get(x_7, 0);
+                    x_13 = lungo_ctor_get(x_7, 1);
+                    x_14 = capdagFormal__l_String_dcompare(x_12, x_10);
+                    switch (x_14) {
+                        case 1: {
+                            x_15 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dconstraintOrder(x_13, x_11);
+                            switch (x_15) {
+                                case 1: {
+                                    {
+                                        lungo_obj t_0 = x_8;
+                                        lungo_obj t_1 = x_9;
+                                        x_1 = t_0;
+                                        x_2 = t_1;
+                                        goto _start;
+                                    }
+                                }
+                                default: {
+                                    return x_15;
+                                }
+                            }
+                        }
+                        default: {
+                            return x_14;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.lexTags._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.lexTags */
+/* Source: CapDAG/Detect.lean:918:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexTags_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexTags(x_1, x_2);
+    lungo_dec(x_2);
+    lungo_dec(x_1);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.lexTags.match_1.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexTags_dmatch__1_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5, lungo_obj x_6, lungo_obj x_7) {
+    (void)x_1;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    lungo_obj x_11;
+    lungo_obj x_12;
+    lungo_obj x_13;
+    lungo_obj x_14;
+    lungo_obj x_15;
+    lungo_obj x_16;
+    lungo_obj x_17;
+    lungo_obj x_18;
+    lungo_obj x_19;
+    lungo_obj x_20;
+    lungo_obj x_21;
+    lungo_obj x_22;
+    lungo_obj x_23;
+    lungo_obj x_24;
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec(x_7);
+            lungo_dec(x_6);
+            switch (lungo_obj_tag(x_3)) {
+                case 0: {
+                    lungo_dec(x_5);
+                    x_8 = lungo_box(0);
+                    x_9 = lungo_apply_1(x_4, x_8);
+                    return x_9;
+                }
+                default: {
+                    lungo_dec(x_4);
+                    x_10 = lungo_ctor_get(x_3, 0);
+                    lungo_inc(x_10);
+                    x_11 = lungo_ctor_get(x_3, 1);
+                    lungo_inc(x_11);
+                    lungo_dec_ref(x_3);
+                    x_12 = lungo_apply_2(x_5, x_10, x_11);
+                    return x_12;
+                }
+            }
+        }
+        default: {
+            lungo_dec(x_5);
+            lungo_dec(x_4);
+            switch (lungo_obj_tag(x_3)) {
+                case 0: {
+                    lungo_dec(x_7);
+                    x_13 = lungo_ctor_get(x_2, 0);
+                    lungo_inc(x_13);
+                    x_14 = lungo_ctor_get(x_2, 1);
+                    lungo_inc(x_14);
+                    lungo_dec_ref(x_2);
+                    x_15 = lungo_apply_2(x_6, x_13, x_14);
+                    return x_15;
+                }
+                default: {
+                    lungo_dec(x_6);
+                    x_16 = lungo_ctor_get(x_3, 0);
+                    lungo_inc(x_16);
+                    x_17 = lungo_ctor_get(x_2, 0);
+                    lungo_inc(x_17);
+                    x_18 = lungo_ctor_get(x_2, 1);
+                    lungo_inc(x_18);
+                    lungo_dec_ref(x_2);
+                    x_19 = lungo_ctor_get(x_3, 1);
+                    lungo_inc(x_19);
+                    lungo_dec_ref(x_3);
+                    x_20 = lungo_ctor_get(x_16, 0);
+                    lungo_inc(x_20);
+                    x_21 = lungo_ctor_get(x_16, 1);
+                    lungo_inc(x_21);
+                    lungo_dec(x_16);
+                    x_22 = lungo_ctor_get(x_17, 0);
+                    lungo_inc(x_22);
+                    x_23 = lungo_ctor_get(x_17, 1);
+                    lungo_inc(x_23);
+                    lungo_dec(x_17);
+                    x_24 = lungo_apply_6(x_7, x_22, x_23, x_18, x_20, x_21, x_19);
+                    return x_24;
+                }
+            }
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.lexTags.match_1.splitter._redArg */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.lexTags.match_1.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dlexTags_dmatch__1_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5, lungo_obj x_6) {
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    lungo_obj x_11;
+    lungo_obj x_12;
+    lungo_obj x_13;
+    lungo_obj x_14;
+    lungo_obj x_15;
+    lungo_obj x_16;
+    lungo_obj x_17;
+    lungo_obj x_18;
+    lungo_obj x_19;
+    lungo_obj x_20;
+    lungo_obj x_21;
+    lungo_obj x_22;
+    lungo_obj x_23;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            lungo_dec(x_6);
+            lungo_dec(x_5);
+            switch (lungo_obj_tag(x_2)) {
+                case 0: {
+                    lungo_dec(x_4);
+                    x_7 = lungo_box(0);
+                    x_8 = lungo_apply_1(x_3, x_7);
+                    return x_8;
+                }
+                default: {
+                    lungo_dec(x_3);
+                    x_9 = lungo_ctor_get(x_2, 0);
+                    lungo_inc(x_9);
+                    x_10 = lungo_ctor_get(x_2, 1);
+                    lungo_inc(x_10);
+                    lungo_dec_ref(x_2);
+                    x_11 = lungo_apply_2(x_4, x_9, x_10);
+                    return x_11;
+                }
+            }
+        }
+        default: {
+            lungo_dec(x_4);
+            lungo_dec(x_3);
+            switch (lungo_obj_tag(x_2)) {
+                case 0: {
+                    lungo_dec(x_6);
+                    x_12 = lungo_ctor_get(x_1, 0);
+                    lungo_inc(x_12);
+                    x_13 = lungo_ctor_get(x_1, 1);
+                    lungo_inc(x_13);
+                    lungo_dec_ref(x_1);
+                    x_14 = lungo_apply_2(x_5, x_12, x_13);
+                    return x_14;
+                }
+                default: {
+                    lungo_dec(x_5);
+                    x_15 = lungo_ctor_get(x_2, 0);
+                    lungo_inc(x_15);
+                    x_16 = lungo_ctor_get(x_1, 0);
+                    lungo_inc(x_16);
+                    x_17 = lungo_ctor_get(x_1, 1);
+                    lungo_inc(x_17);
+                    lungo_dec_ref(x_1);
+                    x_18 = lungo_ctor_get(x_2, 1);
+                    lungo_inc(x_18);
+                    lungo_dec_ref(x_2);
+                    x_19 = lungo_ctor_get(x_15, 0);
+                    lungo_inc(x_19);
+                    x_20 = lungo_ctor_get(x_15, 1);
+                    lungo_inc(x_20);
+                    lungo_dec(x_15);
+                    x_21 = lungo_ctor_get(x_16, 0);
+                    lungo_inc(x_21);
+                    x_22 = lungo_ctor_get(x_16, 1);
+                    lungo_inc(x_22);
+                    lungo_dec(x_16);
+                    x_23 = lungo_apply_6(x_6, x_21, x_22, x_17, x_19, x_20, x_18);
+                    return x_23;
+                }
+            }
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.matching */
+/* Source: CapDAG/Detect.lean:617:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    x_3 = capdagFormal__l_List_dlengthTR_d__redArg(x_1);
+    x_4 = capdagFormal__l_List_drange(x_3);
+    x_5 = lungo_box(0);
+    x_6 = capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching_dspec__0(x_1, x_2, x_4, x_5);
+    return x_6;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.matching._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.matching */
+/* Source: CapDAG/Detect.lean:617:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching(x_1, x_2);
+    lungo_dec(x_1);
+    return x_3;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.members */
+/* Source: CapDAG/Detect.lean:904:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers(lungo_obj x_1) {
+    lungo_obj x_2;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    x_2 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_d__closed__0();
+    x_7 = capdagFormal__l_TaggedUrn_dConstraint_dvals(x_1);
+    x_8 = lungo_ctor_get(x_7, 0);
+    lungo_inc(x_8);
+    lungo_dec_ref(x_7);
+    x_4 = x_8;
+    goto block_3;
+    block_3:;
+    x_5 = capdagFormal__l_List_deraseDups_d__at___dTaggedUrn_dConstraint_dparts_dspec__0(x_4);
+    x_6 = capdagFormal__l_List_dMergeSort_dInternal_dmergeSortTR_x2082__d__redArg(x_5, x_2);
+    return x_6;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.members._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.members */
+/* Source: CapDAG/Detect.lean:904:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_d__boxed(lungo_obj x_1) {
+    lungo_obj x_2;
+    x_2 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers(x_1);
+    lungo_dec(x_1);
+    return x_2;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.members._closed_0 */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.members */
+/* Source: CapDAG/Detect.lean:904:1 */
+static lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_d__closed__0__init(void) {
+    lungo_obj x_1;
+    x_1 = lungo_alloc_closure((void *)capdagFormal__l_String_ddecLE_d__boxed, 2, 0);
+    return x_1;
+}
+static lungo_lazy_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_d__closed__0__cell;
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_d__closed__0(void) {
+    return lungo_lazy_obj_get(&capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_d__closed__0__cell, capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_d__closed__0__init);
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.members.match_1.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_dmatch__1_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    (void)x_1;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec(x_4);
+            x_5 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_5);
+            lungo_dec_ref(x_2);
+            x_6 = lungo_apply_1(x_3, x_5);
+            return x_6;
+        }
+        default: {
+            lungo_dec(x_3);
+            x_7 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_7);
+            lungo_dec_ref(x_2);
+            x_8 = lungo_apply_1(x_4, x_7);
+            return x_8;
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.members.match_1.splitter._redArg */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.members.match_1.splitter */
+/* Source: CapDAG/Detect.lean */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmembers_dmatch__1_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            lungo_dec(x_3);
+            x_4 = lungo_ctor_get(x_1, 0);
+            lungo_inc(x_4);
+            lungo_dec_ref(x_1);
+            x_5 = lungo_apply_1(x_2, x_4);
+            return x_5;
+        }
+        default: {
+            lungo_dec(x_2);
+            x_6 = lungo_ctor_get(x_1, 0);
+            lungo_inc(x_6);
+            lungo_dec_ref(x_1);
+            x_7 = lungo_apply_1(x_3, x_6);
+            return x_7;
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.minimal */
+/* Source: CapDAG/Detect.lean:621:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_inc_ref(x_2);
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dmatching(x_1, x_2);
+    x_4 = lungo_box(0);
+    x_5 = capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal_dspec__1(x_1, x_2, x_3, x_4);
+    return x_5;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.minimal._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.minimal */
+/* Source: CapDAG/Detect.lean:621:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dminimal(x_1, x_2);
+    lungo_dec(x_1);
+    return x_3;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.owned */
+/* Source: CapDAG/Detect.lean:207:1 */
+uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    x_3 = capdagFormal__l_List_dany_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed_dspec__0(x_2, x_1);
+    return x_3;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.owned._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.owned */
+/* Source: CapDAG/Detect.lean:207:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_downed(x_1, x_2);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.standing */
+/* Source: CapDAG/Detect.lean:799:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstanding(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    x_4 = lungo_usize_to_nat(0u);
+    lungo_inc(x_1);
+    x_5 = capdagFormal__l_List_dzipIdxTR_d__redArg(x_1, x_4);
+    x_6 = lungo_box(0);
+    x_7 = capdagFormal__l_List_dfilterTR_dloop_d__at___d__private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstanding_dspec__0(x_1, x_2, x_3, x_5, x_6);
+    return x_7;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.strictly */
+/* Source: CapDAG/Detect.lean:179:1 */
+uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    uint8_t x_4;
+    uint8_t x_5;
+    lungo_inc_ref(x_2);
+    lungo_inc_ref(x_1);
+    x_3 = capdagFormal__l_TaggedUrn_dExec_drefinesBothClosed(x_1, x_2);
+    switch (x_3) {
+        case 0: {
+            lungo_dec_ref(x_2);
+            lungo_dec_ref(x_1);
+            return x_3;
+        }
+        default: {
+            x_4 = capdagFormal__l_TaggedUrn_dExec_drefinesBothClosed(x_2, x_1);
+            switch (x_4) {
+                case 0: {
+                    return x_3;
+                }
+                default: {
+                    x_5 = (uint8_t)0u;
+                    return x_5;
+                }
+            }
+        }
+    }
+}
+
 /* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.strictly._boxed */
 /* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.strictly */
-/* Source: CapDAG/Detect.lean:100:1 */
+/* Source: CapDAG/Detect.lean:179:1 */
 lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
     x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dstrictly(x_1, x_2);
-    lungo_dec_ref(x_2);
-    lungo_dec_ref(x_1);
+    x_4 = lungo_box((size_t)x_3);
+    return x_4;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.tagShares */
+/* Source: CapDAG/Detect.lean:194:1 */
+uint8_t capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dtagShares(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    uint8_t x_5;
+    x_3 = capdagFormal__l_TaggedUrn_dConstraint_dclosed(x_1);
+    x_4 = capdagFormal__l_TaggedUrn_dConstraint_dclosed(x_2);
+    x_5 = capdagFormal__l_TaggedUrn_dtagMeets(x_3, x_4);
+    lungo_dec(x_4);
+    lungo_dec(x_3);
+    return x_5;
+}
+
+/* Lean: _private.CapDAG.Detect.0.CapDAG.Detect.tagShares._boxed */
+/* Compiled from: _private.CapDAG.Detect.0.CapDAG.Detect.tagShares */
+/* Source: CapDAG/Detect.lean:194:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dtagShares_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = capdagFormal__l___private_dCapDAG_dDetect_d0_dCapDAG_dDetect_dtagShares(x_1, x_2);
+    lungo_dec(x_2);
+    lungo_dec(x_1);
     x_4 = lungo_box((size_t)x_3);
     return x_4;
 }

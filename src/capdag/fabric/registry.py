@@ -25,6 +25,7 @@ documentation of the dims it was built from (`get_cached_dim`).
 """
 
 import asyncio
+import functools
 import errno
 import hashlib
 import json
@@ -82,6 +83,29 @@ _log = logging.getLogger(__name__)
 # Errors
 # =============================================================================
 
+
+
+def _in_structural_order(defs: List["StoredMediaDef"]) -> List["StoredMediaDef"]:
+    """An extension's file media definitions in the structural order of their
+    URNs (``MediaUrn.structural_cmp``), each kept once up to equivalence: the
+    order a file's candidates are judged in, so which of two equally specific
+    types a host that cannot ask takes is decided by what their URNs say, never
+    by how they are spelled. A definition whose URN does not parse is a
+    ParseError naming it."""
+    parsed: List[Tuple[MediaUrn, "StoredMediaDef"]] = []
+    for definition in defs:
+        try:
+            parsed.append((MediaUrn.from_string(definition.urn), definition))
+        except Exception as e:
+            raise ParseError(
+                f"the media definition '{definition.urn}' is not a media URN: {e}"
+            ) from e
+    parsed.sort(key=functools.cmp_to_key(lambda a, b: a[0].structural_cmp(b[0])))
+    kept: List[Tuple[MediaUrn, "StoredMediaDef"]] = []
+    for urn, definition in parsed:
+        if not (kept and kept[-1][0].is_equivalent(urn)):
+            kept.append((urn, definition))
+    return [definition for _, definition in kept]
 
 class FabricRegistryError(Exception):
     """Base exception for fabric registry errors."""
@@ -1266,7 +1290,7 @@ class FabricRegistry:
         # Dim name -> StoredDim, filtered to the pinned manifest's defvers.
         self.cached_dims: Dict[str, StoredDim] = {}
         #: Lower-case extension -> the file media definitions that list it,
-        #: in URN order; loaded from the whole manifest when a file's type
+        #: in the structural order of their URNs; loaded from the whole manifest when a file's type
         #: is first asked (:meth:`file_media_for_extension`).
         self._file_media: Optional[Dict[str, List[StoredMediaDef]]] = None
         #: Held while the file media index loads, so it loads once.
@@ -2021,7 +2045,9 @@ class FabricRegistry:
         """The file media types a file with this extension can be: every
         definition in the pinned manifest whose URN carries the ``ext=``
         file-type tag and whose ``extensions`` list the extension (any case),
-        in URN order. Empty when the fabric declares no file type for it.
+        in the structural order of their URNs (``MediaUrn.structural_cmp``),
+        each once up to equivalence. Empty when the fabric declares no file
+        type for it.
 
         The first call loads every file media definition the manifest names
         (those not cached yet are fetched at once, 16 at a time, and kept in
@@ -2036,7 +2062,9 @@ class FabricRegistry:
         """The fabric's file types that are bookends: every media definition
         the pinned manifest publishes with an ``ext`` tag that lists file
         extensions (``StoredMediaDef.is_bookend``), the types a file is
-        detected as. In structural order. They are loaded as
+        detected as, in the structural order of their URNs
+        (``MediaUrn.structural_cmp``), each once up to equivalence. They are
+        loaded as
         :meth:`file_media_for_extension` loads them, so a definition that
         cannot be had fails the call, naming each one and why. A definition
         that lists extensions and carries no ``ext`` tag is a bookend too, and
@@ -2052,7 +2080,12 @@ class FabricRegistry:
                         f"the media definition '{definition.urn}' is not a media URN: {e}"
                     ) from e
                 bookends[str(urn)] = urn
-        return sorted(bookends.values(), key=MediaUrn.ordering_key)
+        ordered = sorted(bookends.values(), key=functools.cmp_to_key(MediaUrn.structural_cmp))
+        kept: List[MediaUrn] = []
+        for urn in ordered:
+            if not (kept and kept[-1].is_equivalent(urn)):
+                kept.append(urn)
+        return kept
 
     async def live_source_defs(self) -> List[Tuple[str, str, str]]:
         """Every live-source definition the pinned manifest declares: media
@@ -2151,10 +2184,7 @@ class FabricRegistry:
                 for ext in spec.extensions:
                     index.setdefault(ext.lower(), []).append(spec)
             for ext, specs in index.items():
-                by_urn: Dict[str, StoredMediaDef] = {}
-                for spec in specs:
-                    by_urn.setdefault(spec.urn, spec)
-                index[ext] = [by_urn[urn] for urn in sorted(by_urn)]
+                index[ext] = _in_structural_order(specs)
             with self.cache_lock:
                 self._file_media = index
             return index

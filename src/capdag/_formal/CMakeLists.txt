@@ -43,6 +43,7 @@ add_library(capdagFormal_lean SHARED
   program/modules/Init-Data-Nat-Bitwise-Basic.c
   program/modules/Init-Data-Option-Basic.c
   program/modules/Init-Data-Ord-Basic.c
+  program/modules/Init-Data-Ord-String.c
   program/modules/Init-Data-Random.c
   program/modules/Init-Data-Repr.c
   program/modules/Init-Data-String-Basic.c

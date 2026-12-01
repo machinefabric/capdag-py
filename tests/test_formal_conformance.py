@@ -6,7 +6,8 @@ mirror: every row of ../formal/conformance.json (written by the model,
 must get the model's verdict: between media, the guarantee, the possibility and
 the complete reading; between caps, serving, could-serve and the grade of a
 request, fitting a pattern, being the same cap, and flowing into one another;
-which caps cannot be declared (TEST7123); and what a file is (TEST7124).
+which caps cannot be declared (TEST7123); what a file is (TEST7124); and the
+structural order of media URNs (TEST7330).
 The same table runs in every mirror.
 """
 
@@ -15,7 +16,9 @@ import pathlib
 
 from capdag.input_resolver.detection import (
     AdapterVerdict,
+    Content,
     FileMediaCandidate,
+    TwoKinds,
     primary_media,
     settle,
     surviving_candidates,
@@ -106,13 +109,14 @@ def test_7123_admissibility_is_the_models():
 
 # TEST7124: what a file is, decided through the detection module as a host runs
 # it: which candidates stand, given what their rules say of the content, the
-# consulted adapters and what their cartridges claimed; which of those each line
-# of refinement keeps; and which of the kept a host that cannot ask takes. The
-# content is one byte, so a rule of at least one byte is met and a rule of at
-# least two is not.
+# consulted adapters and what their cartridges claimed; which two standing
+# candidates no file is both refuse the file, and whether its bytes prove them;
+# which of those that stand each line of refinement keeps; and which of the kept
+# a host that cannot ask takes. The content is one byte, so a rule of at least
+# one byte is met and a rule of at least two is not.
 def test_7124_detection_is_the_models():
     rows = _model_table()["detect"]
-    assert len(rows) == (9 + 81) * 2 * 4, "every rule, owner and claim set over both lists"
+    assert len(rows) == (9 + 81 + 9) * 2 * 4, "every rule, owner and claim set over the three lists"
     content = b"x"
     rules = {
         "unruled": None,
@@ -128,12 +132,21 @@ def test_7124_detection_is_the_models():
             owners=[MediaUrn.from_string(u) for u in r["owners"]],
             claimed=[MediaUrn.from_string(u) for u in r["claims"]],
         )
-        survivors = surviving_candidates(content, candidates, verdict)
+        survivors = surviving_candidates(Content(content), candidates, verdict)
+        if isinstance(survivors, TwoKinds) or r["refusal"] is not None:
+            if not isinstance(survivors, TwoKinds) or r["refusal"] is None:
+                wrong.append(f"{r}: {survivors}")
+                continue
+            i, j = r["refusal"]
+            if (survivors.first is not candidates[i].urn or survivors.second is not candidates[j].urn
+                    or survivors.proven != r["proven"][i]):
+                wrong.append(f"{r}: refused {survivors}")
+            continue
         stands = [any(s is c.urn for s in survivors) for c in candidates]
         if stands != r["stands"]:
             wrong.append(f"{r}: stands {stands}")
             continue
-        kept = settle(survivors, ValueAdapterRegistry(), content)
+        kept = settle(survivors, ValueAdapterRegistry(), Content(content))
         most_specific = [s.to_string() in kept for s in survivors]
         if most_specific != r["most_specific"] or len(kept) != sum(r["most_specific"]):
             wrong.append(f"{r}: kept {kept}")
@@ -142,4 +155,22 @@ def test_7124_detection_is_the_models():
         expected = None if r["primary"] is None else kept[r["primary"]]
         if primary != expected:
             wrong.append(f"{r}: primary {primary}")
+    assert not wrong, f"{len(wrong)} of {len(rows)} row(s) differ from the model, e.g.\n  " + "\n  ".join(wrong[:8])
+
+
+# TEST7330: media URNs are put in the model's structural order, read from what
+# they say and never from their text: every pair of the media space, and two
+# URNs whose text sorts the other way from their keys, compare as the model
+# orders them.
+def test_7330_structural_order_is_the_models():
+    rows = _model_table()["media_order"]
+    assert rows, "the model's table has no media_order rows"
+    names = {-1: "lt", 0: "eq", 1: "gt"}
+    wrong = []
+    for r in rows:
+        a = MediaUrn.from_string(r["a"])
+        b = MediaUrn.from_string(r["b"])
+        got = names[a.structural_cmp(b)]
+        if got != r["order"]:
+            wrong.append(f"{a} vs {b}: model {r['order']}, got {got}")
     assert not wrong, f"{len(wrong)} of {len(rows)} row(s) differ from the model, e.g.\n  " + "\n  ".join(wrong[:8])

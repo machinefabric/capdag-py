@@ -25,7 +25,7 @@ from capdag.input_resolver import (
     should_exclude_dir,
 )
 from capdag.input_resolver.adapters.registry import MediaAdapterRegistry
-from capdag.input_resolver.detection import FileMediaCandidate, _consult, surviving_candidates
+from capdag.input_resolver.detection import Content, FileMediaCandidate, _consult, surviving_candidates
 from capdag.input_resolver.path_resolver import resolve_file
 from capdag.input_resolver.value_adapter import ValueAdapter, ValueAdapterError
 from capdag.input_resolver.value_adapter_registry import ValueAdapterRegistry
@@ -580,7 +580,7 @@ async def test_1318_adapters_for_candidates_returns_every_owning_adapter(tmp_pat
     invoker = _ClaimsOne(record.to_string())
     verdict = await _consult(Path("doc.json"), candidates, registry, invoker)
     assert invoker.calls == 1, "the cartridge is asked once"
-    assert surviving_candidates(b'{"a": 1}', candidates, verdict) == [record], (
+    assert surviving_candidates(Content(b'{"a": 1}'), candidates, verdict) == [record], (
         "the list candidate is owned and unclaimed, so only the claimed record stands"
     )
 
@@ -685,7 +685,7 @@ def test_1984_settle_asks_no_value_adapter_of_binary_content():
     )
     survivor = MediaUrn.from_string("media:enc=utf8;fmt=json")
 
-    assert settle([survivor], adapters, bytes([0xFF, 0xFE, 0x00])) == [survivor.to_string()]
+    assert settle([survivor], adapters, Content(bytes([0xFF, 0xFE, 0x00]))) == [survivor.to_string()]
 
     refined = MediaUrn.from_string("media:enc=utf8;fmt=json;refined")
-    assert settle([survivor], adapters, b"x") == [refined.to_string()]
+    assert settle([survivor], adapters, Content(b"x")) == [refined.to_string()]
