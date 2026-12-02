@@ -636,17 +636,30 @@ class LiveCapFab:
         return ending
 
     async def sync_from_cap_urns(self, cap_urns: List[str], registry) -> None:
-        """Rebuild the graph from cap URN strings using the registry cache,
-        each node marked with the bookends it ends on, read from the registry
-        as the whole fabric's graph reads them (:meth:`bookends_in`), whatever
+        """Rebuild the graph from cap URN strings using the registry, each
+        node marked with the bookends it ends on, read from the registry as
+        the whole fabric's graph reads them (:meth:`bookends_in`), whatever
         the cache holds. When they cannot be had, the registry's error is
-        raised. Mirrors Rust ``LiveCapFab::sync_from_cap_urns``."""
+        raised.
+
+        A definition the cache does not hold is fetched before the graph is
+        built, every one at once, and the fetch writes it to the cache, so
+        this graph holds it and a later one finds it cached. A cap the fabric
+        manifest defines no definition of is dropped, said once; a fetch that
+        fails otherwise raises. Mirrors Rust
+        ``LiveCapFab::sync_from_cap_urns``."""
+        import asyncio
+        import logging
+        from capdag.fabric.registry import NotFoundError
+        from capdag.standard.caps import identity_urn
+
         self.clear()
 
         all_caps = await registry.get_cached_caps()
 
-        from capdag.standard.caps import identity_urn
-
+        # Each advertised cap, in the order advertised: its definition when
+        # the cache holds it, else None and the URN to fetch it by.
+        advertised = []
         for cap_urn_str in cap_urns:
             cap_urn = CapUrn.from_string(cap_urn_str)
 
@@ -657,8 +670,29 @@ class LiveCapFab:
                 (registry_cap for registry_cap in all_caps if cap_urn.is_equivalent(registry_cap.urn)),
                 None,
             )
-            if matching_cap is not None:
-                self.add_cap(matching_cap)
+            advertised.append((cap_urn_str, matching_cap))
+
+        to_fetch = [raw for raw, held in advertised if held is None]
+        fetched = dict(zip(
+            to_fetch,
+            await asyncio.gather(*(registry.get_cap(raw) for raw in to_fetch), return_exceptions=True),
+        ))
+
+        for raw, held in advertised:
+            if held is not None:
+                self.add_cap(held)
+                continue
+            result = fetched[raw]
+            if isinstance(result, NotFoundError):
+                logging.getLogger(__name__).warning(
+                    "[LiveCapFab] dropped: the cartridge advertises '%s', a cap the fabric defines no definition of (%s)",
+                    raw,
+                    result,
+                )
+                continue
+            if isinstance(result, BaseException):
+                raise result
+            self.add_cap(result)
 
         self._refresh_bookends(await self.bookends_in(registry))
 

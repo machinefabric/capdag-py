@@ -2558,6 +2558,14 @@ class FabricRegistry:
                 self.cached_caps[urn] = cap
                 self.manifest.caps[urn] = cap.version
 
+    def list_cap_in_manifest_for_test(self, urn: str, defver: int) -> None:
+        """Name a cap in the manifest without caching it: a test registry then
+        fetches it from the registry's location when it is first needed (test
+        helper)."""
+        normalized = normalize_cap_urn(urn)
+        with self.cache_lock:
+            self.manifest.caps[normalized] = defver
+
     def list_media_in_manifest_for_test(self, urn: str, defver: int) -> None:
         """Name a media definition in the manifest without caching it: a test
         registry then fetches it from the registry's location when it is

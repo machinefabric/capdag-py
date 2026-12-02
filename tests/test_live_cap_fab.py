@@ -757,6 +757,46 @@ async def test_7286_a_synced_graph_plans_from_a_file_type_the_cache_does_not_hol
     assert reached == [str(_media(output_urn))], "a draft is rendered as text"
 
 
+# TEST7434: a rebuild fetches every advertised cap's definition the cache does not hold before it builds the graph, and the fetch writes it to the cache: the graph holds the cap, its cache file is there for the next run, and a cap the manifest defines no definition of is dropped.
+@pytest.mark.asyncio
+async def test_7434_a_rebuild_fetches_and_caches_the_definitions_it_lacks():
+    import json
+
+    from capdag.fabric.cache import entry_path, key_hash
+    from capdag.fabric.registry import FabricRegistry as Registry, RegistryConfig, StoredMediaDef, normalize_cap_urn
+    from capdag.standard.caps import identity_urn
+    from tests.stub_registry import Answer, StubRegistry
+
+    input_urn = "media:enc=utf8;fetch-7434-in"
+    output_urn = "media:enc=utf8;fetch-7434-out"
+    fetched = _make_test_cap(input_urn, output_urn, "fetch-7434", "Fetched")
+    fetched.version = 1
+    unknown = _make_test_cap(input_urn, output_urn, "unknown-7434", "Unknown")
+    normalized = normalize_cap_urn(str(fetched.urn))
+    cap_path = f"/caps/{key_hash(normalized)}/1.json"
+    body = json.dumps(fetched.to_dict()).encode("utf-8")
+
+    def answer(path: str) -> Answer:
+        return Answer(body=body) if path == cap_path else Answer(status=404)
+
+    async with StubRegistry(answer) as stub:
+        registry = Registry.new_for_test_with_config(RegistryConfig().with_anchor(stub.anchor))
+        for media_urn in (input_urn, output_urn):
+            registry.add_spec(StoredMediaDef(urn=media_urn, media_type="text/plain", title=media_urn, version=1))
+        registry.list_cap_in_manifest_for_test(str(fetched.urn), 1)
+        cache_file = entry_path(registry.cache_dir, "caps", normalized, 1)
+        cache_file.unlink(missing_ok=True)
+
+        graph = LiveCapFab()
+        await graph.sync_from_cap_urns([str(identity_urn()), str(fetched.urn), str(unknown.urn)], registry)
+
+    try:
+        assert len(graph._edges) == 1, "the fetched cap is in the graph, the one the manifest does not define is dropped"
+        assert cache_file.is_file(), f"the fetched definition is in the cache for the next run: {cache_file}"
+    finally:
+        cache_file.unlink(missing_ok=True)
+
+
 # TEST7277: A patch cap's edge gives what it was sent with its change, not its declared output: JSON to YAML sent a JSON list of records file gives a YAML list of records, no file, which the save of a YAML list of records takes
 def test_7277_a_patch_edge_gives_what_it_was_sent_with_its_change():
     source = _media("media:enc=utf8;ext=json;fmt=json;list;record")
