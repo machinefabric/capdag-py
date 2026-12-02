@@ -1103,99 +1103,129 @@ def load_pinned_entries(cache_dir: Path, manifest: "Manifest") -> PinnedEntries:
 FILE_MEDIA_FETCHES_AT_ONCE = 16
 
 
-def derive_file_types(manifest: Manifest) -> List[Tuple[str, int]]:
-    """The media definitions of ``manifest`` that are file types: those whose
-    URN carries the ``ext=`` file-type tag, each with its pinned defver, in
-    URN order. A manifest entry that is no media URN is a FileTypesError
-    naming the manifest version and the entry."""
+@dataclass(frozen=True)
+class MediaIndex:
+    """What the media definitions of a manifest are, worked out from their
+    URNs: its file types (definitions whose URN carries the ``ext=`` file-type
+    tag) and its live feeds (definitions in the live reference family, whose
+    URN carries the ``live`` marker), each a definition's URN with its pinned
+    defver, in URN order. A definition is a file type when it lists
+    extensions, and every definition that lists extensions carries an ``ext``
+    value, so reading only these drops none. No cap names a live feed, so only
+    the manifest can say which they are. Mirrors Rust ``MediaIndex``."""
+
+    file_types: List[Tuple[str, int]]
+    live_feeds: List[Tuple[str, int]]
+
+
+def derive_media_index(manifest: Manifest) -> MediaIndex:
+    """The :class:`MediaIndex` of ``manifest``, worked out by parsing every
+    media URN it names, once each. A manifest entry that is no media URN is a
+    ParseError naming the manifest version and the entry: neither list could
+    be told without it. Mirrors Rust ``derive_media_index``."""
     file_types: List[Tuple[str, int]] = []
+    live_feeds: List[Tuple[str, int]] = []
     for urn, defver in manifest.media.items():
         try:
             parsed = MediaUrn.from_string(urn)
         except Exception as e:
-            raise FileTypesError(
+            raise ParseError(
                 f"manifest v{manifest.version} names '{urn}' as a media definition, "
                 f"and it is no media URN: {e}"
             ) from e
         if parsed.get_tag("ext") is not None:
             file_types.append((urn, defver))
+        if parsed.is_live_feed():
+            live_feeds.append((urn, defver))
     file_types.sort()
-    return file_types
+    live_feeds.sort()
+    return MediaIndex(file_types=file_types, live_feeds=live_feeds)
+
+
+def _pairs(data: Dict[str, Any], field: str) -> List[Tuple[str, int]]:
+    """The ``[URN, defver]`` pairs of ``field`` of a kept media index."""
+    pairs = data[field]
+    if not isinstance(pairs, list):
+        raise ValueError(f"field `{field}` is not an array: {pairs!r}")
+    out: List[Tuple[str, int]] = []
+    for pair in pairs:
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not isinstance(pair[0], str)
+            or not isinstance(pair[1], int)
+            or isinstance(pair[1], bool)
+            or pair[1] < 0
+        ):
+            raise ValueError(f"field `{field}` holds {pair!r}, which is no [URN, defver] pair")
+        out.append((pair[0], pair[1]))
+    return out
 
 
 @dataclass(frozen=True)
-class KeptFileTypes:
-    """The file types a manifest names, as they are kept beside it
-    (:data:`cache.FILE_TYPES_FILE`): worked out from the manifest file whose
-    bytes hash to ``manifest_sha256``. On disk ``file_types`` is a list of
-    ``[URN, defver]`` pairs."""
+class KeptMediaIndex:
+    """The media index of a manifest, as it is kept beside it
+    (:data:`cache.MEDIA_INDEX_FILE`): worked out from the manifest file whose
+    bytes hash to ``manifest_sha256``. On disk ``file_types`` and
+    ``live_feeds`` are lists of ``[URN, defver]`` pairs. Mirrors Rust
+    ``KeptMediaIndex``."""
 
     manifest_sha256: str
-    file_types: List[Tuple[str, int]]
+    index: MediaIndex
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "manifest_sha256": self.manifest_sha256,
-            "file_types": [[urn, defver] for urn, defver in self.file_types],
+            "file_types": [[urn, defver] for urn, defver in self.index.file_types],
+            "live_feeds": [[urn, defver] for urn, defver in self.index.live_feeds],
         }
 
     @classmethod
-    def from_dict(cls, data: Any) -> "KeptFileTypes":
+    def from_dict(cls, data: Any) -> "KeptMediaIndex":
         if not isinstance(data, dict):
-            raise ValueError(f"kept file types are not an object: {data!r}")
+            raise ValueError(f"a kept media index is not an object: {data!r}")
         manifest_sha256 = data["manifest_sha256"]
         if not isinstance(manifest_sha256, str):
             raise ValueError(f"field `manifest_sha256` is not a string: {manifest_sha256!r}")
-        pairs = data["file_types"]
-        if not isinstance(pairs, list):
-            raise ValueError(f"field `file_types` is not an array: {pairs!r}")
-        file_types: List[Tuple[str, int]] = []
-        for pair in pairs:
-            if (
-                not isinstance(pair, list)
-                or len(pair) != 2
-                or not isinstance(pair[0], str)
-                or not isinstance(pair[1], int)
-                or isinstance(pair[1], bool)
-                or pair[1] < 0
-            ):
-                raise ValueError(f"field `file_types` holds {pair!r}, which is no [URN, defver] pair")
-            file_types.append((pair[0], pair[1]))
-        return cls(manifest_sha256=manifest_sha256, file_types=file_types)
+        return cls(
+            manifest_sha256=manifest_sha256,
+            index=MediaIndex(file_types=_pairs(data, "file_types"), live_feeds=_pairs(data, "live_feeds")),
+        )
 
 
-def file_types_of(
+def media_index_of(
     cache_dir: Path, manifest_file: Optional[Path], manifest: Manifest
-) -> List[Tuple[str, int]]:
-    """The file types of ``manifest``, in the cache folder ``cache_dir`` of
-    its version. ``manifest_file`` is the cached manifest file ``manifest``
-    was read from, ``None`` for a manifest made in memory.
+) -> MediaIndex:
+    """The media index of ``manifest`` (:class:`MediaIndex`), in the cache
+    folder ``cache_dir`` of its version. ``manifest_file`` is the cached
+    manifest file ``manifest`` was read from, ``None`` for a manifest made in
+    memory.
 
-    Working them out parses every media URN the manifest names (32,890 in
-    manifest 13), which a command that reads a file would otherwise pay on
-    every run. So they are kept beside the manifest file, with the hash of
-    its bytes, and read back while that file is unchanged; a manifest fetched
-    again has other bytes and its file types are worked out afresh. Kept file
-    types that cannot be read are a CacheError naming their file. A manifest
-    with no file keeps nothing."""
+    Working it out parses every media URN the manifest names (32,933 in
+    manifest 19), which a command that reads a file or plans from a live feed
+    would otherwise pay on every run. So it is kept beside the manifest file,
+    with the hash of its bytes, and read back while that file is unchanged; a
+    manifest fetched again has other bytes and its index is worked out afresh.
+    A kept index that cannot be read is a CacheError naming its file. A
+    manifest with no file keeps nothing. Mirrors Rust ``media_index_of``."""
     if manifest_file is None:
-        return derive_file_types(manifest)
+        return derive_media_index(manifest)
     try:
         data = manifest_file.read_bytes()
     except OSError as e:
         raise CacheError(f"the cached manifest {manifest_file} cannot be read: {e}") from e
     manifest_sha256 = hashlib.sha256(data).hexdigest()
-    kept_file = cache_dir / cache.FILE_TYPES_FILE
-    kept = cache.read_entry(kept_file, "file types", KeptFileTypes.from_dict)
+    kept_file = cache_dir / cache.MEDIA_INDEX_FILE
+    kept = cache.read_entry(kept_file, "media index", KeptMediaIndex.from_dict)
     if kept is not None and kept.manifest_sha256 == manifest_sha256:
-        return list(kept.file_types)
-    file_types = derive_file_types(manifest)
+        return kept.index
+    index = derive_media_index(manifest)
     cache.store_entry(
         kept_file,
-        KeptFileTypes(manifest_sha256=manifest_sha256, file_types=file_types).to_dict(),
-        "file types",
+        KeptMediaIndex(manifest_sha256=manifest_sha256, index=index).to_dict(),
+        "media index",
     )
-    return file_types
+    return index
 
 
 # =============================================================================
@@ -1300,11 +1330,19 @@ class FabricRegistry:
         # pair via the manifest before fetching.
         self.manifest_version = manifest_version
         self.manifest = manifest if manifest is not None else Manifest.empty(manifest_version)
-        #: The cached manifest file ``manifest`` was read from: the file
-        #: types it names are kept beside it (:func:`file_types_of`). ``None``
-        #: for a manifest made in memory, and once a test helper has changed
+        #: The cached manifest file ``manifest`` was read from: its media
+        #: index is kept beside it (:func:`media_index_of`). ``None`` for a
+        #: manifest made in memory, and once a test helper has changed
         #: ``manifest``'s media.
         self.manifest_file = manifest_file
+        #: ``manifest``'s media index (its file types and its live feeds),
+        #: once it has been read: it is read once for the manifest this
+        #: registry is pinned at, and forgotten only when a test helper
+        #: changes that manifest's media. Guarded by ``cache_lock``.
+        self._media_index: Optional[MediaIndex] = None
+        #: How many times ``_media_index`` was read from the manifest: what a
+        #: test counts to tell that the manifest's media are read once.
+        self.media_index_reads = 0
 
         self.cache_lock = threading.Lock()
         self._offline = False
@@ -2095,18 +2133,14 @@ class FabricRegistry:
         from the manifest's media listing, never the cache alone: no cap names
         a live reference, so nothing else loads them. Each definition is had
         through :meth:`get_media_def`. ``(reference_urn, content_urn, title)``
-        triples, sorted by reference. A live definition without a content
-        pairing is a fabric defect and an error. Mirrors Rust
-        ``live_source_defs``."""
+        triples, sorted by reference. The live feeds are read from the
+        manifest's media index, read once for the manifest
+        (:meth:`_media_index_locked`): asking again parses none of the
+        manifest's media URNs. A live definition without a content pairing is
+        a fabric defect and an error, and so is a manifest entry that is no
+        media URN. Mirrors Rust ``live_source_defs``."""
         with self.cache_lock:
-            published = list(self.manifest.media)
-        live: List[str] = []
-        for urn in published:
-            try:
-                if MediaUrn.from_string(urn).is_live_feed():
-                    live.append(urn)
-            except Exception:
-                continue
+            live = [urn for urn, _ in self._media_index_locked().live_feeds]
         defs: List[Tuple[str, str, str]] = []
         for urn in live:
             spec = await self.get_media_def(urn)
@@ -2126,6 +2160,25 @@ class FabricRegistry:
             defs.append((spec.urn, content, spec.title))
         return sorted(defs)
 
+    def _media_index_locked(self) -> MediaIndex:
+        """The pinned manifest's media index (:class:`MediaIndex`), with
+        ``cache_lock`` held: read from it the first time it is asked for
+        (:func:`media_index_of`, which keeps it beside the manifest file), and
+        from memory after. Mirrors Rust ``FabricRegistry::media_index``."""
+        if self._media_index is None:
+            self.media_index_reads += 1
+            self._media_index = media_index_of(self.cache_dir, self.manifest_file, self.manifest)
+        return self._media_index
+
+    def _manifest_media_changed_locked(self) -> None:
+        """After a test helper changed the pinned manifest's media, with
+        ``cache_lock`` held: the manifest is no longer the file it was read
+        from, and what was read from its media (the media index and the file
+        media loaded by it) is no longer its own."""
+        self.manifest_file = None
+        self._media_index = None
+        self._file_media = None
+
     async def _file_media_index(self) -> Dict[str, List[StoredMediaDef]]:
         with self.cache_lock:
             loaded = self._file_media
@@ -2136,7 +2189,7 @@ class FabricRegistry:
                 loaded = self._file_media
                 if loaded is not None:
                     return loaded
-                file_types = file_types_of(self.cache_dir, self.manifest_file, self.manifest)
+                file_types = self._media_index_locked().file_types
                 defs: List[StoredMediaDef] = []
                 missing: List[Tuple[str, int]] = []
                 for urn, defver in file_types:
@@ -2466,8 +2519,7 @@ class FabricRegistry:
         normalized = normalize_media_urn(urn)
         with self.cache_lock:
             self.manifest.media[normalized] = defver
-            # The manifest is no longer the file it was read from.
-            self.manifest_file = None
+            self._manifest_media_changed_locked()
 
     def add_spec(self, spec: StoredMediaDef) -> None:
         """Insert a media def directly into the in-memory cache (test helper),
@@ -2484,8 +2536,7 @@ class FabricRegistry:
                 spec.version = self.manifest_version
             self.cached_specs[normalized] = spec
             self.manifest.media[normalized] = spec.version
-            # The manifest is no longer the file it was read from.
-            self.manifest_file = None
+            self._manifest_media_changed_locked()
 
     def display_alias_for_urn(self, urn: str) -> Optional[str]:
         """Reverse-resolve a cap or media URN to its display alias name.
