@@ -78,7 +78,7 @@ from capdag.standard.caps import CAP_IDENTITY, CAP_DISCARD, CAP_ADAPTER_SELECTIO
 TEST_MANIFEST = '{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:test","title":"Test","aliases":["test"]}]}]}'
 
 # Valid manifest with explicit identity and one additional cap for tests that need parsed CapManifest
-VALID_MANIFEST = '{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases":["identity"]},{"urn":"cap:in=\\"media:void\\";test;out=\\"media:void\\"","title":"Test","aliases":["test"]}]}]}'
+VALID_MANIFEST = '{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases":["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The input data, unchanged"}]},{"urn":"cap:in=\\"media:void\\";test;out=\\"media:void\\"","title":"Test","aliases":["test"]}]}]}'
 
 
 # =============================================================================
@@ -216,7 +216,7 @@ def test_249_raw_handler():
             req.emitter().emit_cbor(data)
         def metadata(self): return OpMetadata.builder("EchoOp").build()
 
-    runtime = CartridgeRuntime(TEST_MANIFEST.encode('utf-8'))
+    runtime = CartridgeRuntime.with_manifest(_defined_caps(["cap:raw"]))
     runtime.register_op("cap:raw", EchoOp)
 
     factory = runtime.find_handler("cap:raw")
@@ -299,7 +299,7 @@ def test_293_cartridge_runtime_handler_registration():
             req.emitter().emit_cbor(b"transformed")
         def metadata(self): return OpMetadata.builder("TransformOp").build()
 
-    runtime = CartridgeRuntime(TEST_MANIFEST.encode("utf-8"))
+    runtime = CartridgeRuntime.with_manifest(_defined_caps(["cap:json-echo", "cap:transform"]))
     runtime.register_op("cap:json-echo", JsonEchoOp)
     runtime.register_op("cap:transform", TransformOp)
 
@@ -322,7 +322,7 @@ def test_253_handler_is_send_sync():
             received.append(b"done")
         def metadata(self): return OpMetadata.builder("EmitAndRecordOp").build()
 
-    runtime = CartridgeRuntime(TEST_MANIFEST.encode('utf-8'))
+    runtime = CartridgeRuntime.with_manifest(_defined_caps(["cap:threaded"]))
     runtime.register_op("cap:threaded", EmitAndRecordOp)
 
     factory = runtime.find_handler("cap:threaded")
@@ -479,7 +479,7 @@ def test_270_multiple_handlers():
             req.emitter().emit_cbor(self.tag)
         def metadata(self): return OpMetadata.builder("EchoTagOp").build()
 
-    runtime = CartridgeRuntime(TEST_MANIFEST.encode('utf-8'))
+    runtime = CartridgeRuntime.with_manifest(_defined_caps(["cap:alpha", "cap:beta", "cap:gamma"]))
     runtime.register_op("cap:alpha", lambda: EchoTagOp(b"a"))
     runtime.register_op("cap:beta", lambda: EchoTagOp(b"b"))
     runtime.register_op("cap:gamma", lambda: EchoTagOp(b"g"))
@@ -569,9 +569,11 @@ def create_test_manifest(name: str, version: str, description: str, caps: list) 
     from capdag.cap.definition import Cap
     from capdag.urn.cap_urn import CapUrn
 
+    from capdag.standard.caps import identity_cap
+
     all_caps = list(caps)
     if not any(cap.urn_string() == CAP_IDENTITY for cap in all_caps):
-        all_caps.insert(0, Cap(CapUrn.from_string(CAP_IDENTITY), "Identity", ["identity"]))
+        all_caps.insert(0, identity_cap())
     return CapManifest(
         name=name,
         version=version, channel="release",
@@ -579,6 +581,27 @@ def create_test_manifest(name: str, version: str, description: str, caps: list) 
             description=description,
         cap_groups=[default_group(all_caps)],
     )
+
+
+def _defined_caps(cap_urns: list) -> CapManifest:
+    """A manifest whose caps besides identity are `cap_urns`, each taking its
+    `in=` and declaring its `out=` as one required value (no output when
+    `out=` is void)."""
+    from capdag.cap.definition import Cap, CapArg, CapOutput, StdinSource
+    from capdag.urn.cap_urn import CapUrn
+    from capdag.urn.media_urn import MediaUrn
+
+    void = MediaUrn.from_string("media:void")
+    caps = []
+    for i, cap_urn in enumerate(cap_urns):
+        urn = CapUrn.from_string(cap_urn)
+        cap = Cap(urn, f"Defined {i}", [f"defined-{i}"])
+        if not MediaUrn.from_string(str(urn.in_spec())).is_equivalent(void):
+            cap.add_arg(CapArg(str(urn.in_spec()), "input", True, [StdinSource(str(urn.in_spec()))]))
+        if not MediaUrn.from_string(str(urn.out_spec())).is_equivalent(void):
+            cap.add_output(CapOutput(str(urn.out_spec()), "output", "What it makes"))
+        caps.append(cap)
+    return create_test_manifest("Defined", "1.0.0", "Test", caps)
 
 
 # TEST336: Single file-path arg with stdin source reads file and passes bytes to handler
@@ -1834,7 +1857,7 @@ def test_6757_handler_ties_go_to_first_registered():
 
     for first, second in [(x, y), (y, x)]:
         for _ in range(64):
-            runtime = CartridgeRuntime.with_manifest_json(VALID_MANIFEST)
+            runtime = CartridgeRuntime.with_manifest(_defined_caps([first, second]))
             runtime.register_op_type(first, NoopOp)
             runtime.register_op_type(second, NoopOp)
             found = runtime.find_handler_with_pattern("cap:op")

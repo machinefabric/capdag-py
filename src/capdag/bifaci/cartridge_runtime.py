@@ -80,7 +80,7 @@ from capdag.bifaci.stats import (
     TerminatedFlows,
 )
 from capdag.cap.caller import CapArgumentValue
-from capdag.cap.definition import ArgSource, Cap, CapArg, CliFlagSource, OUTPUT_CARRIES_INPUT
+from capdag.cap.definition import ArgSource, Cap, CapArg, CapOutput, CliFlagSource, OUTPUT_CARRIES_INPUT
 from capdag.urn.cap_urn import CapEffect, CapUrn, CapUrnError as CapUrnParseError
 from capdag.bifaci.manifest import CapManifest
 from capdag.urn.media_urn import MediaUrn, MediaUrnError, MEDIA_FILE_PATH, MEDIA_IDENTITY, MEDIA_VOID
@@ -2209,7 +2209,7 @@ class _ResponseOutput:
     #: the main one — what its STREAM_START names.
     urn: MediaUrn
     #: What a failure names the output by: its declared name, or its media URN
-    #: for a cap served without a definition.
+    #: for the void `out=` of a cap that declares no output.
     name: str
     #: Whether the cap requires this output. When the handler returns without
     #: writing to it, a required sequence is sent empty (a sequence of no
@@ -2245,19 +2245,24 @@ class ResponseOutputs:
     def for_cap(
         cls,
         cap_urn: str,
-        manifest: Optional[CapManifest],
+        definition: Cap,
+        implementation: str,
         open: Callable[[str], Any],
     ) -> "ResponseOutputs":
-        """The outputs of `cap_urn` as `manifest` defines it.
+        """The outputs of `cap_urn` as `definition` declares them: the
+        definition the runtime serves the request's cap with
+        (`_definition_for`), the runtime's own for its built-in caps and the
+        manifest's for every other. `implementation` is what a failure names
+        the cartridge by.
 
         `open` builds one stream from the default label its STREAM_START
         carries. The main output's default is the label the cap URN's effect
         derives (`derive_response_media`) and it names no output; another
         output's is its own media URN, or the cap's declared input when it
         carries the input, and it names itself. Each stream holds what its
-        handler states of it to its `LabelRule`. A cap served without a
-        definition in the manifest (a built-in the cartridge did not
-        advertise) answers on the one output its URN states.
+        handler states of it to its `LabelRule`. A cap whose `out=` is void
+        has no output: its main stream exists for progress and logs, and is
+        never opened on the handler's behalf.
         """
         try:
             cap = CapUrn.from_string(cap_urn)
@@ -2272,26 +2277,30 @@ class ResponseOutputs:
                     f"cap '{cap_urn}' declares an output that is not a media URN ('{urn}'): {e}"
                 )
 
-        definition = None
-        if manifest is not None:
-            definition = next((c for c in manifest.all_caps() if c.urn == cap), None)
-        declared_main = definition.main_output() if definition is not None else None
+        declared_main = definition.main_output()
         out_spec = str(cap.out_spec())
         out_is_void = parse(out_spec).is_equivalent(parse(MEDIA_VOID))
+        stream = open(derive_response_media(cap_urn)).with_label_rule(LabelRule.for_main_output(cap))
 
-        main_urn = declared_main.media_urn if declared_main is not None else out_spec
-        main = _ResponseOutput(
-            urn=parse(main_urn),
-            name=declared_main.name if declared_main is not None else main_urn,
-            # A cap whose `out=` is void has no output: its stream exists for
-            # progress and logs, and is never opened on the handler's behalf.
-            required=not out_is_void and not (declared_main is not None and declared_main.optional),
-            is_sequence=declared_main.is_sequence if declared_main is not None else False,
-            stream=open(derive_response_media(cap_urn)).with_label_rule(LabelRule.for_main_output(cap)),
-        )
+        if declared_main is not None:
+            main = _ResponseOutput(
+                urn=parse(declared_main.media_urn),
+                name=declared_main.name,
+                required=not declared_main.optional,
+                is_sequence=declared_main.is_sequence,
+                stream=stream,
+            )
+        elif out_is_void:
+            main = _ResponseOutput(
+                urn=parse(out_spec), name=out_spec, required=False, is_sequence=False, stream=stream,
+            )
+        else:
+            raise HandlerError(
+                f"the definition of cap '{definition.urn_string()}' declares no output for its out= '{out_spec}'"
+            )
 
         others: List[_ResponseOutput] = []
-        for output in (definition.get_outputs() if definition is not None else []):
+        for output in definition.get_outputs():
             if output is declared_main:
                 continue
             urn = parse(output.media_urn)
@@ -2306,7 +2315,6 @@ class ResponseOutputs:
                 is_sequence=output.is_sequence,
                 stream=open(label).naming_output(output.media_urn).with_label_rule(rule),
             ))
-        implementation = manifest.name if manifest is not None else "the cartridge"
         return cls(cap_urn, implementation, main, others)
 
     @classmethod
@@ -3438,10 +3446,14 @@ class DiscardOp(Op):
 
 
 class AdapterSelectionOp(Op):
-    """Default adapter-selection handler — drains input, returns empty END (no match).
+    """Default adapter-selection handler — drains input and claims nothing,
+    ending with an empty END.
 
-    Cartridges that inspect file content override this with a handler that
-    returns {"media_urns": [...]}.
+    The cap's output is optional, and an empty END (the output not fired) is
+    the one way to say "no claim". Cartridges that inspect file content
+    override this with a handler that answers {"media_urns": [...]}, naming at
+    least one claim; a stream with no body or an empty media_urns is an error
+    to the host.
     """
 
     async def perform(self, dry: DryContext, wet: WetContext) -> None:
@@ -3462,7 +3474,7 @@ class AdapterSelectionOp(Op):
 
     def metadata(self) -> OpMetadata:
         return OpMetadata.builder("AdapterSelectionOp") \
-            .description("Default adapter selection — returns empty END (no match)") \
+            .description("Default adapter selection — claims nothing, ending with an empty END") \
             .build()
 
 
@@ -4310,6 +4322,90 @@ def spawn_frame_reader(
     return FrameFeed(thread, items, stopped)
 
 
+_RUNTIME_DEFINITIONS: Optional[List[Cap]] = None
+
+
+def _runtime_definitions() -> List[Cap]:
+    """The definitions of the caps the runtime serves itself — identity,
+    discard and adapter selection — which it holds whether or not a manifest
+    declares them."""
+    global _RUNTIME_DEFINITIONS
+    if _RUNTIME_DEFINITIONS is None:
+        from capdag.standard.caps import identity_cap, discard_cap, adapter_selection_cap
+        _RUNTIME_DEFINITIONS = [identity_cap(), discard_cap(), adapter_selection_cap()]
+    return _RUNTIME_DEFINITIONS
+
+
+def _definition_for(manifest: Optional[CapManifest], cap: CapUrn) -> Optional[Cap]:
+    """The definition `cap` is served with: the runtime's own for one of its
+    built-in caps, else the manifest's. None for a cap with neither, which no
+    handler serves."""
+    for definition in _runtime_definitions():
+        if definition.urn.is_equivalent(cap):
+            return definition
+    if manifest is not None:
+        for definition in manifest.all_caps():
+            if definition.urn.is_equivalent(cap):
+                return definition
+    return None
+
+
+def _implementation_name(manifest: Optional[CapManifest]) -> str:
+    """What a failure names the cartridge by: its manifest's name."""
+    return manifest.name if manifest is not None else "the cartridge"
+
+
+def _output_contract(output: CapOutput) -> str:
+    """An output's contract, as a person reads it."""
+    return "'{}' ({}), {} {}{}".format(
+        output.name,
+        output.media_urn,
+        "optional" if output.optional else "required",
+        "as a sequence" if output.is_sequence else "as one value",
+        ", carrying the input" if output.carries == OUTPUT_CARRIES_INPUT else "",
+    )
+
+
+def _another_output_contract(own: Cap, declared: Cap) -> Optional[str]:
+    """Why `declared`, a manifest's definition of one of the runtime's
+    built-in caps, does not have the output contract of `own`, the
+    runtime's: None when it does."""
+    def same_urn(a: str, b: str) -> bool:
+        try:
+            return MediaUrn.from_string(a).is_equivalent(MediaUrn.from_string(b))
+        except Exception:
+            return False
+
+    for output in own.get_outputs():
+        found = next((d for d in declared.get_outputs() if same_urn(d.media_urn, output.media_urn)), None)
+        if found is None:
+            return f"without the output {_output_contract(output)}"
+        if (found.optional != output.optional or found.is_sequence != output.is_sequence
+                or found.carries != output.carries):
+            return (f"with the output {_output_contract(found)}, "
+                    f"where the runtime serves it as {_output_contract(output)}")
+    for extra in declared.get_outputs():
+        if not any(same_urn(o.media_urn, extra.media_urn) for o in own.get_outputs()):
+            return f"with the output {_output_contract(extra)}, which the runtime's definition does not have"
+    return None
+
+
+def _refuse_another_built_in_contract(manifest: CapManifest) -> None:
+    """Refuse a manifest that declares one of the runtime's built-in caps with
+    another output contract than the runtime serves it with, naming the cap
+    and the output."""
+    for own in _runtime_definitions():
+        for declared in manifest.all_caps():
+            if not declared.urn.is_equivalent(own.urn):
+                continue
+            why = _another_output_contract(own, declared)
+            if why is not None:
+                raise ValueError(
+                    f"the manifest of '{manifest.name}' declares the runtime's cap '{own.urn_string()}' "
+                    f"{why}; the runtime serves it with its own definition"
+                )
+
+
 class CartridgeRuntime:
     """The cartridge runtime that handles all I/O for cartridge binaries.
 
@@ -4388,6 +4484,8 @@ class CartridgeRuntime:
             self.manifest = CapManifest.from_dict(manifest_dict)
         except Exception:
             self.manifest = None
+        if self.manifest is not None:
+            _refuse_another_built_in_contract(self.manifest)
 
         # Auto-register standard handlers
         self._register_standard_caps()
@@ -4422,7 +4520,10 @@ class CartridgeRuntime:
         return cls(manifest_json.encode('utf-8'))
 
     def _register_standard_caps(self) -> None:
-        """Register the standard identity, discard, and adapter-selection handlers.
+        """Register the runtime's handlers for its built-in caps: identity,
+        discard and adapter selection, each served with the library's own
+        definition (``_runtime_definitions``) whether or not the manifest
+        declares it.
 
         Cartridge authors can override any by calling register_op() after construction.
         """
@@ -4525,13 +4626,19 @@ class CartridgeRuntime:
 
         The proved ranking chooses (``CapUrn.select``) among the registered
         caps that serve the request; of handlers that rank alike, the first
-        registered serves. Raises CapUrnParseError when ``cap_urn`` does not
-        parse. (matches Rust find_handler_with_pattern)"""
+        registered serves. Only a cap with a definition is served — the
+        runtime's own for its built-in caps, the manifest's for every other
+        (``_definition_for``): a handler registered for a cap with neither is
+        never chosen, and a request only it would serve has no handler.
+        Raises CapUrnParseError when ``cap_urn`` does not parse. (matches Rust
+        find_handler_with_pattern)"""
         request = CapUrn.from_string(cap_urn)
-        i = CapUrn.select([cap for cap, _ in self.handlers], request)
+        served = [(cap, factory) for cap, factory in self.handlers
+                  if _definition_for(self.manifest, cap) is not None]
+        i = CapUrn.select([cap for cap, _ in served], request)
         if i is None:
             return None
-        cap, factory = self.handlers[i]
+        cap, factory = served[i]
         return factory, cap.to_string()
 
     def run(self) -> None:
@@ -4671,7 +4778,8 @@ class CartridgeRuntime:
             # is a stream the handler may write to, and its data is not
             # printed.
             outputs = ResponseOutputs.for_cap(
-                cap.urn_string(), self.manifest, lambda label: CliStreamEmitter(default_label=label),
+                cap.urn_string(), cap, _implementation_name(self.manifest),
+                lambda label: CliStreamEmitter(default_label=label),
             )
             input_package = demux_multi_stream(frames)  # Uncredited: CLI mode has no wire peer.
             # No host: the person running the command decides for themselves
@@ -5038,7 +5146,14 @@ class CartridgeRuntime:
                         # broken cap declaration: fail the request, never fall
                         # back.
                         try:
-                            outputs = ResponseOutputs.for_cap(cap_urn, self.manifest, open_stream)
+                            # The handler was chosen for a cap with a
+                            # definition (find_handler_with_pattern): the one
+                            # its outputs are made from.
+                            definition = _definition_for(self.manifest, CapUrn.from_string(pattern))
+                            assert definition is not None, "a handler is chosen only for a cap with a definition"
+                            outputs = ResponseOutputs.for_cap(
+                                cap_urn, definition, _implementation_name(self.manifest), open_stream,
+                            )
                         except Exception as derive_err:
                             _log.error(
                                 f"response media derivation FAILED: cap={cap_urn} error={derive_err}",

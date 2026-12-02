@@ -11,6 +11,7 @@ from ops import DryContext, Op, OpMetadata, WetContext
 from capdag.bifaci.cartridge_runtime import (
     CartridgeRuntime,
     CliStreamEmitter,
+    _definition_for,
     HandlerError,
     NoPeerInvoker,
     PeerCall,
@@ -94,13 +95,38 @@ class _Recorder:
         self.limits = limits
 
 
-def _recorded_outputs(cap_urn: str, manifest):
-    """The outputs of `cap_urn` on streams that record every frame they send."""
+def _defined(cap_urn: str) -> CapManifest:
+    """A manifest whose one cap besides identity is `cap_urn`, taking its
+    `in=` and declaring its `out=` as one required value (no output when
+    `out=` is void)."""
+    urn = CapUrn.from_string(cap_urn)
+    void = MediaUrn.from_string("media:void")
+    cap = Cap(urn, "Defined", ["defined"])
+    if not MediaUrn.from_string(str(urn.in_spec())).is_equivalent(void):
+        cap.add_arg(CapArg(str(urn.in_spec()), "input", True, [StdinSource(str(urn.in_spec()))]))
+    if not MediaUrn.from_string(str(urn.out_spec())).is_equivalent(void):
+        cap.add_output(CapOutput(str(urn.out_spec()), "output", "What it makes"))
+    return CapManifest(
+        name="Defined",
+        version="1.0.0",
+        channel="release",
+        registry_url=None,
+        description="Test",
+        cap_groups=[default_group([identity_cap(), cap])],
+    )
+
+
+def _recorded_outputs(cap_urn: str, manifest: CapManifest):
+    """The outputs of `cap_urn`, served with the definition the runtime serves
+    it with for `manifest`, on streams that record every frame they send."""
     recorder = _Recorder()
     writer = SyncFrameWriter(recorder)
     rid = MessageId.new_uuid()
+    definition = _definition_for(manifest, CapUrn.from_string(cap_urn))
+    assert definition is not None, f"'{cap_urn}' has a definition to be served with"
     outputs = ResponseOutputs.for_cap(
-        cap_urn, manifest, lambda label: ThreadSafeEmitter(writer, rid, str(uuid.uuid4()), label),
+        cap_urn, definition, manifest.name,
+        lambda label: ThreadSafeEmitter(writer, rid, str(uuid.uuid4()), label),
     )
     return outputs, recorder.frames
 
@@ -139,7 +165,7 @@ def test_7273_a_handler_states_what_an_output_gave_inside_what_it_declares():
         return str(refused.value)
 
     # Inside the declared output: the stream opens with the stated label.
-    outputs, frames = _recorded_outputs(save, None)
+    outputs, frames = _recorded_outputs(save, _defined(save))
     outputs.main().label(list_of_records)
     outputs.main().start(False, None)
     assert _starts(frames)[0][1] == str(list_of_records)
@@ -148,12 +174,12 @@ def test_7273_a_handler_states_what_an_output_gave_inside_what_it_declares():
     assert "before the stream starts" in after and str(list_of_records) in after, after
 
     # Unstated, the stream opens with its default: the declared output.
-    outputs, frames = _recorded_outputs(save, None)
+    outputs, frames = _recorded_outputs(save, _defined(save))
     outputs.main().start(False, None)
     assert _starts(frames)[0][1] == str(declared_out)
 
     # Outside the declared output: refused, naming both, and nothing sent.
-    outputs, frames = _recorded_outputs(save, None)
+    outputs, frames = _recorded_outputs(save, _defined(save))
     outside = refusal(outputs.main(), yaml)
     assert str(yaml) in outside and str(declared_out) in outside, outside
     # A tag the declared output does not say, read complete, is outside it.
@@ -163,7 +189,7 @@ def test_7273_a_handler_states_what_an_output_gave_inside_what_it_declares():
 
     # The main output of an effect=none cap is what it was sent.
     tidy = 'cap:effect=none;in="media:enc=utf8;fmt=json";tidy;out="media:enc=utf8;fmt=json"'
-    outputs, _ = _recorded_outputs(tidy, None)
+    outputs, _ = _recorded_outputs(tidy, _defined(tidy))
     fixed = refusal(outputs.main(), list_of_records)
     assert "fixed by its input" in fixed, fixed
     assert str(list_of_records) in fixed and str(MediaUrn.from_string("media:enc=utf8;fmt=json")) in fixed, fixed
@@ -248,7 +274,7 @@ def test_12719_a_request_answers_on_every_declared_output():
         req.emitter().close()
 
     # A request made from a bare stream has the one output that stream is.
-    bare, _ = _recorded_outputs('cap:in="media:enc=utf8";count;out="media:integer"', None)
+    bare, _ = _recorded_outputs('cap:in="media:enc=utf8";count;out="media:integer"', _defined('cap:in="media:enc=utf8";count;out="media:integer"'))
     lone = Request(_empty_input(), bare.main(), NoPeerInvoker(), _full_network())
     assert lone.emitter() is bare.main()
     assert lone.output_for("media:") is bare.main()
@@ -370,14 +396,96 @@ def test_7371_another_outputs_stated_label_is_inside_it_read_complete():
         assert _starts(frames)[0][1] == str(stated)
 
 
+def _content(data: bytes):
+    """An input package of one stream holding `data`, ended."""
+    rid = MessageId.new_uuid()
+    frames: queue.Queue = queue.Queue()
+    frames.put(Frame.stream_start(rid, "content", "media:"))
+    payload = cbor2.dumps(data)
+    frames.put(Frame.chunk(rid, "content", 0, payload, 0, compute_checksum(payload)))
+    frames.put(Frame.stream_end(rid, "content", 1))
+    frames.put(Frame.end(rid, None))
+    return demux_multi_stream(frames)
+
+
+def _inspector_manifest(caps) -> CapManifest:
+    return CapManifest(
+        name="Plain",
+        version="1.0.0",
+        channel="release",
+        registry_url=None,
+        description="Test",
+        cap_groups=[default_group([identity_cap()] + caps)],
+    )
+
+
+# TEST7358: a cartridge that inspects no file answers adapter selection with
+# no claim: the runtime serves the cap with its own definition, whose output
+# is optional, whether or not the manifest declares it, and its default
+# handler drains the content it is given and ends the request with END and no
+# stream, never ERR. A manifest that declares the cap as the library defines
+# it is served the same way.
+def test_7358_the_default_adapter_selection_ends_with_no_stream():
+    from capdag.bifaci.cartridge_runtime import AdapterSelectionOp
+    from capdag.standard.caps import CAP_ADAPTER_SELECTION, adapter_selection_cap
+
+    for how, manifest in [
+        ("left out of", _inspector_manifest([])),
+        ("declared by", _inspector_manifest([adapter_selection_cap()])),
+    ]:
+        runtime = CartridgeRuntime.with_manifest(manifest)
+        assert runtime.find_handler(CAP_ADAPTER_SELECTION) is not None, \
+            f"with the cap {how} the manifest, the runtime serves adapter selection"
+        outputs, frames = _recorded_outputs(CAP_ADAPTER_SELECTION, manifest)
+        dispatch_op(
+            AdapterSelectionOp(), _content(b"this is not a png at all"), outputs, NoPeerInvoker(), _full_network(),
+        )
+        assert frames == [], f"with the cap {how} the manifest, no claim opens no stream: {frames}"
+
+
+# TEST7359: a manifest that declares one of the runtime's built-in caps with
+# another output contract than the runtime serves it with is refused when the
+# runtime is made, naming the cartridge, the cap and the output: adapter
+# selection declared with its output required.
+def test_7359_a_built_in_cap_declared_with_another_output_contract_is_refused():
+    from capdag.standard.caps import adapter_selection_cap
+
+    required = adapter_selection_cap()
+    for output in required.get_outputs():
+        output.optional = False
+    manifest = _inspector_manifest([required])
+    manifest.name = "Inspector"
+    with pytest.raises(ValueError) as refusal:
+        CartridgeRuntime.with_manifest(manifest)
+    assert str(refusal.value) == (
+        f"the manifest of 'Inspector' declares the runtime's cap '{adapter_selection_cap().urn_string()}' "
+        "with the output 'output' (media:adapter-selection;enc=utf8;fmt=json;record), required as one value, "
+        "where the runtime serves it as 'output' (media:adapter-selection;enc=utf8;fmt=json;record), "
+        "optional as one value; the runtime serves it with its own definition"
+    )
+
+
+# TEST7360: every cap the runtime serves has a definition, the manifest's or
+# the runtime's own: a handler registered for a cap with neither is never
+# chosen, so a request for that cap has no handler (a REQ for it is answered
+# NO_HANDLER). Declared in the manifest, the same cap is served.
+def test_7360_a_handler_for_a_cap_with_no_definition_is_never_chosen():
+    cap = 'cap:in="media:enc=utf8";shout;out="media:enc=utf8;shouted"'
+    undeclared = CartridgeRuntime.with_manifest(_inspector_manifest([]))
+    undeclared.register_op_type(cap, _Silent)
+    assert undeclared.find_handler(cap) is None, \
+        "a handler for a cap the manifest does not define is never chosen"
+    declared = CartridgeRuntime.with_manifest(_defined(cap))
+    declared.register_op_type(cap, _Silent)
+    assert declared.find_handler(cap) is not None, "the cap the manifest defines is served"
+
+
 # TEST12720: what the runtime sends for outputs the handler did not write to,
 # once it has returned, beyond TEST7370. A handler that wrote a required
 # sequence and not the required single value fails, and what it wrote is left
 # open — the request ends with ERR. A handler that failed gets nothing sent on
-# its behalf. A cap whose `out=` is void has no output; one served without a
-# definition answers on the one output its URN states, a single value it must
-# write; a main output declared a sequence is sent empty; one declared
-# optional is not sent.
+# its behalf. A cap whose `out=` is void has no output; a main output declared
+# a sequence is sent empty; one declared optional is not sent.
 def test_12720_unwritten_outputs_when_the_handler_returns():
     cap = _regress_cap()
     manifest = _manifest(cap)
@@ -405,7 +513,7 @@ def test_12720_unwritten_outputs_when_the_handler_returns():
     assert all(frame.frame_type != FrameType.STREAM_END for frame in frames)
 
     # A cap whose `out=` is void has no output: nothing is opened for it.
-    outputs, frames = _recorded_outputs('cap:in="media:enc=utf8";sink;out=media:void', None)
+    outputs, frames = _recorded_outputs('cap:in="media:enc=utf8";sink;out=media:void', _defined('cap:in="media:enc=utf8";sink;out=media:void'))
     dispatch_op(_Silent(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
     assert frames == []
 
@@ -413,28 +521,13 @@ def test_12720_unwritten_outputs_when_the_handler_returns():
     # a cap that passes its input through labels the stream with the input's
     # type and names the output its `out=`.
     passing = 'cap:effect=none;in="media:enc=utf8;line";out="media:enc=utf8";pass'
-    outputs, frames = _recorded_outputs(passing, None)
+    outputs, frames = _recorded_outputs(passing, _defined(passing))
     dispatch_op(_MainOnly(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
     sent = _starts(frames)
     assert len(sent) == 1
     assert sent[0][0] is None, "the main output's stream names no output"
     assert sent[0][1] == derive_response_media(passing)
     assert sent[0][1] != "media:enc=utf8", f"the label is the input's type: {sent[0][1]}"
-
-    # A cap served without a definition answers on the one output its URN
-    # states: a single value, which a handler that wrote nothing did not give,
-    # named by its URN for want of a name.
-    count = 'cap:in="media:enc=utf8";count;out="media:integer"'
-    outputs, frames = _recorded_outputs(count, None)
-    dispatch_op(_MainOnly(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
-    sent = _starts(frames)
-    assert len(sent) == 1
-    assert (sent[0][0], sent[0][1]) == (None, "media:integer")
-    outputs, frames = _recorded_outputs(count, None)
-    with pytest.raises(HandlerError) as failure:
-        dispatch_op(_Silent(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
-    assert "'media:integer'" in str(failure.value), str(failure.value)
-    assert frames == []
 
     # A main output declared a sequence, that nobody wrote to, is an empty
     # sequence.
@@ -453,7 +546,7 @@ def test_12720_unwritten_outputs_when_the_handler_returns():
 
     # A request made from a bare stream has an output nothing is known of:
     # nothing is sent for it unless the handler writes.
-    bare, frames = _recorded_outputs('cap:in="media:enc=utf8";count;out="media:integer"', None)
+    bare, frames = _recorded_outputs('cap:in="media:enc=utf8";count;out="media:integer"', _defined('cap:in="media:enc=utf8";count;out="media:integer"'))
     dispatch_op(_Silent(), _empty_input(), ResponseOutputs.undeclared(bare.main()), NoPeerInvoker(), _full_network())
     assert frames == []
 
@@ -521,7 +614,7 @@ class _FitAndNotesOp(Op):
 def test_12722_standard_output_carries_the_main_output(capsysbinary):
     cap = _regress_cap()
     manifest = _manifest(cap)
-    outputs = ResponseOutputs.for_cap(cap.urn_string(), manifest, lambda _label: CliStreamEmitter())
+    outputs = ResponseOutputs.for_cap(cap.urn_string(), cap, manifest.name, lambda _label: CliStreamEmitter())
     main = outputs.main()
     assert main.output_urn() is None, "the main output is printed"
     for media_urn in [RESIDUALS, NOTE, REJECTED]:

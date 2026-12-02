@@ -25,6 +25,7 @@ from capdag.urn.media_urn import (
     MEDIA_OBJECT,
     MEDIA_IDENTITY,
     MEDIA_VOID,
+    MEDIA_ADAPTER_SELECTION,
     # List types
     MEDIA_STRING_LIST,
     MEDIA_INTEGER_LIST,
@@ -84,9 +85,10 @@ CAP_IDENTITY = "cap:effect=none"
 # The capdag lib provides a default implementation; cartridges may override.
 CAP_DISCARD = "cap:out=media:void"
 
-# Adapter-selection capability. Default implementation returns empty END (no match).
-# Cartridges that inspect file content override this with a handler
-# that returns {"media_urns": [...]}.
+# Adapter-selection capability. Its output is optional: a cartridge with nothing
+# to claim gives no answer. The default implementation ends with an empty END
+# (no claim). Cartridges that inspect file content override it with a handler
+# that answers {"media_urns": [...]}, naming at least one claim, when it has one.
 CAP_ADAPTER_SELECTION = 'cap:in="media:";out="media:adapter-selection;enc=utf8;fmt=json;record"'
 
 # Fabric registry lookup caps. Implemented by fetchcartridge.
@@ -157,6 +159,41 @@ def discard_cap() -> Cap:
         sources=[StdinSource("media:")],
     ))
     # Its `out=` is void: it declares no output (RULE21).
+    return cap
+
+
+def adapter_selection_cap() -> Cap:
+    """Construct the canonical Adapter Selection Cap definition.
+
+    It takes any file content (`media:`) and answers a JSON record whose
+    `media_urns` lists the media URNs the cartridge claims the file is, at
+    least one. The output is optional: a cartridge with nothing to claim
+    gives no answer, and the request ends with an empty END. The runtime
+    serves the cap with this definition whether or not a cartridge's
+    manifest declares it.
+    """
+    urn = adapter_selection_urn()
+    cap = Cap.with_description(
+        urn,
+        "Adapter Selection",
+        ["adapter-selection"],
+        "Content inspection adapter. Inspects file content and answers the media URNs it claims "
+        "the file is; with no claim it gives no answer, and its output does not fire.",
+    )
+    cap.add_arg(CapArg(
+        media_urn="media:",
+        name="input",
+        required=True,
+        sources=[StdinSource("media:")],
+    ))
+    output = CapOutput(
+        MEDIA_ADAPTER_SELECTION,
+        "output",
+        "JSON object whose media_urns array names the kinds the file is claimed as, at least one; "
+        "absent when the cartridge claims nothing",
+    )
+    output.optional = True
+    cap.add_output(output)
     return cap
 
 
