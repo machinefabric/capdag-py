@@ -347,9 +347,12 @@ class Strand:
 
 
 class ReachableTargetInfo:
-    """Information about a reachable target from a source media type."""
+    """Information about a reachable target from a source media type: a node a
+    route reaches, one target however many file types it may be.
+    ``media_def`` is what its routes give, and ``bookends`` the file types it
+    ends on, in structural order: one, or one for each shape it may have."""
 
-    __slots__ = ("media_def", "display_name", "min_path_length", "path_count")
+    __slots__ = ("media_def", "bookends", "display_name", "min_path_length", "path_count")
 
     def __init__(
         self,
@@ -357,8 +360,10 @@ class ReachableTargetInfo:
         display_name: str,
         min_path_length: int,
         path_count: int,
+        bookends: Optional[List[MediaUrn]] = None,
     ):
         self.media_def = media_def
+        self.bookends: List[MediaUrn] = list(bookends) if bookends is not None else []
         self.display_name = display_name
         self.min_path_length = min_path_length
         self.path_count = path_count
@@ -547,6 +552,15 @@ class LiveCapFab:
         also be something outside the target (``…;?list;?record`` for a JSON
         record target) does not reach it: a possibility is no guarantee."""
         return node.satisfies(target)
+
+    def _arrives(self, node: MediaUrn, target: MediaUrn) -> bool:
+        """Whether a route arrives at ``target`` at ``node``: the node is inside
+        the target (``_reaches``) and ends on bookends (``is_bookend``). A plan
+        ends on a file type, so a node inside the target that ends on none
+        (content no file holds, such as JSON a save cap has yet to write) is a
+        step on the way, searched past like any other. Mirrors Rust
+        ``LiveCapFab::arrives``."""
+        return self._reaches(node, target) and self.is_bookend(node)
 
     def sync_from_caps(self, caps, bookend_urns: Set[MediaUrn]) -> None:
         """Rebuild the graph from a list of Cap definitions.
@@ -928,32 +942,28 @@ class LiveCapFab:
                     depth + 1,
                 ))
 
-        # The targets are the bookends the reached nodes end on. Reachability
-        # in the cap graph includes URNs that exist only as cap-input
-        # wildcards (e.g. `media:enc=utf8`, `media:integer;numeric`). Such
-        # URNs describe the value type a cap accepts, not a file format that
-        # can sit on disk, so they are never valid transmute targets. A node
-        # that may have several shapes reaches each bookend it ends on, one
-        # target each. The bookends are precomputed at sync time from the
-        # live media registry — no registry call here.
-        by_bookend: Dict[MediaUrn, ReachableTargetInfo] = {}
+        # The targets are the reached nodes that end on bookends, each one
+        # target however many file types it may be, carrying the bookends it
+        # ends on and every route to it; ``visited`` already merged the nodes
+        # by equivalence. Reachability in the cap graph includes URNs that
+        # exist only as cap-input wildcards (e.g. `media:enc=utf8`,
+        # `media:integer;numeric`): such a node ends on no bookend and is no
+        # target. A node equivalent to the source is not listed: a round trip
+        # offers what the source already is. The bookends are precomputed at
+        # sync time from the live media registry — no registry call here.
+        targets: List[ReachableTargetInfo] = []
         for reached in visited.values():
-            for bookend in self.ends_on(reached.media_def):
-                target = by_bookend.get(bookend)
-                if target is None:
-                    by_bookend[bookend] = ReachableTargetInfo(
-                        media_def=bookend,
-                        display_name=str(bookend),
-                        min_path_length=reached.min_path_length,
-                        path_count=reached.path_count,
-                    )
-                else:
-                    target.min_path_length = min(target.min_path_length, reached.min_path_length)
-                    target.path_count += reached.path_count
+            if reached.media_def.is_equivalent(source):
+                continue
+            bookends = self.ends_on(reached.media_def)
+            if not bookends:
+                continue
+            reached.bookends = bookends
+            targets.append(reached)
 
         # Sort: min_path_length ascending, then display_name
         results = sorted(
-            by_bookend.values(),
+            targets,
             key=lambda r: (r.min_path_length, r.display_name),
         )
         return results
@@ -996,7 +1006,7 @@ class LiveCapFab:
                 steps_into[next_state].append(from_state)
                 # The target: a media inside it, reached by a step, not
                 # waiting on a ForEach's cap.
-                if not next_pending and self._reaches(edge.to_spec, target):
+                if not next_pending and self._arrives(edge.to_spec, target):
                     target_states.add(next_state)
                 if next_state not in seen:
                     seen.add(next_state)
@@ -1036,7 +1046,7 @@ class LiveCapFab:
         for depth_limit in range(1, max_depth + 1):
             if len(results) >= max_paths:
                 break
-            visited: Set[Tuple[MediaUrn, bool]] = set()
+            visited: Set[Tuple[MediaUrn, bool, bool]] = set()
             self._iddfs_find(
                 original_source=source,
                 current=source,
@@ -1085,7 +1095,7 @@ class LiveCapFab:
             if cancelled is not None and cancelled.is_set():
                 break
 
-            visited: Set[Tuple[MediaUrn, bool]] = set()
+            visited: Set[Tuple[MediaUrn, bool, bool]] = set()
             paths_before = len(results)
 
             self._iddfs_find(
@@ -1132,7 +1142,7 @@ class LiveCapFab:
         is_sequence: bool,
         distances: Dict[Tuple[MediaUrn, bool, bool], int],
         path: List[LiveMachinePlanEdge],
-        visited: Set[Tuple[MediaUrn, bool]],
+        visited: Set[Tuple[MediaUrn, bool, bool]],
         depth_limit: int,
         max_paths: int,
         results: List[Strand],
@@ -1150,8 +1160,17 @@ class LiveCapFab:
             path and path[-1].edge_type == LiveMachinePlanEdgeType.FOR_EACH
         )
 
-        # The node reaches the target: it is inside it.
-        if path and self._reaches(current, target):
+        # A route is loop-free: it never steps into a state equivalent to one
+        # it has been at, its start included, so it never returns to the
+        # source's own type.
+        vk = (current, is_sequence, pending_foreach)
+        if vk in visited:
+            return
+
+        # A route arrives where its node is inside the target and ends on
+        # bookends (``_arrives``); not at the starting node (a route takes a
+        # step), and not on a ForEach, whose scalar cap must come next.
+        if path and not pending_foreach and self._arrives(current, target):
             steps = []
             cap_count = 0
             # A fabricated cap's single input is its MAIN (stdin) input, fed by the
@@ -1168,7 +1187,7 @@ class LiveCapFab:
                     prev_cap_token = step.token_id
 
             if depth_limit == 0:
-                if cap_count > 0 and not pending_foreach:
+                if cap_count > 0:
                     desc = " → ".join(step.title() for step in steps)
                     results.append(Strand(
                         steps=steps,
@@ -1180,16 +1199,12 @@ class LiveCapFab:
                         description=desc,
                     ))
                 return
-
-            if cap_count > 0 and not pending_foreach:
-                return
+            # The search goes on past a node that arrives while depth remains:
+            # a route may pass through nodes inside the target before its end.
 
         if depth_limit == 0:
             return
 
-        vk = (current, is_sequence)
-        if vk in visited:
-            return
         visited.add(vk)
 
         try:
@@ -1206,8 +1221,7 @@ class LiveCapFab:
                 distance = distances.get(next_state)
                 if distance is None or distance > depth_limit - 1:
                     continue
-                next_key = (edge.to_spec, out_seq)
-                if next_key in visited and not self._reaches(edge.to_spec, target):
+                if next_state in visited:
                     continue
                 path.append(edge)
                 self._iddfs_find(

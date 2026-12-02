@@ -393,8 +393,8 @@ async def test_791_sync_from_cap_urns_adds_edges():
     assert node_count >= 3
 
 
-# TEST1289: BFS reachable targets includes the source itself when round-trip paths exist. A→B and B→A means A is reachable from A (via A→B→A).
-def test_1289_bfs_reachable_includes_source_roundtrip():
+# TEST1289: Reachable targets never list the source's own type: a round trip offers what the source already is. A→B and B→A list B from A, and not A.
+def test_1289_bfs_reachable_excludes_the_source_s_own_type():
     graph = LiveCapFab()
     cap1 = _make_test_cap(
         "media:enc=utf8",
@@ -414,11 +414,24 @@ def test_1289_bfs_reachable_includes_source_roundtrip():
 
     source = _media("media:enc=utf8")
     targets = graph.get_reachable_targets(source, False, 5)
-    assert any(t.media_def.is_equivalent(source) for t in targets)
+    assert not any(t.media_def.is_equivalent(source) for t in targets), "the source's own type is no target"
+    assert any(t.media_def.is_equivalent(_media("media:integer;numeric")) for t in targets)
 
 
-# TEST1290: IDDFS find_paths_to_exact_target finds round-trip paths when source == target.
-def test_1290_iddfs_finds_roundtrip_paths():
+# TEST1290: A route is loop-free: from a type to itself, A→B and B→A give no route, since every route back steps into the source.
+def test_1290_iddfs_finds_no_route_back_to_the_source():
+    graph = LiveCapFab()
+    graph.add_cap(_make_test_cap("media:a", "media:b", "a-to-b", "A to B"))
+    graph.add_cap(_make_test_cap("media:b", "media:a", "b-to-a", "B to A"))
+    source = _media("media:a")
+    graph.set_bookends({source, _media("media:b")})
+    assert graph.find_paths_to_exact_target(source, source, False, 5, 100) == [], (
+        "no loop-free route returns to the source"
+    )
+
+
+# TEST1291: Loop-freedom holds over a sequence too: through a ForEach, text → integer → text gives no route from a sequence of text back to text.
+def test_1291_iddfs_finds_no_route_back_with_sequence():
     graph = LiveCapFab()
     graph.add_cap(
         _make_test_cap(
@@ -439,63 +452,31 @@ def test_1290_iddfs_finds_roundtrip_paths():
 
     source = _media("media:enc=utf8")
     graph.set_bookends({source})
-    paths = graph.find_paths_to_exact_target(source, source, False, 5, 100)
-    assert paths
-    shortest = min(paths, key=lambda p: p.total_steps)
-    assert shortest.total_steps == 2
-
-
-# TEST1291: IDDFS round-trip paths are also found with is_sequence=true. The ForEach/Collect edges must not block round-trip discovery.
-def test_1291_iddfs_roundtrip_with_sequence():
-    graph = LiveCapFab()
-    graph.add_cap(
-        _make_test_cap(
-            "media:enc=utf8",
-            "media:integer;numeric",
-            "coerce-to-int",
-            "Coerce to Integer",
-        )
-    )
-    graph.add_cap(
-        _make_test_cap(
-            "media:integer;numeric",
-            "media:enc=utf8",
-            "coerce-to-text",
-            "Coerce to Text",
-        )
+    assert graph.find_paths_to_exact_target(source, source, True, 5, 100) == [], (
+        "no loop-free route returns to the source's own type"
     )
 
-    source = _media("media:enc=utf8")
-    graph.set_bookends({source})
-    paths = graph.find_paths_to_exact_target(source, source, True, 5, 100)
-    assert paths
 
-
-# TEST1292: BFS and IDDFS agree that round-trip targets exist.
-def test_1292_bfs_iddfs_roundtrip_consistency():
+# TEST1292: Reachable targets and the path search agree on a cycle: from A in A→B→C→A, B and C are listed and found, and A neither.
+def test_1292_bfs_iddfs_agree_on_a_cycle():
     graph = LiveCapFab()
     graph.add_cap(_make_test_cap("media:a", "media:b", "a-to-b", "A to B"))
     graph.add_cap(_make_test_cap("media:b", "media:c", "b-to-c", "B to C"))
     graph.add_cap(_make_test_cap("media:c", "media:a", "c-to-a", "C to A"))
-    # The test declares A, B and C bookends so they are valid transmute
-    # sources/targets: get_reachable_targets gives bookends only (production
-    # wiring takes them from the live media registry).
     graph.set_bookends({_media("media:a"), _media("media:b"), _media("media:c")})
 
     source = _media("media:a")
-    bfs_targets = graph.get_reachable_targets(source, False, 5)
-    assert any(t.media_def.is_equivalent(source) for t in bfs_targets)
-
-    paths = graph.find_paths_to_exact_target(source, source, False, 5, 100)
-    assert paths
-    shortest = min(paths, key=lambda p: p.total_steps)
-    assert shortest.total_steps == 3
+    listed = sorted(str(t.media_def) for t in graph.get_reachable_targets(source, False, 5))
+    assert listed == ["media:b", "media:c"], "the source's own type is no target"
+    for target in (_media("media:b"), _media("media:c")):
+        assert graph.find_paths_to_exact_target(source, target, False, 5, 100), f"a listed target has a route: {target}"
+    assert graph.find_paths_to_exact_target(source, source, False, 5, 100) == []
 
 
 # TEST7229: a node that may have several shapes ends on the bookends its
 # shapes are, read complete. A save that gives JSON which may or may not be a
-# list and may or may not be a record ends on the four JSON file types, each a
-# target of a route through it; a search for the JSON file type, which holds
+# list and may or may not be a record ends on the four JSON file types, and is
+# one target carrying all four; a search for the JSON file type, which holds
 # all four, finds the route, and one for the JSON record file does not, since
 # the save may give a list or a value. A node one of whose shapes is no file
 # type ends on none.
@@ -519,10 +500,10 @@ def test_7229_a_node_of_several_shapes_ends_on_each_bookend_it_may_be():
     assert graph.ends_on(_media(saved)) == files, "one bookend for each shape"
 
     reached = graph.get_reachable_targets(source, False, 3)
-    for target in reached:
-        assert target.min_path_length == 1, f"{target.media_def} is one save away"
-    targets = sorted((t.media_def for t in reached), key=MediaUrn.ordering_key)
-    assert targets == files, "every file type the save may give is a target"
+    assert len(reached) == 1, "the save's result is one target, however many file types it may be"
+    assert reached[0].media_def.is_equivalent(_media(saved)), "the target is what the save gives"
+    assert reached[0].min_path_length == 1, "one save away"
+    assert reached[0].bookends == files, "it carries every file type it may be"
 
     paths = graph.find_paths_to_exact_target(source, _media(file_types[0]), False, 3, 10)
     assert len(paths) == 1, "the route through the save"
@@ -862,6 +843,55 @@ def test_7276_a_route_that_may_give_more_than_was_asked_does_not_reach_it():
     assert "Save as JSON" not in titles, (
         f"the generic save may write a list or a value, so it does not reach a JSON record file: {titles}"
     )
+
+
+# TEST7428: A route may pass through a node inside the target before its end: with a → t1 and t1 → t2, both inside the target and both file types, the route to t1 and the route on to t2 are both found, the shorter first
+def test_7428_a_route_passes_through_a_node_inside_the_target():
+    graph = LiveCapFab()
+    graph.add_cap(_make_test_cap("media:a", "media:t;one", "a-to-t1", "A to T1"))
+    graph.add_cap(_make_test_cap("media:t;one", "media:t;two", "t1-to-t2", "T1 to T2"))
+    graph.set_bookends({_media("media:a"), _media("media:t;one"), _media("media:t;two")})
+    routes = graph.find_paths_to_exact_target(_media("media:a"), _media("media:t"), False, 4, 10)
+    assert len(routes) == 2, "both routes are found"
+    assert routes[0].target_media_urn.is_equivalent(_media("media:t;one"))
+    assert routes[0].cap_step_count == 1
+    assert routes[1].target_media_urn.is_equivalent(_media("media:t;two"))
+    assert routes[1].cap_step_count == 2
+
+
+# TEST7429: What a source can become is one target per node: from a YAML record, the generic JSON save's result is listed once, carrying the four JSON file types it may be, and its route is not counted toward the JSON record file, which only the record save gives
+def test_7429_a_reached_node_is_one_target_carrying_its_bookends():
+    graph = _json_saves_graph()
+    source = _media("media:enc=utf8;ext=yaml;fmt=yaml;record")
+    targets = graph.get_reachable_targets(source, False, 4)
+    saved = _media("media:enc=utf8;ext=json;fmt=json;?list;?record")
+    generic = [t for t in targets if t.media_def.is_equivalent(saved)]
+    assert len(generic) == 1, "the generic save's result is listed once"
+    files = sorted((_media(f) for f in (
+        "media:enc=utf8;ext=json;fmt=json",
+        "media:enc=utf8;ext=json;fmt=json;list",
+        "media:enc=utf8;ext=json;fmt=json;record",
+        "media:enc=utf8;ext=json;fmt=json;list;record",
+    )), key=MediaUrn.ordering_key)
+    assert generic[0].bookends == files, "with every JSON file type it may be"
+    record_file = _media("media:enc=utf8;ext=json;fmt=json;record")
+    record = [t for t in targets if t.media_def.is_equivalent(record_file)]
+    assert len(record) == 1, "the record save's result is its own target"
+    assert record[0].path_count == 1, "only the record save's route reaches it"
+    assert not any(t.media_def.is_equivalent(source) for t in targets), "the source's own type is no target"
+
+
+# TEST7430: A route ends on a file type, whatever its target: from a YAML record to JSON content (media:enc=utf8;fmt=json), every route found ends in a save, giving a JSON file type, and none ends on the JSON record content the conversion gives, which no file holds
+def test_7430_a_route_to_content_ends_in_a_save():
+    graph = _json_saves_graph()
+    source = _media("media:enc=utf8;ext=yaml;fmt=yaml;record")
+    routes = graph.find_paths_to_exact_target(source, _media("media:enc=utf8;fmt=json"), False, 4, 50)
+    assert routes, "the saves of the converted JSON reach the target"
+    content = _media("media:enc=utf8;fmt=json;record;!ext")
+    for route in routes:
+        assert graph.is_bookend(route.target_media_urn), f"{route.description} ends on a file type"
+        assert route.steps[-1].title().startswith("Save as JSON"), f"{route.description} ends in a save"
+        assert not route.target_media_urn.is_equivalent(content), "no route ends on JSON content no file holds"
 
 
 # TEST1293: IDDFS round-trip does not produce paths with 0 cap steps. Identity-only round trips (no real transformation) must be excluded.
