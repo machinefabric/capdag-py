@@ -2258,10 +2258,47 @@ def test_8131_max_items_stop_condition_ends_feed():
     assert delivered == 3, "the stop condition bounds the feed exactly"
 
 
+# TEST7432: closing a feed ends its stream at once: the items the feeder took before the close are delivered, in order, and none of those its ring still held, so every reader of the feed gets the same items.
+def test_7432_a_closed_feed_delivers_nothing_its_ring_still_holds():
+    import queue as _queue
+    from capdag.bifaci.live_feed import LiveFeedItem, LiveFeedSelector, _Counter, bridge_feed
+
+    captured = 40
+    held_back = 8
+    delivered_queue = _queue.Queue(maxsize=held_back)
+    kept = []
+
+    def open_device(_selector, sink):
+        for index in range(captured):
+            assert sink.push(LiveFeedItem(payload=bytes([index]), pts_us=index, capture_ts_us=index))
+        # The producer goes on: its feed is ended by the close alone.
+        kept.append(sink)
+        return None
+
+    opened = bridge_feed(LiveFeedSelector(), delivered_queue.put, _Counter(), open_device)
+    # The reader is held back: the feeder fills the delivery queue and waits,
+    # the rest of what was captured still in the ring.
+    time.sleep(0.2)
+    opened.handle.close()
+
+    delivered = []
+    while True:
+        item = delivered_queue.get(timeout=5)
+        if item is None:
+            break
+        assert not isinstance(item, Exception), f"a closed feed ends cleanly: {item}"
+        value, _meta = item
+        delivered.extend(value)
+    assert len(delivered) <= held_back + 1, (
+        f"only what the feeder took before the close is delivered, got {len(delivered)} of {captured}"
+    )
+    assert delivered == list(range(len(delivered))), "in order from the first"
+
+
 # TEST8132: stop = close the tap — closing the feed's handle ends the stream
-# cleanly mid-capture; what was already captured drains, then the stream
-# ends without error (the drain path of a stopped run).
-def test_8132_handle_close_stops_feed_and_drains():
+# cleanly mid-capture: what the feeder took before the close is delivered,
+# nothing more is taken from its ring, and the stream ends without error.
+def test_8132_handle_close_stops_feed():
     from capdag.bifaci.cartridge_runtime import demux_multi_stream
 
     ctx, _providers, handles = _live_feed_ctx()
@@ -2571,9 +2608,9 @@ def test_8164_a_registered_family_feeds_a_transport_blind_main_input():
 
 # TEST8165: a stop reaches a registered family's feed as it reaches a
 # device's: closing the registered handle (what a stop to the request does)
-# ends the opener's production, the items already given are delivered, and
-# the stream ends cleanly — no error, no further items.
-def test_8165_closing_a_registered_familys_feed_drains_and_ends_it():
+# ends the opener's production, the items the feeder took before the close
+# are delivered, and the stream ends cleanly — no error, no further items.
+def test_8165_closing_a_registered_familys_feed_ends_it():
     from capdag.bifaci.cartridge_runtime import demux_multi_stream
 
     cap = f'cap:drain-ticks;in="{TICK}";out="media:enc=utf8;fmt=json;record"'

@@ -254,8 +254,11 @@ class LiveFeedSink:
 
 class LiveFeedHandle:
     """A handle to one open feed, held per request so a STOP (non-force
-    Cancel on a feed-bearing request) can close the tap and let the run
-    drain (15.2 §Runs Stop)."""
+    Cancel on a feed-bearing request) can close the tap (15.2 §Runs Stop):
+    the feeder takes no item more from the ring and the stream ends at once,
+    what the ring still holds not delivered, so every reader of the feed gets
+    the same items. An overrun failure recorded before the close still ends
+    the stream as its error."""
 
     def __init__(self, shared: _FeedShared):
         self._shared = shared
@@ -382,12 +385,17 @@ def bridge_feed(
                         deliver(LiveFeedError(msg))
                         deliver(None)
                         return
+                    # Closed: no item more is taken; what the ring still
+                    # holds is not delivered, and the stream ends.
+                    if shared.closed:
+                        deliver(None)
+                        return
                     if shared.ring:
                         item, seq = shared.ring.popleft()
                         dropped = shared.dropped_since_delivery
                         shared.dropped_since_delivery = 0
                         break
-                    if shared.producer_done or shared.closed:
+                    if shared.producer_done:
                         deliver(None)  # drained + done → stream ends
                         return
                     shared.cond.wait(timeout=0.05)
