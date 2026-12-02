@@ -891,3 +891,19 @@ def test_1983_the_default_model_is_the_model_spec_arguments_default():
 
     stored = cap([prompt], default_model_spec="hf:stored/model")
     assert stored.default_model_spec() is None, "a stored default is not the cap's"
+
+
+# TEST7280: RULE13 holds each alias as written: one with an upper-case letter,
+# ASCII or not, is refused naming it, never lowered
+def test_7280_alias_with_upper_case_letter_refused():
+    def body(alias):
+        return {"urn": "cap:effect=none", "title": "Identity", "aliases": [alias]}
+
+    for alias in ("JSONDoc", "Kind"):
+        with pytest.raises(ValueError) as refusal:
+            Cap.from_dict(body(alias))
+        assert (
+            f"RULE13: Capability 'cap:effect=none' has alias '{alias}', "
+            "which is not lowercase [a-z0-9._-]+"
+        ) in str(refusal.value)
+    assert Cap.from_dict(body("json-doc")).aliases == ["json-doc"]

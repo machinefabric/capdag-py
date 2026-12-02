@@ -440,6 +440,16 @@ class RegisteredBy:
     registered_at: str
 
 
+_ALIAS_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789._-")
+
+
+def _is_lowercase_alias_name(name) -> bool:
+    """RULE13's test of one alias as written: a non-empty string holding only
+    ``a``-``z``, ``0``-``9``, ``.``, ``_`` and ``-``. An alias is a name, not a
+    tagged URN, and is never lowered, so one with an upper-case letter fails."""
+    return isinstance(name, str) and name != "" and all(c in _ALIAS_CHARACTERS for c in name)
+
+
 class Cap:
     """Formal cap definition
 
@@ -843,6 +853,13 @@ class Cap:
                 f"cap {urn.to_string()!r} must declare at least one alias "
                 "(the 'aliases' field is required and non-empty)"
             )
+        # RULE13: each alias is a name as written, never lowered.
+        for alias in aliases:
+            if not _is_lowercase_alias_name(alias):
+                raise ValueError(
+                    f"RULE13: Capability '{urn.to_string()}' has alias '{alias}', "
+                    "which is not lowercase [a-z0-9._-]+"
+                )
         cap = cls(urn, data["title"], aliases)
         cap.is_abstract = bool(data.get("abstract", False))
 
