@@ -25,8 +25,9 @@ from capdag.bifaci.host_runtime import (
     CartridgeHost,
     _parse_cap_groups_from_manifest,
 )
+from capdag.bifaci.cartridge_address import TARGET_CARTRIDGE_META, CartridgeAddress
 from capdag.bifaci.cartridge_repo import CartridgeChannel
-from capdag.bifaci.relay_switch import CartridgeLifecycle
+from capdag.bifaci.relay_switch import CartridgeAttachmentErrorKind, CartridgeLifecycle
 from capdag.bifaci.frame import AttributionClass, Frame, FrameType, Limits, MessageId, compute_checksum
 from capdag.bifaci.io import (
     FrameReader,
@@ -35,6 +36,18 @@ from capdag.bifaci.io import (
 )
 
 CAP_IDENTITY = "cap:effect=none"
+
+
+def address_of(host, idx) -> CartridgeAddress:
+    """The address the switch would name the host's cartridge ``idx`` by."""
+    return CartridgeAddress.of(host._cartridges[idx].installed_identity)
+
+
+def addressed(host, idx, req: Frame) -> Frame:
+    """``req`` addressed to the host's cartridge ``idx``, as the switch
+    addresses every call it sends a host."""
+    address_of(host, idx).stamp(req)
+    return req
 
 
 def register_temp_cartridge(host, name, cap_groups, registry_url=None):
@@ -327,7 +340,7 @@ def test_489_full_path_identity_verification():
     engine_reader = FrameReader(engine_read)
     engine_writer = FrameWriter(engine_write)
     request_id = MessageId.new_uuid()
-    engine_writer.write(Frame.req(request_id, "cap:test", b"", "application/cbor"))
+    engine_writer.write(addressed(host, 0, Frame.req(request_id, "cap:test", b"", "application/cbor")))
     engine_writer.write(Frame.end(request_id, None))
 
     response = read_skipping_notify(engine_reader)
@@ -399,7 +412,7 @@ def test_490_identity_verification_multiple_cartridges():
     engine_writer = FrameWriter(engine_write)
 
     alpha_id = MessageId.new_uuid()
-    engine_writer.write(Frame.req(alpha_id, "cap:alpha", b"", "application/cbor"))
+    engine_writer.write(addressed(host, 0, Frame.req(alpha_id, "cap:alpha", b"", "application/cbor")))
     engine_writer.write(Frame.end(alpha_id, None))
     alpha_resp = read_skipping_notify(engine_reader)
     assert alpha_resp is not None
@@ -407,7 +420,7 @@ def test_490_identity_verification_multiple_cartridges():
     assert alpha_resp.payload == b"from-alpha"
 
     beta_id = MessageId.new_uuid()
-    engine_writer.write(Frame.req(beta_id, "cap:beta", b"", "application/cbor"))
+    engine_writer.write(addressed(host, 1, Frame.req(beta_id, "cap:beta", b"", "application/cbor")))
     engine_writer.write(Frame.end(beta_id, None))
     beta_resp = read_skipping_notify(engine_reader)
     assert beta_resp is not None
@@ -472,8 +485,9 @@ def test_6601_attached_cartridge_identity_derived_from_manifest():
     assert _installed_cartridge_record_from_manifest(invalid) is None
 
 
-# TEST413: Register cartridge adds entries to cap_table
-def test_413_register_cartridge_adds_cap_table():
+# TEST413: A registered cartridge carries its caps, in the order declared,
+# before it is ever spawned.
+def test_413_register_cartridge_records_its_caps():
     host = _policed_host()
     host.register_cartridge("/path/to/converter", "converter", "1.0", CartridgeChannel.RELEASE, None, [{
         "name": "default",
@@ -485,12 +499,8 @@ def test_413_register_cartridge_adds_cap_table():
     }])
 
     with host._lock:
-        assert len(host._cap_table) == 2, "must have 2 cap table entries"
-        assert host._cap_table[0].cap_urn == "cap:convert"
-        assert host._cap_table[0].cartridge_idx == 0
-        assert host._cap_table[1].cap_urn == "cap:analyze"
-        assert host._cap_table[1].cartridge_idx == 0
         assert len(host._cartridges) == 1
+        assert host._cartridges[0].cap_urns() == ["cap:convert", "cap:analyze"]
         assert not host._cartridges[0].running, "registered cartridge must not be running"
 
 
@@ -522,9 +532,13 @@ def test_6594_capabilities_empty_initially():
 
 
 # TEST415: REQ for known cap triggers spawn attempt (verified by expected spawn error for non-existent binary)
-def test_415_req_triggers_spawn():
+def test_415_req_triggers_spawn(tmp_path):
+    # A file the host can read, and so give an identity, but cannot run.
+    binary = tmp_path / "cartridge"
+    binary.write_bytes(b"not an executable")
+    binary.chmod(0o644)
     host = _policed_host()
-    host.register_cartridge("/nonexistent/cartridge/binary", "cartridge", "1.0", CartridgeChannel.RELEASE, None, [{
+    host.register_cartridge(str(binary), "cartridge", "1.0", CartridgeChannel.RELEASE, None, [{
         "name": "default",
         "caps": [{"urn": "cap:test", "title": "Test", "aliases": ["test"], "args": []}],
         "adapter_urns": [],
@@ -537,7 +551,7 @@ def test_415_req_triggers_spawn():
         w = FrameWriter(pw)
         r = FrameReader(pr)
         req_id = MessageId.new_uuid()
-        w.write(Frame.req(req_id, "cap:test", b"hello", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(req_id, "cap:test", b"hello", "text/plain")))
         frame = read_skipping_notify(r)
         if frame is not None:
             err_frame[0] = frame
@@ -625,7 +639,7 @@ def test_417_route_req_by_cap_urn():
         w = FrameWriter(r_pw)
         r = FrameReader(r_pr)
         req_id = MessageId.new_uuid()
-        w.write(Frame.req(req_id, "cap:convert", b"", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(req_id, "cap:convert", b"", "text/plain")))
         w.write(Frame.end(req_id))
         frame = read_skipping_notify(r)
         if frame is not None and frame.frame_type == FrameType.END:
@@ -682,7 +696,7 @@ def test_418_route_continuation_by_req_id():
         w = FrameWriter(r_pw)
         r = FrameReader(r_pr)
         req_id = MessageId.new_uuid()
-        w.write(Frame.req(req_id, "cap:cont", b"", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(req_id, "cap:cont", b"", "text/plain")))
         w.write(Frame.stream_start(req_id, "arg-0", "media:"))
         w.write(Frame.chunk(req_id, "arg-0", 0, b"payload-data", 0, compute_checksum(b"payload-data")))
         w.write(Frame.stream_end(req_id, "arg-0", 1))
@@ -797,7 +811,7 @@ def test_420_cartridge_frames_forwarded_to_relay():
         w = FrameWriter(r_pw)
         r = FrameReader(r_pr)
         req_id = MessageId.new_uuid()
-        w.write(Frame.req(req_id, "cap:fwd", b"", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(req_id, "cap:fwd", b"", "text/plain")))
         w.write(Frame.end(req_id))
         while True:
             frame = r.read()
@@ -889,7 +903,7 @@ def test_422_cartridge_death_sends_err():
         w = FrameWriter(r_pw)
         r = FrameReader(r_pr)
         req_id = MessageId.new_uuid()
-        w.write(Frame.req(req_id, "cap:die", b"hello", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(req_id, "cap:die", b"hello", "text/plain")))
         w.write(Frame.end(req_id))
         while True:
             frame = r.read()
@@ -934,7 +948,7 @@ def _first_err(host, cap_urn):
         w = FrameWriter(pw)
         r = FrameReader(pr)
         req_id = MessageId.new_uuid()
-        w.write(Frame.req(req_id, cap_urn, b"hello", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(req_id, cap_urn, b"hello", "text/plain")))
         w.write(Frame.end(req_id))
         while True:
             frame = r.read()
@@ -1049,10 +1063,10 @@ def test_423_multi_cartridge_distinct_caps():
         w = FrameWriter(r_pw)
         r = FrameReader(r_pr)
         alpha_id = MessageId.new_uuid()
-        w.write(Frame.req(alpha_id, "cap:alpha", b"", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(alpha_id, "cap:alpha", b"", "text/plain")))
         w.write(Frame.end(alpha_id))
         beta_id = MessageId.new_uuid()
-        w.write(Frame.req(beta_id, "cap:beta", b"", "text/plain"))
+        w.write(addressed(host, 1, Frame.req(beta_id, "cap:beta", b"", "text/plain")))
         w.write(Frame.end(beta_id))
         for _ in range(2):
             frame = read_skipping_notify(r)
@@ -1079,6 +1093,235 @@ def test_423_multi_cartridge_distinct_caps():
     with lock:
         assert responses.get("alpha") == b"from-A"
         assert responses.get("beta") == b"from-B"
+
+
+_STAMP_CAP = 'cap:in="media:void";stamp;out="media:void"'
+
+
+def _stamper_manifest(name: str) -> str:
+    """A cartridge named ``name`` serving identity and the stamp cap."""
+    return (
+        '{"name":"' + name + '","version":"1.0","channel":"release","registry_url":null,'
+        '"description":"Test","cap_groups":[{"name":"default","caps":['
+        + IDENTITY_CAP_JSON + ',' + complete_cap_json(_STAMP_CAP) + ']}]}'
+    )
+
+
+# TEST7421: a host carrying two cartridges that serve one cap delivers a call
+# to the cartridge the switch addressed it to, the second attached here; the
+# first, which serves the cap too, is sent nothing.
+def test_7421_a_call_is_delivered_to_the_addressed_one_of_two_cartridges_serving_its_cap():
+    seen = []
+    seen_lock = threading.Lock()
+
+    def stamper(name, read, write):
+        def handler(r, w):
+            while True:
+                frame = r.read()
+                if frame is None:
+                    return
+                if frame.frame_type != FrameType.REQ:
+                    continue
+                with seen_lock:
+                    seen.append(name)
+                while True:
+                    f = r.read()
+                    if f is None or f.frame_type == FrameType.END:
+                        break
+                w.write(Frame.end(frame.id, name.encode()))
+        simulate_cartridge(read, write, _stamper_manifest(name), handler)
+
+    hr_a, hw_a, pr_a, pw_a, hs_a, ps_a = make_conn()
+    hr_b, hw_b, pr_b, pw_b, hs_b, ps_b = make_conn()
+    t_a = threading.Thread(target=stamper, args=("stamper-a", pr_a, pw_a), daemon=True)
+    t_b = threading.Thread(target=stamper, args=("stamper-b", pr_b, pw_b), daemon=True)
+    t_a.start()
+    t_b.start()
+
+    host = _policed_host()
+    host.attach_cartridge(hr_a, hw_a)
+    host.attach_cartridge(hr_b, hw_b)
+
+    r_hr, r_hw, r_pr, r_pw, r_hs, r_ps = make_conn()
+    answered = [None]
+
+    def engine():
+        w = FrameWriter(r_pw)
+        r = FrameReader(r_pr)
+        req_id = MessageId.new_uuid()
+        w.write(addressed(host, 1, Frame.req(req_id, _STAMP_CAP, b"", "text/plain")))
+        w.write(Frame.end(req_id))
+        frame = read_skipping_notify(r)
+        if frame is not None and frame.frame_type == FrameType.END:
+            answered[0] = frame.payload
+        close_socks(r_ps)
+
+    t_eng = threading.Thread(target=engine, daemon=True)
+    t_eng.start()
+
+    host.run(r_hr, r_hw)
+    cleanup(hs_a, ps_a, hs_b, ps_b, r_hs, r_ps)
+    t_eng.join(timeout=5)
+    t_a.join(timeout=5)
+    t_b.join(timeout=5)
+
+    assert answered[0] == b"stamper-b", "the addressed cartridge answers"
+    with seen_lock:
+        assert seen == ["stamper-b"], f"only the addressed cartridge is sent the call: {seen}"
+
+
+# TEST7423: a host delivers only calls addressed to a cartridge it carries. A
+# REQ addressed to one it does not carry is answered CARTRIDGE_NOT_FOUND naming
+# it; a REQ naming no cartridge, or naming one in words that are no address,
+# did not come from a switch and is answered PROTOCOL_VIOLATION (internal).
+# None of them reaches the cartridge, and the host serves on.
+def test_7423_a_host_refuses_a_call_addressed_to_no_cartridge_it_carries():
+    from dataclasses import replace
+
+    delivered = []
+
+    def cartridge_thread():
+        def handler(r, w):
+            while True:
+                frame = r.read()
+                if frame is None:
+                    return
+                if frame.frame_type == FrameType.REQ:
+                    delivered.append(frame)
+        simulate_cartridge(pr, pw, _stamper_manifest("stamper"), handler)
+
+    hr, hw, pr, pw, hs, ps = make_conn()
+    t_p = threading.Thread(target=cartridge_thread, daemon=True)
+    t_p.start()
+
+    host = _policed_host()
+    host.attach_cartridge(hr, hw)
+    elsewhere = replace(address_of(host, 0), sha256="f" * 64)
+
+    r_hr, r_hw, r_pr, r_pw, r_hs, r_ps = make_conn()
+    answers = []
+
+    def engine():
+        w = FrameWriter(r_pw)
+        r = FrameReader(r_pr)
+        misaddressed = Frame.req(MessageId.new_uuid(), _STAMP_CAP, b"", "text/plain")
+        elsewhere.stamp(misaddressed)
+        unaddressed = Frame.req(MessageId.new_uuid(), _STAMP_CAP, b"", "text/plain")
+        malformed = Frame.req(MessageId.new_uuid(), _STAMP_CAP, b"", "text/plain")
+        malformed.meta = {TARGET_CARTRIDGE_META: "stamper"}
+        for req in (misaddressed, unaddressed, malformed):
+            w.write(req)
+            answers.append((req.id, read_skipping_notify(r)))
+        close_socks(r_ps)
+
+    t_eng = threading.Thread(target=engine, daemon=True)
+    t_eng.start()
+
+    host.run(r_hr, r_hw)
+    t_eng.join(timeout=5)
+    cleanup(hs, ps, r_hs, r_ps)
+    t_p.join(timeout=5)
+
+    assert len(answers) == 3, f"the host answers each and serves on: {answers}"
+    expected = [
+        ("CARTRIDGE_NOT_FOUND", AttributionClass.ENVIRONMENT, "f" * 64),
+        ("PROTOCOL_VIOLATION", AttributionClass.INTERNAL, "names no cartridge"),
+        ("PROTOCOL_VIOLATION", AttributionClass.INTERNAL, "is not a map"),
+    ]
+    for (rid, frame), (code, attribution, words) in zip(answers, expected):
+        assert frame is not None and frame.frame_type == FrameType.ERR, frame
+        assert frame.id == rid
+        assert frame.error_code() == code
+        assert frame.attribution_class() is attribution
+        assert words in frame.error_message(), frame.error_message()
+    assert delivered == [], f"no call reaches the cartridge, but {[f.cap for f in delivered]} did"
+
+
+# TEST7425: two artifacts of one identity on one host cannot be addressed
+# apart, so the host attaches neither: each carries the attachment error
+# Duplicate, naming the identity and where each is, and neither's caps are
+# advertised. A call addressed to that identity is refused CARTRIDGE_REFUSED
+# with those words and reaches neither. When one of them leaves, the other is
+# attached again.
+def test_7425_two_artifacts_of_one_identity_on_a_host_are_both_left_unattached(tmp_path):
+    caps = [{"name": "default", "caps": [json.loads(IDENTITY_CAP_JSON)], "adapter_urns": []}]
+    first, second, other = tmp_path / "first", tmp_path / "second", tmp_path / "other"
+    for directory, name, contents in ((first, "twin", b"one artifact"), (second, "twin", b"one artifact"),
+                                      (other, "other", b"another artifact")):
+        directory.mkdir()
+        (directory / name).write_bytes(contents)
+
+    host = _policed_host()
+
+    def register(directory, name):
+        host.register_cartridge_dir(
+            str(directory / name), str(directory), name, CartridgeChannel.RELEASE, None, "1.0.0", caps, None,
+        )
+
+    def inventory():
+        with host._lock:
+            return host._build_installed_cartridge_identities()
+
+    register(first, "twin")
+    register(other, "other")
+    assert all(record.get("attachment_error") is None for record in inventory()), (
+        "one artifact of an identity is attached"
+    )
+    register(second, "twin")
+
+    records = inventory()
+    twins = [record for record in records if record["id"] == "twin"]
+    assert len(twins) == 2, "both artifacts stay in the inventory"
+    address = CartridgeAddress(
+        registry_url=None, channel=CartridgeChannel.RELEASE, id="twin", version="1.0.0",
+        sha256=twins[0]["sha256"],
+    )
+    for twin in twins:
+        error = twin.get("attachment_error")
+        assert error is not None, "a twin is not attached"
+        assert error["kind"] == CartridgeAttachmentErrorKind.DUPLICATE.value
+        assert str(address) in error["message"], error["message"]
+        for directory in (first, second):
+            assert str(directory) in error["message"], error["message"]
+        assert twin.get("cap_groups", []) == [], "a twin advertises no caps"
+    assert next(r for r in records if r["id"] == "other").get("attachment_error") is None, (
+        "a cartridge of another identity is attached"
+    )
+    refusal = twins[0]["attachment_error"]["message"]
+
+    r_hr, r_hw, r_pr, r_pw, r_hs, r_ps = make_conn()
+    answer = [None]
+
+    def engine():
+        w = FrameWriter(r_pw)
+        r = FrameReader(r_pr)
+        req = Frame.req(MessageId.new_uuid(), CAP_IDENTITY, b"", "text/plain")
+        address.stamp(req)
+        w.write(req)
+        answer[0] = (req.id, read_skipping_notify(r))
+        close_socks(r_ps)
+
+    t_eng = threading.Thread(target=engine, daemon=True)
+    t_eng.start()
+    host.run(r_hr, r_hw)
+    t_eng.join(timeout=5)
+    cleanup(r_hs, r_ps)
+
+    rid, frame = answer[0]
+    assert frame is not None and frame.frame_type == FrameType.ERR, frame
+    assert frame.id == rid
+    assert frame.error_code() == "CARTRIDGE_REFUSED"
+    assert frame.error_message() == refusal
+
+    # One leaves: the other is attached again.
+    with host._lock:
+        leaving = next(c for c in host._cartridges if c.cartridge_dir == str(second))
+        leaving.removed = True
+        host._refuse_duplicates_locked()
+    twins = [record for record in inventory() if record["id"] == "twin"]
+    assert len(twins) == 1
+    assert twins[0].get("attachment_error") is None, "the one left is attached"
+    assert twins[0].get("cap_groups"), "and advertises its caps"
 
 
 # TEST424: Concurrent requests to the same cartridge are handled independently
@@ -1118,9 +1361,9 @@ def test_424_concurrent_requests_same_cartridge():
         r = FrameReader(r_pr)
         id0 = MessageId.new_uuid()
         id1 = MessageId.new_uuid()
-        w.write(Frame.req(id0, "cap:conc", b"", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(id0, "cap:conc", b"", "text/plain")))
         w.write(Frame.end(id0))
-        w.write(Frame.req(id1, "cap:conc", b"", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(id1, "cap:conc", b"", "text/plain")))
         w.write(Frame.end(id1))
         for _ in range(2):
             frame = read_skipping_notify(r)
@@ -1146,23 +1389,6 @@ def test_424_concurrent_requests_same_cartridge():
     with lock:
         assert responses.get("0") == b"response-0"
         assert responses.get("1") == b"response-1"
-
-
-# TEST425: find_cartridge_for_cap returns None for unregistered cap
-def test_425_find_cartridge_for_cap_unknown():
-    host = _policed_host()
-    host.register_cartridge("/path/to/cartridge", "cartridge", "1.0", CartridgeChannel.RELEASE, None, [{
-        "name": "default",
-        "caps": [{"urn": "cap:known", "title": "Known", "aliases": ["known"], "args": []}],
-        "adapter_urns": [],
-    }])
-
-    idx = host.find_cartridge_for_cap("cap:known")
-    assert idx is not None, "known cap must be found"
-    assert idx == 0
-
-    idx2 = host.find_cartridge_for_cap("cap:unknown")
-    assert idx2 is None, "unknown cap must not be found"
 
 
 def _aggregate_cap_urns(capabilities_json: bytes) -> List[str]:
@@ -1201,14 +1427,6 @@ def test_6623_cartridge_death_keeps_known_caps_advertised():
 
     relay_writer = FrameWriter(io.BytesIO())
     host._handle_cartridge_death(0, 1, relay_writer)
-
-    with host._lock:
-        advertised = [entry.cap_urn for entry in host._cap_table]
-
-    # cap_table is the routing source of truth — death keeps caps
-    # routable so on-demand respawn can dispatch to them.
-    assert CAP_IDENTITY in advertised
-    assert any("thumbnail" in cap for cap in advertised)
 
     # Inventory advertised to the engine: same cap_groups, carried under the
     # cartridge's real (binary-hash) identity. Advertisement is identity-gated,
@@ -1293,11 +1511,8 @@ def test_663_hello_failed_cartridge_removed_from_capabilities():
 
     with host._lock:
         host._cartridges[0].hello_failed = True
-        host._update_cap_table()
         host._rebuild_capabilities()
-        advertised = [entry.cap_urn for entry in host._cap_table]
 
-    assert not any("broken" in cap for cap in advertised)
     caps_json = host.capabilities()
     if caps_json is not None:
         caps = _aggregate_cap_urns(caps_json)
@@ -1330,22 +1545,17 @@ def test_664_running_cartridge_uses_manifest_caps():
             ],
             "adapter_urns": [],
         }]
-        host._update_cap_table()
         host._rebuild_capabilities()
-        advertised = [entry.cap_urn for entry in host._cap_table]
-
-    assert any("uppercase" in cap for cap in advertised)
-    assert not any("extract" in cap for cap in advertised)
 
     caps = _aggregate_cap_urns(host.capabilities())
     assert any("uppercase" in cap for cap in caps)
     assert not any("extract" in cap for cap in caps)
 
 
-# TEST665: Cap table aggregates caps from every healthy cartridge — attached/running cartridges contribute their post-HELLO cap_groups, registered-but-not-yet-spawned cartridges contribute their probe-time cap_groups. Both flow through the same `cap_urns()` view.
-def test_665_cap_table_mixed_running_and_non_running():
+# TEST665: The advertised caps aggregate every healthy cartridge — attached/running cartridges contribute their post-HELLO cap_groups, registered-but-not-yet-spawned cartridges contribute their probe-time cap_groups. Both flow through the same `cap_urns()` view.
+def test_665_advertised_caps_mixed_running_and_non_running():
     host = _policed_host()
-    host.register_cartridge("/fake/running", "running", "1.0", CartridgeChannel.RELEASE, None, [{
+    register_temp_cartridge(host, "running", [{
         "name": "default",
         "caps": [
             {"urn": "cap:effect=none", "title": "Identity", "aliases": ["identity"], "args": []},
@@ -1353,7 +1563,7 @@ def test_665_cap_table_mixed_running_and_non_running():
         ],
         "adapter_urns": [],
     }])
-    host.register_cartridge("/fake/stopped", "stopped", "1.0", CartridgeChannel.RELEASE, None, [{
+    register_temp_cartridge(host, "stopped", [{
         "name": "default",
         "caps": [
             {"urn": "cap:effect=none", "title": "Identity", "aliases": ["identity"], "args": []},
@@ -1374,9 +1584,9 @@ def test_665_cap_table_mixed_running_and_non_running():
             ],
             "adapter_urns": [],
         }]
-        host._update_cap_table()
-        advertised = [entry.cap_urn for entry in host._cap_table]
+        host._rebuild_capabilities()
 
+    advertised = _aggregate_cap_urns(host.capabilities())
     assert any("running-op" in cap for cap in advertised)
     assert not any("stale" in cap for cap in advertised)
     assert any("ocr" in cap for cap in advertised)
@@ -1671,7 +1881,7 @@ def _start_bundled(directory, recorded):
     def engine():
         w = FrameWriter(pw)
         r = FrameReader(pr)
-        w.write(Frame.req(MessageId.new_uuid(), cap, b"", "text/plain"))
+        w.write(addressed(host, 0, Frame.req(MessageId.new_uuid(), cap, b"", "text/plain")))
         answered[0] = read_skipping_notify(r)
         close_socks(ps)
 

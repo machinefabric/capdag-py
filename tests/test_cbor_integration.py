@@ -33,6 +33,14 @@ from capdag.bifaci.io import (
     handshake_accept,
 )
 from capdag.bifaci.host_runtime import CartridgeHost
+from capdag.bifaci.cartridge_address import CartridgeAddress
+
+
+def addressed(host, idx, req):
+    """``req`` addressed to the host's cartridge ``idx``, as the switch
+    addresses every call it sends a host."""
+    CartridgeAddress.of(host._cartridges[idx].installed_identity).stamp(req)
+    return req
 from capdag.standard.caps import CAP_IDENTITY
 from tests.definitions import IDENTITY_CAP_JSON
 
@@ -565,7 +573,7 @@ def test_1122_full_path_engine_req_to_cartridge_response():
         seq = SeqAssigner()
         sid = MessageId.new_uuid().to_string()
         xid = MessageId(1)
-        req_frame = Frame.req(req_id, CAP_IDENTITY, b"", "text/plain")
+        req_frame = addressed(host, 0, Frame.req(req_id, CAP_IDENTITY, b"", "text/plain"))
         req_frame.routing_id = xid
         seq.assign(req_frame)
         w.write(req_frame)
@@ -647,7 +655,7 @@ def test_1123_cartridge_error_flows_to_engine():
 
         seq = SeqAssigner()
         xid = MessageId(1)
-        req = Frame.req(req_id, fail_cap, b"", "text/plain")
+        req = addressed(host, 0, Frame.req(req_id, fail_cap, b"", "text/plain"))
         req.routing_id = xid
         seq.assign(req)
         w.write(req)
@@ -756,7 +764,7 @@ def test_898_binary_integrity_through_relay():
         seq = SeqAssigner()
         xid = MessageId(1)
         sid = MessageId.new_uuid().to_string()
-        req = Frame.req(req_id, bin_cap, b"", "application/octet-stream")
+        req = addressed(host, 0, Frame.req(req_id, bin_cap, b"", "application/octet-stream"))
         req.routing_id = xid
         seq.assign(req)
         w.write(req)
@@ -860,7 +868,7 @@ def test_899_streaming_chunks_through_relay():
 
         seq = SeqAssigner()
         xid = MessageId(1)
-        req = Frame.req(req_id, stream_cap, b"", "text/plain")
+        req = addressed(host, 0, Frame.req(req_id, stream_cap, b"", "text/plain"))
         req.routing_id = xid
         seq.assign(req)
         w.write(req)
@@ -1000,7 +1008,7 @@ def test_900_two_cartridges_routed_independently():
         seq = SeqAssigner()
         xid_alpha = MessageId(1)
         xid_beta = MessageId(2)
-        req_alpha = Frame.req(alpha_id, alpha_cap, b"", "text/plain")
+        req_alpha = addressed(host, 0, Frame.req(alpha_id, alpha_cap, b"", "text/plain"))
         req_alpha.routing_id = xid_alpha
         seq.assign(req_alpha)
         w.write(req_alpha)
@@ -1009,7 +1017,7 @@ def test_900_two_cartridges_routed_independently():
         seq.assign(end_alpha)
         w.write(end_alpha)
         seq.remove(FlowKey.from_frame(end_alpha))
-        req_beta = Frame.req(beta_id, beta_cap, b"", "text/plain")
+        req_beta = addressed(host, 1, Frame.req(beta_id, beta_cap, b"", "text/plain"))
         req_beta.routing_id = xid_beta
         seq.assign(req_beta)
         w.write(req_beta)
@@ -1056,7 +1064,10 @@ def test_900_two_cartridges_routed_independently():
     cart_b.join(timeout=5.0)
 
 
-# TEST901: REQ for unknown cap returns ERR frame (not fatal)
+# TEST901: a REQ for a cap the addressed cartridge does not serve is refused
+# by that cartridge, not by the host: the host delivers it as it delivers every
+# call addressed there, and relays the cartridge's ERR. The refusal ends the
+# call, not the host.
 def test_901_req_for_unknown_cap_returns_err_frame():
     known_cap = 'cap:in="media:void";known;out="media:void"'
     unknown_cap = 'cap:in="media:void";unknown;out="media:void"'
@@ -1073,14 +1084,28 @@ def test_901_req_for_unknown_cap_returns_err_frame():
     cartridge_error = []
 
     def cartridge_thread():
-        reader, _writer = cartridge_handshake_with_identity(c_from_rt, c_to_rt, manifest)
-        # Cartridge waits for EOF — no REQ should arrive since cap is unknown
+        reader, writer = cartridge_handshake_with_identity(c_from_rt, c_to_rt, manifest)
+        # The call reaches the cartridge, which serves no cap for it and
+        # refuses it as a cartridge runtime does.
+        req = reader.read()
+        while req is not None and req.frame_type != FrameType.REQ:
+            req = reader.read()
+        if req is None or req.cap != unknown_cap:
+            cartridge_error.append(f"the host delivers the call, got {req}")
+            return
+        f = reader.read()
+        while f is not None and f.frame_type != FrameType.END:
+            f = reader.read()
+        err = Frame.err(
+            req.id, "NO_HANDLER", AttributionClass.ENVIRONMENT, f"No handler registered for cap: {unknown_cap}",
+        )
+        seq = SeqAssigner()
+        seq.assign(err)
+        writer.write(err)
         try:
             f = reader.read()
             if f is not None:
-                cartridge_error.append(
-                    f"Cartridge should not receive frames for unknown cap, got {f.frame_type}"
-                )
+                cartridge_error.append(f"the cartridge is sent nothing more, got {f.frame_type}")
         except Exception:
             pass  # treated as EOF
 
@@ -1098,7 +1123,7 @@ def test_901_req_for_unknown_cap_returns_err_frame():
         w.write(Frame.policy(HostPolicy(NetworkPolicy.FULL)))
         seq = SeqAssigner()
         xid = MessageId(1)
-        req = Frame.req(req_id, unknown_cap, b"", "text/plain")
+        req = addressed(host, 0, Frame.req(req_id, unknown_cap, b"", "text/plain"))
         req.routing_id = xid
         seq.assign(req)
         w.write(req)

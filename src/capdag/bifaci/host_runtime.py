@@ -34,7 +34,7 @@ import queue
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any, Optional, List, Callable
+from typing import Any, Callable, List, Optional, Tuple
 from dataclasses import dataclass
 
 from capdag.bifaci import cartridge_log, launch
@@ -65,6 +65,11 @@ from capdag.bifaci.relay_switch import (
     _installed_cartridge_record_to_wire,
 )
 from capdag.bifaci.cartridge_repo import CartridgeChannel
+from capdag.bifaci.cartridge_address import (
+    TARGET_CARTRIDGE_META,
+    CartridgeAddress,
+    take_target_cartridge,
+)
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.bundle_manifest import BundleError, verify_content
 from capdag.bifaci.stats import DropCounters, HostProtocolStats, StragglerCounters
@@ -280,13 +285,6 @@ class _CartridgeEvent:
     generation: int
     frame: Optional[Frame]  # None = death
     is_death: bool
-
-
-@dataclass
-class _CapTableEntry:
-    """Maps a cap URN to a cartridge index."""
-    cap_urn: str
-    cartridge_idx: int
 
 
 @dataclass
@@ -538,11 +536,47 @@ class _ManagedCartridge:
             detected_at_unix_seconds=int(time.time()),
         )
 
-    def is_registered_dir(self) -> bool:
-        """True for a cartridge registered from a version directory (the
-        lazily-spawned, dir-backed kind). Distinguishes roster-managed
-        installs from attached/internal cartridges during a SyncRoster."""
-        return self.cartridge_dir is not None
+    def is_duplicate(self) -> bool:
+        """Whether the host left this cartridge unattached as a twin of
+        another artifact of its identity."""
+        identity = self.installed_identity
+        return (
+            identity is not None
+            and identity.attachment_error is not None
+            and identity.attachment_error.kind == CartridgeAttachmentErrorKind.DUPLICATE
+        )
+
+    def named_refusal(self, target: "CartridgeAddress") -> Optional[Tuple[str, str]]:
+        """What a call addressed to this cartridge is told when the cartridge
+        cannot serve it (``namedRefusal``), or ``None`` when it can. One whose
+        handshake failed, or that cannot be started at all, is
+        ``CARTRIDGE_UNAVAILABLE``; one the host refused — a twin of another
+        artifact of its identity, a failed identity check, a misplaced or
+        changed install — is ``CARTRIDGE_REFUSED`` with the refusal's words.
+        Mirrors the reference ``ManagedCartridge::named_refusal``."""
+        if not self.hello_failed:
+            return None
+        error = self.installed_identity.attachment_error if self.installed_identity else None
+        if error is not None and error.kind not in (
+            CartridgeAttachmentErrorKind.HANDSHAKE_FAILED,
+            CartridgeAttachmentErrorKind.MANIFEST_INVALID,
+            CartridgeAttachmentErrorKind.INCOMPATIBLE,
+            CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING,
+        ):
+            return ("CARTRIDGE_REFUSED", error.message)
+        return (
+            "CARTRIDGE_UNAVAILABLE",
+            f"Cartridge '{target}' failed handshake and cannot be spawned",
+        )
+
+    def location(self, idx: int) -> str:
+        """Where this cartridge is, as a refusal names it: its version
+        directory, else its binary, else its attached connection."""
+        if self.cartridge_dir is not None:
+            return str(self.cartridge_dir)
+        if self.path:
+            return str(self.path)
+        return f"attached connection {idx}"
 
     def cap_urns(self) -> List[str]:
         """Flat de-duped view of this cartridge's caps, derived from cap_groups."""
@@ -579,7 +613,6 @@ class CartridgeHost:
         # tells directly. Sent to each cartridge before anything is routed to
         # it; None until the first one, and no routed request is served then.
         self._policy = None
-        self._cap_table: List[_CapTableEntry] = []
         self._request_routing: dict = {}  # req_id_str → _RoutingEntry
         self._peer_requests: dict = {}  # req_id_str → True (cartridge-initiated)
         self._capabilities: Optional[bytes] = None
@@ -615,6 +648,47 @@ class CartridgeHost:
         ``set_static_inventory_records``."""
         with self._lock:
             self._static_inventory_records = list(records)
+
+    def _refuse_duplicates_locked(self) -> None:
+        """Leave unattached every cartridge another artifact of whose full
+        identity (registry, channel, id, version and directory SHA-256) is on
+        this host. A call is addressed to a cartridge by its identity, so two
+        of one identity cannot be addressed apart: each carries the
+        attachment error ``Duplicate``, naming the identity and where each
+        is, and none of their caps is advertised. One that is running drains
+        its calls and is shut down, as a retired cartridge is. A cartridge
+        whose twin has gone is attached again. Run after every change to the
+        cartridges; caller must hold ``self._lock``. Mirrors the reference
+        ``refuse_duplicates``."""
+        addresses = [
+            CartridgeAddress.of(c.installed_identity)
+            if not c.removed and c.installed_identity is not None
+            else None
+            for c in self._cartridges
+        ]
+        for idx, cartridge in enumerate(self._cartridges):
+            address = addresses[idx]
+            if address is None:
+                continue
+            twins = [i for i, other in enumerate(addresses) if other == address]
+            if len(twins) == 1:
+                if cartridge.is_duplicate():
+                    cartridge.installed_identity.attachment_error = None
+                    cartridge.hello_failed = False
+                    cartridge.retiring_since = None
+                continue
+            places = ", ".join(self._cartridges[i].location(i) for i in twins)
+            message = (
+                f"cartridge {address} is on this host {len(twins)} times ({places}): "
+                "a call is addressed to a cartridge by its identity, so none of them is "
+                "attached; remove all but one"
+            )
+            error = cartridge.installed_identity.attachment_error
+            if not (cartridge.is_duplicate() and error.message == message):
+                cartridge.record_attachment_error(CartridgeAttachmentErrorKind.DUPLICATE, message)
+            cartridge.hello_failed = True
+            if cartridge.running and cartridge.retiring_since is None:
+                cartridge.retiring_since = time.monotonic()
 
     def register_cartridge(
         self,
@@ -653,9 +727,7 @@ class CartridgeHost:
                 path, name, version, channel, registry_url
             )
             self._cartridges.append(cartridge)
-
-            for urn in cartridge.cap_urns():
-                self._cap_table.append(_CapTableEntry(cap_urn=urn, cartridge_idx=cartridge_idx))
+            self._refuse_duplicates_locked()
 
     def register_cartridge_dir(
         self,
@@ -735,9 +807,7 @@ class CartridgeHost:
                 )
                 cartridge.hello_failed = True
             self._cartridges.append(cartridge)
-            if not cartridge.hello_failed:
-                for urn in cartridge.cap_urns():
-                    self._cap_table.append(_CapTableEntry(cap_urn=urn, cartridge_idx=cartridge_idx))
+            self._refuse_duplicates_locked()
 
     def attach_cartridge(self, cartridge_stdout, cartridge_stdin) -> int:
         """Attach a pre-connected cartridge (already running).
@@ -787,11 +857,10 @@ class CartridgeHost:
             )
 
             self._cartridges.append(cartridge)
+            self._refuse_duplicates_locked()
             # Given its policy before anything is routed to it.
             self._give_policy_locked(cartridge_idx)
 
-            for urn in cartridge.cap_urns():
-                self._cap_table.append(_CapTableEntry(cap_urn=urn, cartridge_idx=cartridge_idx))
             self._rebuild_capabilities()
 
         # Start reader and writer threads
@@ -810,48 +879,6 @@ class CartridgeHost:
         """Return the aggregate capabilities of all running cartridges as JSON."""
         with self._lock:
             return self._capabilities
-
-    def find_cartridge_for_cap(self, cap_urn: str) -> Optional[int]:
-        """Find the cartridge index that can handle a given cap URN.
-
-        Returns cartridge index if found, None if not.
-        """
-        with self._lock:
-            return self._find_cartridge_for_cap_locked(cap_urn)
-
-    def _find_cartridge_for_cap_locked(self, cap_urn: str) -> Optional[int]:
-        """Find cartridge for cap (caller must hold lock)."""
-        # Exact string match first
-        for entry in self._cap_table:
-            if entry.cap_urn == cap_urn:
-                return entry.cartridge_idx
-
-        # URN-level matching: use is_dispatchable (candidate can handle request)
-        try:
-            request_urn = CapUrn.from_string(cap_urn)
-        except CapUrnError:
-            return None
-
-        request_specificity = request_urn.specificity()
-        matches = []  # (cartridge_idx, signed_distance)
-
-        for entry in self._cap_table:
-            try:
-                registered_urn = CapUrn.from_string(entry.cap_urn)
-            except CapUrnError:
-                continue
-            if registered_urn.is_dispatchable(request_urn):
-                specificity = registered_urn.specificity()
-                signed_distance = specificity - request_specificity
-                matches.append((entry.cartridge_idx, signed_distance))
-
-        if not matches:
-            return None
-
-        # Rank: non-negative distance (refinement/exact) before negative (fallback),
-        # then by smallest absolute distance
-        matches.sort(key=lambda m: (0 if m[1] >= 0 else 1, abs(m[1])))
-        return matches[0][0]
 
     def run(self, relay_read, relay_write, resource_fn: Optional[Callable] = None) -> None:
         """Run the main event loop, reading from relay and cartridges.
@@ -1005,20 +1032,53 @@ class CartridgeHost:
                     relay_writer.write(err_frame)
                     return
 
-                cartridge_idx = self._find_cartridge_for_cap_locked(cap_urn)
-                if cartridge_idx is None:
-                    # No dispatchable cartridge for a planned cap is a
-                    # deployment/manifest mismatch — Environment.
-                    err_frame = Frame.err(frame.id, "NO_HANDLER", AttributionClass.ENVIRONMENT, f"no cartridge handles cap: {cap_urn}")
+                # The switch names the cartridge every call is addressed
+                # to, by its full identity, the identity probe included; the
+                # host delivers the call there and chooses nothing of its
+                # own. A REQ naming none, or naming one in words that are no
+                # address, did not come from a switch: it is refused and
+                # routed nowhere.
+                try:
+                    target, named = take_target_cartridge(frame)
+                    why = None if named else f"names no cartridge ('{TARGET_CARTRIDGE_META}')"
+                except ValueError as e:
+                    target, why = None, str(e)
+                if why is not None:
+                    err_frame = Frame.err(
+                        frame.id, "PROTOCOL_VIOLATION", AttributionClass.INTERNAL,
+                        f"request for '{cap_urn}' {why}: the switch addresses every call to its cartridge",
+                    )
+                    err_frame.routing_id = frame.routing_id
                     relay_writer.write(err_frame)
                     return
 
+                # What a call naming a cartridge that cannot serve it is told
+                # (``namedRefusal``). Two artifacts of one identity are both
+                # refused (``Duplicate``), so a name matches one cartridge at
+                # most.
+                cartridge_idx = next(
+                    (
+                        idx
+                        for idx, c in enumerate(self._cartridges)
+                        if not c.removed
+                        and c.installed_identity is not None
+                        and target.names(c.installed_identity)
+                    ),
+                    None,
+                )
+                if cartridge_idx is None:
+                    refusal = ("CARTRIDGE_NOT_FOUND", f"Cartridge '{target}' not found on this host")
+                else:
+                    refusal = self._cartridges[cartridge_idx].named_refusal(target)
+                if refusal is not None:
+                    code, message = refusal
+                    err_frame = Frame.err(frame.id, code, AttributionClass.ENVIRONMENT, message)
+                    err_frame.routing_id = frame.routing_id
+                    relay_writer.write(err_frame)
+                    return
                 cartridge = self._cartridges[cartridge_idx]
+
                 if not cartridge.running:
-                    if cartridge.hello_failed:
-                        err_frame = Frame.err(frame.id, "SPAWN_FAILED", AttributionClass.ENVIRONMENT, "cartridge previously failed to start")
-                        relay_writer.write(err_frame)
-                        return
                     try:
                         err = self._spawn_cartridge_locked(cartridge_idx)
                     except CartridgeRefused as refusal:
@@ -1230,7 +1290,6 @@ class CartridgeHost:
                 del self._request_routing[key]
                 self._peer_requests.pop(key, None)
 
-            self._update_cap_table()
             self._rebuild_capabilities()
 
     def _send_to_cartridge(self, cartridge_idx: int, frame: Frame) -> None:
@@ -1368,7 +1427,6 @@ class CartridgeHost:
         # writer queue is ordered, so the policy precedes it.
         self._give_policy_locked(cartridge_idx)
 
-        self._update_cap_table()
         self._rebuild_capabilities()
 
         threading.Thread(
@@ -1381,19 +1439,6 @@ class CartridgeHost:
         ).start()
 
         return None
-
-    def _update_cap_table(self) -> None:
-        """Rebuild the cap table from all cartridges.
-
-        ``cap_groups`` is the single source of truth for what each
-        cartridge handles. Mirrors Rust's ``update_cap_table``.
-        """
-        self._cap_table = []
-        for idx, cartridge in enumerate(self._cartridges):
-            if cartridge.hello_failed:
-                continue
-            for urn in cartridge.cap_urns():
-                self._cap_table.append(_CapTableEntry(cap_urn=urn, cartridge_idx=idx))
 
     def _build_installed_cartridge_identities(self) -> List[dict]:
         """Build the ``installed_cartridges`` list for a RelayNotify
@@ -1612,12 +1657,19 @@ class CartridgeHost:
         dir-registered cartridges participate — attached/internal cartridges
         are left untouched. Mirrors the Rust ``sync_registered_roster``.
         """
-        def identity_of(rec: "InstalledCartridgeRecord"):
-            return (rec.registry_url, rec.channel, rec.id, rec.version)
+        # A registered install is keyed by its identity and its version
+        # directory: two directories may hold one identity, and each is its
+        # own install (a host attaches neither of two that are twins).
+        def roster_key(cartridge: "_ManagedCartridge"):
+            rec = cartridge.installed_cartridge_record()
+            if rec is None or cartridge.cartridge_dir is None:
+                return None
+            return (rec.registry_url, rec.channel, rec.id, rec.version, str(cartridge.cartridge_dir))
 
-        desired_keys = {
-            (s.registry_url, s.channel.value, s.id, s.version) for s in desired
-        }
+        def spec_key(spec: RegisteredDirSpec):
+            return (spec.registry_url, spec.channel.value, spec.id, spec.version, str(spec.version_dir))
+
+        desired_keys = {spec_key(spec) for spec in desired}
 
         new_specs: List[RegisteredDirSpec] = []
         with self._lock:
@@ -1629,12 +1681,13 @@ class CartridgeHost:
             for cartridge in self._cartridges:
                 if cartridge.removed:
                     continue
-                rec = cartridge.installed_cartridge_record()
-                if rec is None:
-                    continue  # no resolvable identity (internal cartridge) — leave it
-                if not cartridge.is_registered_dir():
-                    continue  # attached/internal — not part of a dir roster sync
-                if identity_of(rec) in desired_keys:
+                # Only dir-registered cartridges with a resolvable identity;
+                # attached/internal cartridges are not part of a dir roster
+                # sync.
+                key = roster_key(cartridge)
+                if key is None:
+                    continue
+                if key in desired_keys:
                     continue  # still desired — keep, preserving any live process
                 # Retire = stop giving it NEW work. Dropping it from the
                 # inventory entirely (not a failure — nothing to report) does
@@ -1662,26 +1715,30 @@ class CartridgeHost:
             for cartridge in self._cartridges:
                 if cartridge.retiring_since is None:
                     continue
-                rec = cartridge.installed_cartridge_record()
-                if rec is None or identity_of(rec) not in desired_keys:
+                if roster_key(cartridge) not in desired_keys:
                     continue
                 cartridge.retiring_since = None
                 cartridge.retired = False
                 cartridge.removed = False
                 cartridge.hello_failed = False
 
-            # Compute which desired specs are not already registered.
-            present_keys = set()
-            for cartridge in self._cartridges:
-                if cartridge.hello_failed:
-                    continue
-                rec = cartridge.installed_cartridge_record()
-                if rec is not None:
-                    present_keys.add(identity_of(rec))
+            # Compute which desired specs are not already registered. A
+            # registered install that failed is registered afresh, so a
+            # repaired one is tried again; the failed slot leaves the
+            # inventory. Twins stay registered, each refused, until one of
+            # them leaves the roster.
+            present_keys = {
+                roster_key(cartridge)
+                for cartridge in self._cartridges
+                if not cartridge.removed and (not cartridge.hello_failed or cartridge.is_duplicate())
+            }
             for spec in desired:
-                key = (spec.registry_url, spec.channel.value, spec.id, spec.version)
+                key = spec_key(spec)
                 if key in present_keys:
                     continue
+                for cartridge in self._cartridges:
+                    if not cartridge.removed and cartridge.hello_failed and roster_key(cartridge) == key:
+                        cartridge.removed = True
                 new_specs.append(spec)
 
         # Register the new specs OUTSIDE the lock — register_cartridge_dir
@@ -1700,7 +1757,7 @@ class CartridgeHost:
             )
 
         with self._lock:
-            self._update_cap_table()
+            self._refuse_duplicates_locked()
             self._rebuild_capabilities(emit=True)
 
 
