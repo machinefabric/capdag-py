@@ -2709,6 +2709,91 @@ def test_8166_a_live_family_that_cannot_be_one_is_refused():
     assert "one reference has one opener" in refused(families, "media:live;ticks", "media:other")
 
 
+# TEST7437: a live output is registered as a source family is, and apart
+# from every source: one a source family covers, and a source family an
+# output covers, are refused, naming both; an output's reference is never
+# opened as a source; its opener and content are the output's.
+def test_7437_a_live_output_is_registered_apart_from_every_source():
+    from capdag.bifaci.live_feed import LiveFamilies, LiveFeedError, LiveFeedSelector, _Counter
+
+    record = "media:enc=utf8;fmt=json;record"
+
+    def source(_selector, _sink):
+        return None
+
+    def output(_selector, items):
+        assert list(items) == []
+
+    families = LiveFamilies()
+    families.register_output("media:live;socket", record, output)
+    with pytest.raises(LiveFeedError, match="one reference has one opener"):
+        families.register("media:live;socket", record, source)
+    families.register("media:live;ticks", "media:tick", source)
+    with pytest.raises(LiveFeedError, match="one reference has one opener"):
+        families.register_output("media:live;ticks", record, output)
+    with pytest.raises(LiveFeedError, match="built-in device family"):
+        families.register_output("media:live;synthetic", record, output)
+    with pytest.raises(LiveFeedError, match="does not carry the `live` marker"):
+        families.register_output("media:socket", record, output)
+
+    socket = MediaUrn.from_string("media:live;socket")
+    assert families.is_output(socket)
+    assert not families.is_output(MediaUrn.from_string("media:live;ticks"))
+    opener, content = families.output_for(socket)
+    assert opener is output and content == record
+    with pytest.raises(LiveFeedError, match="is a live output"):
+        families.open("media:live;socket", LiveFeedSelector.parse(b""), lambda _item: None, _Counter())
+
+
+# TEST7438: a live output's opener cap writes what its call is given to the
+# output: its selector, given as the output's reference argument after the
+# content began, opens the output, and each item of its main input reaches
+# the output, in order, as it comes; an output that fails fails the call,
+# naming the output.
+def test_7438_a_live_outputs_call_writes_each_item_to_it_in_order():
+    from capdag.bifaci.cartridge_runtime import LiveOutputOp
+
+    content_urn = "media:enc=utf8;fmt=json;record"
+    socket = "media:live;socket"
+
+    def call(items):
+        rid = MessageId.new_uuid()
+        frames = queue.Queue()
+        frames.put(Frame.stream_start(rid, "content", content_urn))
+        for index, item in enumerate(items):
+            payload = cbor2.dumps(item)
+            frames.put(Frame.chunk(rid, "content", index, payload, index, compute_checksum(payload)))
+        frames.put(Frame.stream_end(rid, "content", len(items)))
+        selector = cbor2.dumps('{"device":"port-9"}')
+        frames.put(Frame.stream_start(rid, "socket", socket))
+        frames.put(Frame.chunk(rid, "socket", 0, selector, 0, compute_checksum(selector)))
+        frames.put(Frame.stream_end(rid, "socket", 1))
+        frames.put(Frame.end(rid))
+        return frames
+
+    written = []
+    devices = []
+
+    def opener(selector, items):
+        devices.append(selector.device)
+        for item in items:
+            written.append(item)
+
+    emitter, _writer = make_mock_emitter()
+    invoke_op(lambda: LiveOutputOp(socket, opener), call([b"one", b"two", b"three"]), emitter)
+    assert devices == ["port-9"], "opened with the call's selector"
+    assert written == [b"one", b"two", b"three"], "each item, in order"
+
+    def failing(_selector, _items):
+        raise RuntimeError("the socket refused the connection")
+
+    emitter, _writer = make_mock_emitter()
+    with pytest.raises(Exception) as refused:
+        invoke_op(lambda: LiveOutputOp(socket, failing), call([b"one"]), emitter)
+    assert "live output 'media:live;socket'" in str(refused.value)
+    assert "the socket refused the connection" in str(refused.value)
+
+
 # TEST8126: derive_response_media — the response label is the effect
 # inference over the declared input, per effect value; an unparseable
 # cap URN fails hard instead of falling back.

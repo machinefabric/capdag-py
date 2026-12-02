@@ -350,9 +350,12 @@ class ReachableTargetInfo:
     """Information about a reachable target from a source media type: a node a
     route reaches, one target however many file types it may be.
     ``media_def`` is what its routes give, and ``bookends`` the file types it
-    ends on, in structural order: one, or one for each shape it may have."""
+    ends on, in structural order: one, or one for each shape it may have;
+    empty for a target that ends on a live output alone. ``output`` is the
+    live output the target feeds, by its reference: a route reaching it as a
+    sequence ends on that output's content; None when it feeds none."""
 
-    __slots__ = ("media_def", "bookends", "display_name", "min_path_length", "path_count")
+    __slots__ = ("media_def", "bookends", "output", "display_name", "min_path_length", "path_count")
 
     def __init__(
         self,
@@ -361,9 +364,11 @@ class ReachableTargetInfo:
         min_path_length: int,
         path_count: int,
         bookends: Optional[List[MediaUrn]] = None,
+        output: Optional[MediaUrn] = None,
     ):
         self.media_def = media_def
         self.bookends: List[MediaUrn] = list(bookends) if bookends is not None else []
+        self.output = output
         self.display_name = display_name
         self.min_path_length = min_path_length
         self.path_count = path_count
@@ -507,6 +512,11 @@ class LiveCapFab:
         # definition's metadata.content), in structural order: a plan begins
         # on one as a sequence (admits_source).
         self._live_contents: List[MediaUrn] = []
+        # Each live output of the fabric, its reference and the content it
+        # takes (a live output definition's metadata.content), in reference
+        # order: a route whose node is wholly inside one output's content,
+        # arriving as a sequence, ends there.
+        self._live_outputs: List[Tuple[MediaUrn, MediaUrn]] = []
 
     def clear(self):
         """Clear the graph completely."""
@@ -518,6 +528,7 @@ class LiveCapFab:
         self._bookend_nodes.clear()
         self._bookends = []
         self._live_contents = []
+        self._live_outputs = []
 
     def is_bookend(self, urn: MediaUrn) -> bool:
         """Whether the given node ends on bookends: every shape it may have is
@@ -553,14 +564,42 @@ class LiveCapFab:
         record target) does not reach it: a possibility is no guarantee."""
         return node.satisfies(target)
 
-    def _arrives(self, node: MediaUrn, target: MediaUrn) -> bool:
-        """Whether a route arrives at ``target`` at ``node``: the node is inside
-        the target (``_reaches``) and ends on bookends (``is_bookend``). A plan
-        ends on a file type, so a node inside the target that ends on none
+    def _arrives(self, node: MediaUrn, is_sequence: bool, target: MediaUrn) -> bool:
+        """Whether a route arrives at ``target`` at ``node``, holding a sequence
+        when ``is_sequence``: the node is inside the target (``_reaches``) and
+        ends a plan, all one way: it ends on bookends (``is_bookend``), or,
+        arriving as a sequence, it is wholly inside one live output's content
+        (``output_fed``). A node inside the target that ends neither way
         (content no file holds, such as JSON a save cap has yet to write) is a
-        step on the way, searched past like any other. Mirrors Rust
+        step on the way, searched past like any other. A target that names a
+        live output's reference is that output's content, and only a route
+        ending on that output arrives at it. Mirrors Rust
         ``LiveCapFab::arrives``."""
-        return self._reaches(node, target) and self.is_bookend(node)
+        if any(reference.is_equivalent(target) for reference, _ in self._live_outputs):
+            fed = self.output_fed(node)
+            return is_sequence and fed is not None and fed.is_equivalent(target)
+        return self._reaches(node, target) and (
+            self.is_bookend(node) or (is_sequence and self.output_fed(node) is not None)
+        )
+
+    def output_fed(self, node: MediaUrn) -> Optional[MediaUrn]:
+        """The live output a route ending at ``node`` feeds, by its reference:
+        the one live output whose content ``node``, read complete, is wholly
+        inside. None when no output's content holds it, or when several do: a
+        node inside different outputs' contents is a step on the way. Mirrors
+        Rust ``LiveCapFab::output_fed``."""
+        fed = [reference for reference, content in self._live_outputs if node.satisfies(content)]
+        return fed[0] if len(fed) == 1 else None
+
+    def set_live_outputs(self, outputs) -> None:
+        """The fabric's live outputs, each ``(reference, content)``
+        (``FabricRegistry.live_output_defs``). A route may end on one's
+        content as a sequence. A graph knows none until it is told. Mirrors
+        Rust ``LiveCapFab::set_live_outputs``."""
+        distinct = set(outputs)
+        self._live_outputs = sorted(
+            distinct, key=lambda pair: (MediaUrn.ordering_key(pair[0]), MediaUrn.ordering_key(pair[1]))
+        )
 
     def sync_from_caps(self, caps, bookend_urns: Set[MediaUrn]) -> None:
         """Rebuild the graph from a list of Cap definitions.
@@ -749,7 +788,17 @@ class LiveCapFab:
             fab.add_cap(cap)
         fab._refresh_bookends(await fab.bookends_in(registry))
         fab.set_live_contents(await cls.live_contents_of(registry))
+        fab.set_live_outputs(await cls.live_outputs_of(registry))
         return fab
+
+    @staticmethod
+    async def live_outputs_of(registry) -> List[Tuple[MediaUrn, MediaUrn]]:
+        """Each live output of ``registry``'s fabric, its reference and the
+        content it takes (``FabricRegistry.live_output_defs``)."""
+        return [
+            (MediaUrn.from_string(reference), MediaUrn.from_string(content))
+            for reference, content, _ in await registry.live_output_defs()
+        ]
 
     @staticmethod
     async def live_contents_of(registry) -> List[MediaUrn]:
@@ -923,6 +972,9 @@ class LiveCapFab:
         visited_nodes: Set[Tuple[MediaUrn, bool, bool]] = set()
         # visited maps each reached media URN → ReachableTargetInfo.
         visited: Dict[MediaUrn, ReachableTargetInfo] = {}
+        # The targets some route reaches as a sequence, not waiting on a
+        # ForEach: they may end on a live output.
+        reached_sequence: Set[MediaUrn] = set()
         queue: deque = deque()
 
         # Seed with outgoing edges from source
@@ -953,6 +1005,8 @@ class LiveCapFab:
 
             if not pending_foreach:
                 current_key = current_urn
+                if cur_is_seq:
+                    reached_sequence.add(current_key)
                 if current_key in visited:
                     info = visited[current_key]
                     info.path_count += 1
@@ -990,9 +1044,12 @@ class LiveCapFab:
             if reached.media_def.is_equivalent(source):
                 continue
             bookends = self.ends_on(reached.media_def)
-            if not bookends:
+            # A route reaching it as a sequence may end on a live output.
+            output = self.output_fed(reached.media_def) if reached.media_def in reached_sequence else None
+            if not bookends and output is None:
                 continue
             reached.bookends = bookends
+            reached.output = output
             targets.append(reached)
 
         # Sort: min_path_length ascending, then display_name
@@ -1040,7 +1097,7 @@ class LiveCapFab:
                 steps_into[next_state].append(from_state)
                 # The target: a media inside it, reached by a step, not
                 # waiting on a ForEach's cap.
-                if not next_pending and self._arrives(edge.to_spec, target):
+                if not next_pending and self._arrives(edge.to_spec, out_seq, target):
                     target_states.add(next_state)
                 if next_state not in seen:
                     seen.add(next_state)
@@ -1204,7 +1261,7 @@ class LiveCapFab:
         # A route arrives where its node is inside the target and ends on
         # bookends (``_arrives``); not at the starting node (a route takes a
         # step), and not on a ForEach, whose scalar cap must come next.
-        if path and not pending_foreach and self._arrives(current, target):
+        if path and not pending_foreach and self._arrives(current, is_sequence, target):
             steps = []
             cap_count = 0
             # A fabricated cap's single input is its MAIN (stdin) input, fed by the

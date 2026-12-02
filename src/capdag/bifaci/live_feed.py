@@ -31,7 +31,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
 from capdag.urn.media_urn import MediaUrn
 
@@ -429,6 +429,14 @@ def bridge_feed(
 LiveFeedOpener = Callable[[LiveFeedSelector, LiveFeedSink], Optional[dict]]
 
 
+#: What a live output a cartridge opens does with what a run gives it (13.2
+#: §Live outputs): handed the selector record naming the feed to open and the
+#: items, each the item's bytes, in order, as the run gives them, it writes
+#: them out and returns when the items end; an exception fails the run, naming
+#: the output.
+LiveOutputOpener = Callable[[LiveFeedSelector, Iterator[bytes]], None]
+
+
 @dataclass
 class _LiveFamily:
     pattern: MediaUrn
@@ -436,21 +444,44 @@ class _LiveFamily:
     opener: LiveFeedOpener
 
 
+@dataclass
+class _LiveOutputFamily:
+    pattern: MediaUrn
+    content_urn: str
+    opener: LiveOutputOpener
+
+
 class LiveFamilies:
     """The live families a runtime resolves (13.2 §Reference Media): the
-    families a cartridge registered, then the built-in device families. A
-    reference neither covers is a hard, named error.
+    families a cartridge registered, then the built-in device families; and
+    the live outputs a cartridge opens (13.2 §Live outputs). A reference none
+    covers is a hard, named error.
     (matches Rust live_feed::LiveFamilies)"""
 
     def __init__(self) -> None:
         self._families: List[_LiveFamily] = []
+        self._outputs: List[_LiveOutputFamily] = []
 
     def register(self, pattern: str, content_urn: str, opener: LiveFeedOpener) -> None:
         """Register a family. ``pattern`` must be a live reference (it
         carries the ``live`` marker) and ``content_urn`` a media URN that is
-        not one. A family that covers a reference a built-in device family or
-        an already registered family also covers is refused, naming both:
-        one reference has one opener."""
+        not one. A family that covers a reference a built-in device family,
+        an already registered family or a registered live output also covers
+        is refused, naming both: one reference has one opener."""
+        parsed = self._checked_family(pattern, content_urn, "delivers")
+        self._families.append(_LiveFamily(parsed, content_urn, opener))
+
+    def register_output(self, pattern: str, content_urn: str, opener: LiveOutputOpener) -> None:
+        """Register a live output: every reference ``pattern`` accepts is a
+        feed that takes ``content_urn``, written by ``opener``. Refused for
+        every reason a source family is (``register``), and when a source
+        family or another output covers a reference it covers."""
+        parsed = self._checked_family(pattern, content_urn, "takes")
+        self._outputs.append(_LiveOutputFamily(parsed, content_urn, opener))
+
+    def _checked_family(self, pattern: str, content_urn: str, carries: str) -> MediaUrn:
+        """``pattern`` parsed, when it may be registered as a family that
+        ``carries`` (delivers or takes) ``content_urn``; else why not."""
         try:
             parsed = MediaUrn.from_string(pattern)
         except Exception as e:
@@ -464,13 +495,13 @@ class LiveFamilies:
             content = MediaUrn.from_string(content_urn)
         except Exception as e:
             raise LiveFeedError(
-                f"live family '{pattern}' delivers '{content_urn}', which is not a valid "
+                f"live family '{pattern}' {carries} '{content_urn}', which is not a valid "
                 f"media URN: {e}"
             )
         if content.is_live_feed():
             raise LiveFeedError(
-                f"live family '{pattern}' delivers '{content_urn}', which is itself a live "
-                f"reference: a feed delivers content"
+                f"live family '{pattern}' {carries} '{content_urn}', which is itself a live "
+                f"reference: a feed carries content"
             )
 
         def overlaps(a: MediaUrn, b: MediaUrn) -> bool:
@@ -482,13 +513,30 @@ class LiveFamilies:
                     f"live family '{pattern}' covers references the built-in device family "
                     f"'{device}' covers, which capdag opens itself"
                 )
-        for existing in self._families:
-            if overlaps(existing.pattern, parsed):
+        registered = [f.pattern for f in self._families] + [o.pattern for o in self._outputs]
+        for existing in registered:
+            if overlaps(existing, parsed):
                 raise LiveFeedError(
-                    f"live family '{pattern}' covers references '{existing.pattern}', "
+                    f"live family '{pattern}' covers references '{existing}', "
                     f"registered already, covers too: one reference has one opener"
                 )
-        self._families.append(_LiveFamily(parsed, content_urn, opener))
+        return parsed
+
+    def _find_output(self, reference: MediaUrn) -> Optional[_LiveOutputFamily]:
+        return next((o for o in self._outputs if o.pattern.accepts(reference)), None)
+
+    def is_output(self, reference: MediaUrn) -> bool:
+        """Whether ``reference`` is a live output this runtime registered: a
+        run writes to it, so it is never opened as a source."""
+        return self._find_output(reference) is not None
+
+    def output_for(self, reference: MediaUrn) -> Optional[Tuple[LiveOutputOpener, str]]:
+        """The opener of the live output ``reference`` names, and the content
+        it takes; None when no registered output covers it."""
+        output = self._find_output(reference)
+        if output is None:
+            return None
+        return output.opener, output.content_urn
 
     def _find(self, reference: MediaUrn) -> Optional[_LiveFamily]:
         return next((f for f in self._families if f.pattern.accepts(reference)), None)
@@ -510,12 +558,18 @@ class LiveFamilies:
     ) -> OpenedFeed:
         """Open the feed a reference names: through the registered family
         that covers it, else through the built-in device dispatch, which
-        names a reference no family covers."""
+        names a reference no family covers. A live output is never opened as
+        a source, and never given to a device backend."""
         try:
             reference = MediaUrn.from_string(reference_urn)
         except Exception as e:
             raise LiveFeedError(
                 f"live-feed reference URN '{reference_urn}' is not a valid media URN: {e}"
+            )
+        if self.is_output(reference):
+            raise LiveFeedError(
+                f"live reference '{reference_urn}' is a live output: a run writes to it, and "
+                f"it is never opened as a source"
             )
         family = self._find(reference)
         if family is not None:

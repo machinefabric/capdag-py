@@ -2690,11 +2690,16 @@ class LiveFeedContext:
         self._handles = handles
 
     def is_live_feed(self, media_urn_str: str) -> bool:
+        """Whether a stream labelled ``media_urn_str`` is a live reference
+        this runtime opens as a source: a live reference no registered live
+        output covers. A live output's reference is its selector record,
+        which the output's opener cap is given as an argument (13.2 §Live
+        outputs)."""
         try:
             urn = MediaUrn.from_string(media_urn_str)
         except Exception:
             return False
-        return urn.is_live_feed()
+        return urn.is_live_feed() and not self._families.is_output(urn)
 
     def _find_arg(self, incoming: MediaUrn):
         cap_def = next(
@@ -3469,6 +3474,83 @@ class IdentityOp(Op):
     def metadata(self) -> OpMetadata:
         return OpMetadata.builder("IdentityOp") \
             .description("Pure passthrough — forwards all input to output") \
+            .build()
+
+
+class LiveOutputOp(Op):
+    """The handler of a live output's ``opened_by`` cap (13.2 §Live outputs):
+    its call is given the output's selector record under the output's
+    reference and the content to write on its main input. The output is
+    opened with the selector, given each item of the main input as it comes,
+    and the call gives nothing (``media:void``); an output that fails fails
+    the call, naming it. (matches Rust LiveOutputOp)"""
+
+    def __init__(self, reference: str, opener) -> None:
+        self._reference = reference
+        self._opener = opener
+
+    def _failed(self, what: str) -> HandlerError:
+        return HandlerError(f"live output '{self._reference}': {what}")
+
+    async def perform(self, dry: DryContext, wet: WetContext) -> None:
+        from capdag.bifaci.live_feed import LiveFeedSelector
+
+        req: Request = wet.get_required(WET_KEY_REQUEST)
+        input_pkg = req.take_input()
+        # The selector and the content come as two streams, in either order;
+        # the content is held, unread, until the selector has come. The
+        # selector is the stream labelled with a live reference: what a live
+        # output takes is never one.
+        content = None
+        selector = None
+        while content is None or selector is None:
+            stream = input_pkg.recv()
+            if stream is None:
+                raise self._failed("its call ended before both its selector and its content came")
+            if isinstance(stream, Exception):
+                raise self._failed(str(stream))
+            urn = MediaUrn.from_string(stream.media_urn())
+            if urn.is_live_feed():
+                if selector is not None:
+                    raise self._failed(f"its call gives a second selector, under '{urn}'")
+                record = stream.collect_value()
+                if isinstance(record, str):
+                    record = record.encode("utf-8")
+                if not isinstance(record, bytes):
+                    raise self._failed(f"its selector is {record!r}, not a selector record")
+                try:
+                    selector = LiveFeedSelector.parse(record)
+                except Exception as e:
+                    raise self._failed(str(e))
+            elif content is not None:
+                raise self._failed(f"its call gives a second content stream, '{urn}'")
+            else:
+                content = stream
+
+        def items():
+            while True:
+                value = content.recv_data()
+                if value is None:
+                    return
+                if isinstance(value, Exception):
+                    raise self._failed(str(value))
+                if isinstance(value, bytes):
+                    yield value
+                elif isinstance(value, str):
+                    yield value.encode("utf-8")
+                else:
+                    yield cbor2.dumps(value)
+
+        try:
+            self._opener(selector, items())
+        except HandlerError:
+            raise
+        except Exception as e:
+            raise self._failed(str(e))
+
+    def metadata(self) -> OpMetadata:
+        return OpMetadata.builder("LiveOutputOp") \
+            .description("Writes the items a run gives to a live output the cartridge opens") \
             .build()
 
 
@@ -4671,6 +4753,25 @@ class CartridgeRuntime:
         built-in device family or an already registered family covers.
         (matches Rust CartridgeRuntime::register_live_family)"""
         self._live_families.register(pattern, content_urn, opener)
+
+    def register_live_output(
+        self, pattern: str, content_urn: str, opener_cap_urn: str, opener
+    ) -> None:
+        """Register a live output this cartridge opens (13.2 §Live outputs):
+        every reference ``pattern`` accepts is a feed that takes
+        ``content_urn``, written by ``opener``, and ``opener_cap_urn`` — the
+        output's ``opened_by`` cap — is served by handing the opener the
+        selector record its call is given as its reference argument and the
+        items of its main input as they come. ``opener(selector, items)``
+        writes each item and returns when they end; what it raises fails the
+        call, naming the output.
+
+        Refused, naming why, for every reason a live family is
+        (``register_live_family``), and when a live family or another output
+        covers a reference the pattern covers.
+        (matches Rust CartridgeRuntime::register_live_output)"""
+        self._live_families.register_output(pattern, content_urn, opener)
+        self.register_op(opener_cap_urn, lambda: LiveOutputOp(pattern, opener))
 
     def register_op_type(self, cap_urn: str, op_class: type) -> None:
         """Register an Op class for a cap URN. Instance created via op_class() per invocation.

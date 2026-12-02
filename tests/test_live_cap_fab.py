@@ -108,6 +108,37 @@ def test_774_get_reachable_targets_finds_all_targets():
     assert any(t.media_def.is_equivalent(_media("media:d")) for t in targets)
 
 
+# TEST7439: a route ends on a live output's content when what it gives is
+# wholly inside that content and arrives as a sequence: a CSV file's JSON
+# records, a sequence, reach the live output taking JSON records, marked as
+# feeding it, with no file type; JSON that may be anything (not wholly
+# records) does not; one record, not a sequence, does not.
+def test_7439_a_route_ends_on_a_live_outputs_content_as_a_sequence():
+    csv = "media:enc=utf8;ext=csv;fmt=csv;list;record"
+    record = "media:enc=utf8;fmt=json;record"
+    any_json = "media:enc=utf8;fmt=json"
+    one = "media:enc=utf8;fmt=json;one-record;record"
+    graph = LiveCapFab()
+    graph.add_cap(_make_test_cap(csv, record, "rows", "Rows", output_is_sequence=True))
+    graph.add_cap(_make_test_cap(csv, any_json, "jsonify", "Jsonify", output_is_sequence=True))
+    graph.add_cap(_make_test_cap(csv, one, "first-row", "First row"))
+    graph.set_bookends({_media(csv)})
+    socket = _media("media:live;socket")
+    graph.set_live_outputs([(socket, _media(record))])
+
+    targets = graph.get_reachable_targets(_media(csv), False, 4)
+    fed = [(t.media_def, t.output, len(t.bookends)) for t in targets]
+    assert fed == [(_media(record), socket, 0)], "only the records, a sequence, end on the output"
+    assert graph._arrives(_media(record), True, _media(record))
+    assert not graph._arrives(_media(record), False, _media(record)), "one value does not end on a live output"
+    assert not graph._arrives(_media(any_json), True, _media(any_json))
+    # A target naming the output is its content, reached only by a route
+    # ending on it.
+    assert graph._arrives(_media(record), True, socket)
+    assert not graph._arrives(_media(record), False, socket)
+    assert not graph._arrives(_media(csv), True, socket), "a file type is no route to the output"
+
+
 # TEST777: Tests type checking prevents using PDF-specific cap with PNG input Verifies that media type compatibility is enforced during pathfinding
 def test_777_type_mismatch_pdf_cap_does_not_match_png_input():
     graph = LiveCapFab()
