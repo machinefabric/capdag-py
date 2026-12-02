@@ -653,7 +653,7 @@ async def test_7283_the_fabrics_file_types_are_the_definitions_that_list_extensi
         media_type="application/x-live-feed-reference",
         title="Market Quotes Feed",
         version=1,
-        metadata={"content": "media:enc=utf8;fmt=json;market-quote;record"},
+        metadata={"direction": "in", "content": "media:enc=utf8;fmt=json;market-quote;record"},
     ))
     registry.add_caps_to_cache([
         _make_test_cap("media:enc=utf8", "media:enc=utf8;word-list", "split-words", "Split Words"),

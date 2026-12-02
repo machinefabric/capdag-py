@@ -2171,31 +2171,32 @@ class FabricRegistry:
                 kept.append(urn)
         return kept
 
-    async def live_source_defs(self) -> List[Tuple[str, str, str]]:
-        """Every live-source definition the pinned manifest declares: media
+    async def _live_defs(self) -> List[Tuple[str, str, str, str]]:
+        """Every live definition the pinned manifest declares: media
         definitions in the live reference family (``is_live_feed``) with the
-        content they pair with their feed (``metadata.content``), what a
-        resolved feed delivers and what a plan begins on as a sequence. Read
-        from the manifest's media listing, never the cache alone: no cap names
-        a live reference, so nothing else loads them. Each definition is had
-        through :meth:`get_media_def`. ``(reference_urn, content_urn, title)``
-        triples, sorted by reference. The live feeds are read from the
-        manifest's media index, read once for the manifest
-        (:meth:`_media_index_locked`): asking again parses none of the
-        manifest's media URNs. A live definition without a content pairing is
-        a fabric defect and an error, and so is a manifest entry that is no
-        media URN. Mirrors Rust ``live_source_defs``."""
+        content their feed carries (``metadata.content``) and the way it runs
+        (``metadata.direction``: ``in`` for a live source, ``out`` for a live
+        output). Read from the manifest's media listing, never the cache alone:
+        no cap names a live reference, so nothing else loads them. Each
+        definition is had through :meth:`get_media_def`. ``(reference_urn,
+        content_urn, title, direction)``, sorted by reference. The live feeds
+        are read from the manifest's media index, read once for the manifest
+        (:meth:`_media_index_locked`). A live definition without a content
+        pairing, or that says no direction or another than ``in`` or ``out``,
+        is a fabric defect and an error naming it, and so is a manifest entry
+        that is no media URN. Mirrors Rust ``live_defs``."""
         with self.cache_lock:
             live = [urn for urn, _ in self._media_index_locked().live_feeds]
-        defs: List[Tuple[str, str, str]] = []
+        defs: List[Tuple[str, str, str, str]] = []
         for urn in live:
             spec = await self.get_media_def(urn)
-            content = spec.metadata.get("content") if isinstance(spec.metadata, dict) else None
+            metadata = spec.metadata if isinstance(spec.metadata, dict) else {}
+            content = metadata.get("content")
             if not isinstance(content, str):
                 raise CacheError(
                     f"live media def '{spec.urn}' declares no metadata.content pairing — a live "
-                    "reference is unusable as a machine source without the content urn its feed "
-                    "delivers; fix the fabric definition"
+                    "reference is unusable without the content urn its feed carries; fix the "
+                    "fabric definition"
                 )
             try:
                 MediaUrn.from_string(content)
@@ -2203,8 +2204,29 @@ class FabricRegistry:
                 raise CacheError(
                     f"live media def '{spec.urn}' has an unparseable metadata.content '{content}': {e}"
                 ) from e
-            defs.append((spec.urn, content, spec.title))
+            direction = metadata.get("direction")
+            if direction not in ("in", "out"):
+                shown = "absent" if "direction" not in metadata else json.dumps(direction)
+                raise CacheError(
+                    f"live media def '{spec.urn}' says no direction its feed runs: "
+                    f"metadata.direction is {shown}, where it is 'in' or 'out'"
+                )
+            defs.append((spec.urn, content, spec.title, direction))
         return sorted(defs)
+
+    async def live_source_defs(self) -> List[Tuple[str, str, str]]:
+        """Every live source the pinned manifest declares (:meth:`_live_defs`
+        whose direction is ``in``): ``(reference_urn, content_urn, title)``,
+        the content what a resolved feed delivers and what a plan begins on as
+        a sequence, sorted by reference. Mirrors Rust ``live_source_defs``."""
+        return [(urn, content, title) for urn, content, title, direction in await self._live_defs() if direction == "in"]
+
+    async def live_output_defs(self) -> List[Tuple[str, str, str]]:
+        """Every live output the pinned manifest declares (:meth:`_live_defs`
+        whose direction is ``out``): ``(reference_urn, content_urn, title)``,
+        the content what the output takes, sorted by reference. Mirrors Rust
+        ``live_output_defs``."""
+        return [(urn, content, title) for urn, content, title, direction in await self._live_defs() if direction == "out"]
 
     def _media_index_locked(self) -> MediaIndex:
         """The pinned manifest's media index (:class:`MediaIndex`), with

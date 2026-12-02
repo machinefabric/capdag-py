@@ -1031,7 +1031,7 @@ async def test_7404_the_live_feeds_of_a_manifest_are_read_from_it_once():
             media_type="application/x-live-feed-reference",
             title=f"{urn} feed",
             version=1,
-            metadata={"content": content},
+            metadata={"direction": "in", "content": content},
         )
 
     def content(urn: str, extensions=None) -> StoredMediaDef:
