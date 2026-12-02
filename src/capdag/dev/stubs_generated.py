@@ -89,12 +89,12 @@ STUB_LANGUAGES = [
             ),
             StubFile(
                 dest='Cargo.toml',
-                contents='[package]\nname = "__CARTRIDGE_NAME__"\nversion = "1.248.2681"\nedition = "2021"\n\n[dependencies]\nanyhow = "1.0"\n# capdag is resolved from a git TAG, not crates.io: it depends on ffmpeg-bundle,\n# which is unpublishable, and cargo requires a version requirement on every\n# dependency. The tag is stamped from capdag\'s own version.txt, so it tracks\n# what capdag\'s next release tags instead of drifting until someone notices.\ncapdag = { git = "https://github.com/machinefabric/capdag-rs", tag = "v1.1131.547" }\nciborium = "0.2"\nserde_json = "1.0"\ntokio = { version = "1.0", features = ["full"] }\n',
+                contents='[package]\nname = "__CARTRIDGE_NAME__"\nversion = "1.248.2681"\nedition = "2021"\n\n[dependencies]\nanyhow = "1.0"\n# capdag is resolved from a git TAG, not crates.io: it depends on ffmpeg-bundle,\n# which is unpublishable, and cargo requires a version requirement on every\n# dependency. The tag is stamped from capdag\'s own version.txt, so it tracks\n# what capdag\'s next release tags instead of drifting until someone notices.\ncapdag = { git = "https://github.com/machinefabric/capdag-rs", tag = "v1.1159.490" }\nciborium = "0.2"\nserde_json = "1.0"\ntokio = { version = "1.0", features = ["full"] }\n',
                 executable=False,
             ),
             StubFile(
                 dest='.cargo/config.toml',
-                contents='# capdag\'s build script bakes two versions into the crate and treats both as\n# MANDATORY — a plain `cargo build` without them fails with a message telling\n# you to build through a workspace tool, which is MachineFabric\'s own and not\n# something a cartridge project has. Setting them here is what makes `cargo\n# build` work in a scaffolded project.\n#\n# They pin which fabric manifest and which cartridge registry regime this\n# cartridge is compiled against, and they must match the capdag version above.\n[env]\nMFR_FABRIC_MANIFEST_VERSION = "19"\nMFR_CARTRIDGE_REGISTRY_VERSION = "4"\n',
+                contents='# capdag\'s build script bakes two versions into the crate and treats both as\n# MANDATORY — a plain `cargo build` without them fails with a message telling\n# you to build through a workspace tool, which is MachineFabric\'s own and not\n# something a cartridge project has. Setting them here is what makes `cargo\n# build` work in a scaffolded project.\n#\n# They pin which fabric manifest and which cartridge registry regime this\n# cartridge is compiled against, and they must match the capdag version above.\n[env]\nMFR_FABRIC_MANIFEST_VERSION = "20"\nMFR_CARTRIDGE_REGISTRY_VERSION = "4"\n',
                 executable=False,
             ),
             StubFile(
@@ -125,7 +125,7 @@ STUB_LANGUAGES = [
             ),
             StubFile(
                 dest='go.mod',
-                contents="module __CARTRIDGE_NAME__\n\ngo 1.21\n\n// capdag-go's newest PUBLISHED tag, not its working version.\n//\n// A stub is built by fetching this from GitHub, so it can only ask for a\n// version that has been released. Stamping the working version -- which is\n// always ahead of the newest tag -- asked for one no tag satisfies and\n// resolved whatever older one it could, so every fix to the mirror stayed\n// invisible to the stub suite until a release happened to catch up.\nrequire github.com/machinefabric/capdag-go v1.672.170\n",
+                contents="module __CARTRIDGE_NAME__\n\ngo 1.21\n\n// capdag-go's newest PUBLISHED tag, not its working version.\n//\n// A stub is built by fetching this from GitHub, so it can only ask for a\n// version that has been released. Stamping the working version -- which is\n// always ahead of the newest tag -- asked for one no tag satisfies and\n// resolved whatever older one it could, so every fix to the mirror stayed\n// invisible to the stub suite until a release happened to catch up.\nrequire github.com/machinefabric/capdag-go v1.688.190\n",
                 executable=False,
             ),
             StubFile(
@@ -156,7 +156,7 @@ STUB_LANGUAGES = [
             ),
             StubFile(
                 dest='Package.swift',
-                contents='// swift-tools-version: 5.9\nimport PackageDescription\n\nlet package = Package(\n    name: "__CARTRIDGE_NAME__",\n    platforms: [\n        .macOS(.v13)\n    ],\n    dependencies: [\n        .package(url: "https://github.com/machinefabric/capdag-objc.git", from: "1.748.90"),\n        .package(url: "https://github.com/jowharshamshiri/ops-objc.git", from: "1.19.17"),\n    ],\n    targets: [\n        .executableTarget(\n            name: "__CARTRIDGE_NAME__",\n            dependencies: [\n                .product(name: "Bifaci", package: "capdag-objc"),\n                .product(name: "CapDAG", package: "capdag-objc"),\n                .product(name: "Ops", package: "ops-objc"),\n            ],\n            path: "Sources"\n        )\n    ]\n)\n',
+                contents='// swift-tools-version: 5.9\nimport PackageDescription\n\nlet package = Package(\n    name: "__CARTRIDGE_NAME__",\n    platforms: [\n        .macOS(.v13)\n    ],\n    dependencies: [\n        .package(url: "https://github.com/machinefabric/capdag-objc.git", from: "1.763.194"),\n        .package(url: "https://github.com/jowharshamshiri/ops-objc.git", from: "1.19.17"),\n    ],\n    targets: [\n        .executableTarget(\n            name: "__CARTRIDGE_NAME__",\n            dependencies: [\n                .product(name: "Bifaci", package: "capdag-objc"),\n                .product(name: "CapDAG", package: "capdag-objc"),\n                .product(name: "Ops", package: "ops-objc"),\n            ],\n            path: "Sources"\n        )\n    ]\n)\n',
                 executable=False,
             ),
             StubFile(
