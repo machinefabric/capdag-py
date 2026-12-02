@@ -884,74 +884,173 @@ async def test_1993_clearing_empties_one_version_and_removes_the_old_shared_fold
     assert_cleared(v1)
 
 
+#: The fixtures of the media index every capdag library writes
+#: (``fixtures/media_index``): the manifest file they were written for, and
+#: what each library wrote for it, by the library's name.
+MEDIA_INDEX_FIXTURES = Path(__file__).parent / "fixtures" / "media_index"
+MEDIA_INDEX_LIBRARIES = ("rs", "go", "py", "objc")
+
+
 def _kept_manifest(cache_dir: Path):
-    """A manifest at 13 naming a file type and a content-only JSON record,
-    kept in ``cache_dir`` as a fetched manifest is."""
+    """The fixture manifest at 13 (a file type, two live feeds and a
+    content-only JSON record), kept in ``cache_dir`` as a fetched manifest is,
+    and as read from there."""
     from capdag.fabric.registry import Manifest
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    manifest = Manifest.empty(13)
-    manifest.media["media:enc=utf8;ext=csv;fmt=csv;list;record"] = 2
-    manifest.media["media:download-result;enc=utf8;fmt=json;record"] = 1
     file = cache_dir / cache.MANIFEST_FILE
-    file.write_text(json.dumps(manifest.to_dict()))
-    return manifest, file
+    data = (MEDIA_INDEX_FIXTURES / "manifest.json").read_bytes()
+    file.write_bytes(data)
+    return Manifest.from_dict(json.loads(data)), file
 
 
-# TEST7186: the file types a manifest names are worked out once and kept
-# beside it, in its version's folder; read back while that manifest file is
-# unchanged, its media URNs are not parsed again; a manifest file that changed
-# (fetched again) is read afresh; a manifest made in memory, with no file,
-# leaves nothing behind
-def test_7186_file_types_are_kept_beside_the_manifest_they_were_read_from(tmp_path):
+def _kept_manifest_index():
+    """The media index of the fixture manifest."""
+    from capdag.fabric.registry import MediaIndex
+
+    return MediaIndex(
+        file_types=[("media:enc=utf8;ext=csv;fmt=csv;list;record", 2)],
+        live_feeds=[("media:audio;live;microphone", 1), ("media:live;market-quotes", 3)],
+    )
+
+
+def _with_unparsable(manifest):
+    """``manifest`` with an entry that is no media URN."""
     import dataclasses
 
-    from capdag.fabric.registry import FileTypesError, file_types_of
+    unparsable = dataclasses.replace(manifest, media=dict(manifest.media))
+    unparsable.media["not a media urn"] = 1
+    return unparsable
+
+
+# TEST7186: the media index of a manifest (its file types and its live feeds)
+# is worked out once and kept beside it, in its version's folder; read back
+# while that manifest file is unchanged, its media URNs are not parsed again; a
+# manifest file that changed (fetched again) is read afresh and its index
+# replaced; a manifest made in memory, with no file, leaves nothing behind; the
+# file types an older release kept are neither read nor removed
+def test_7186_the_media_index_is_kept_beside_the_manifest_it_was_read_from(tmp_path):
+    import dataclasses
+
+    from capdag.fabric.registry import ParseError, media_index_of
 
     cache_dir = cache.version_dir(tmp_path / "kept", 13)
     manifest, manifest_file = _kept_manifest(cache_dir)
-    index_file = cache_dir / cache.FILE_TYPES_FILE
-    csv = [("media:enc=utf8;ext=csv;fmt=csv;list;record", 2)]
+    index_file = cache_dir / cache.MEDIA_INDEX_FILE
+    older = cache_dir / "file_types.json"
+    older.write_text("an older release's file types")
+    index = _kept_manifest_index()
 
-    assert file_types_of(cache_dir, manifest_file, manifest) == csv
-    assert index_file.is_file(), "the file types are kept beside the manifest"
+    assert media_index_of(cache_dir, manifest_file, manifest) == index
+    assert index_file.is_file(), "the media index is kept beside the manifest"
 
     # The same manifest file, with an entry that is no media URN in the
     # manifest held in memory: the kept answer is given, so no URN of the
     # manifest was parsed.
-    unparsable = dataclasses.replace(manifest, media=dict(manifest.media))
-    unparsable.media["not a media urn"] = 1
-    assert file_types_of(cache_dir, manifest_file, unparsable) == csv
+    unparsable = _with_unparsable(manifest)
+    assert media_index_of(cache_dir, manifest_file, unparsable) == index
 
-    # The manifest file changed: the kept file types are not its own.
+    # The manifest file changed: the kept index is not its own, and is worked
+    # out again and replaced.
+    more = dataclasses.replace(manifest, media=dict(manifest.media))
+    more.media["media:live;random-numbers"] = 4
+    manifest_file.write_text(json.dumps(more.to_dict()))
+    again = media_index_of(cache_dir, manifest_file, more)
+    assert len(again.live_feeds) == 3, again
+    assert len(json.loads(index_file.read_text())["live_feeds"]) == 3, "the kept index is replaced"
     manifest_file.write_text(json.dumps(unparsable.to_dict()))
-    with pytest.raises(FileTypesError) as exc_info:
-        file_types_of(cache_dir, manifest_file, unparsable)
+    with pytest.raises(ParseError) as exc_info:
+        media_index_of(cache_dir, manifest_file, unparsable)
     assert "'not a media urn'" in str(exc_info.value), str(exc_info.value)
+    assert older.read_text() == "an older release's file types", "left alone"
 
     memory_dir = cache.version_dir(tmp_path / "memory", 13)
     memory_dir.mkdir(parents=True)
-    assert file_types_of(memory_dir, None, manifest) == csv
-    assert not (memory_dir / cache.FILE_TYPES_FILE).exists(), (
+    assert media_index_of(memory_dir, None, manifest) == index
+    assert not (memory_dir / cache.MEDIA_INDEX_FILE).exists(), (
         "nothing is kept for a manifest with no file"
     )
 
 
-# TEST7187: kept file types that cannot be read are an error naming their
-# file, never worked out again in silence
-def test_7187_corrupt_kept_file_types_are_an_error_naming_the_file(tmp_path):
-    from capdag.fabric.registry import file_types_of
+# TEST7187: a kept media index that cannot be read is an error naming its
+# file, never worked out again in silence: one that does not parse, and one
+# that lacks a field (as the file types an older release kept do)
+def test_7187_a_corrupt_kept_media_index_is_an_error_naming_the_file(tmp_path):
+    from capdag.fabric.registry import media_index_of
 
     cache_dir = cache.version_dir(tmp_path, 13)
     manifest, manifest_file = _kept_manifest(cache_dir)
-    index_file = cache_dir / cache.FILE_TYPES_FILE
-    index_file.write_text('{"manifest_sha256": "ab')
-    with pytest.raises(CacheError) as exc_info:
-        file_types_of(cache_dir, manifest_file, manifest)
-    message = str(exc_info.value)
-    assert str(index_file) in message, f"names the file: {message}"
-    assert "corrupt" in message, message
-    assert index_file.is_file(), "the file is left for whoever reads the error"
+    index_file = cache_dir / cache.MEDIA_INDEX_FILE
+    sha = json.loads((MEDIA_INDEX_FIXTURES / "rs.json").read_text())["manifest_sha256"]
+    for corrupt in ('{"manifest_sha256": "ab', json.dumps({"manifest_sha256": sha, "file_types": []})):
+        index_file.write_text(corrupt)
+        with pytest.raises(CacheError) as exc_info:
+            media_index_of(cache_dir, manifest_file, manifest)
+        message = str(exc_info.value)
+        assert str(index_file) in message, f"names the file: {message}"
+        assert "corrupt" in message, message
+        assert index_file.read_text() == corrupt, "the file is left for whoever reads the error"
+
+
+# TEST7405: every capdag library reads the media index any of them wrote: each
+# one's index of the fixture manifest is read back, not worked out again, and
+# gives the same file types and live feeds; and the index this library writes
+# is the one its fixture holds, byte for byte
+def test_7405_every_library_reads_the_media_index_any_of_them_wrote(tmp_path):
+    from capdag.fabric.registry import media_index_of
+
+    for library in MEDIA_INDEX_LIBRARIES:
+        cache_dir = cache.version_dir(tmp_path / library, 13)
+        manifest, manifest_file = _kept_manifest(cache_dir)
+        (cache_dir / cache.MEDIA_INDEX_FILE).write_bytes((MEDIA_INDEX_FIXTURES / f"{library}.json").read_bytes())
+        # An entry that is no media URN in the manifest held in memory: only
+        # an index read back answers.
+        assert media_index_of(cache_dir, manifest_file, _with_unparsable(manifest)) == _kept_manifest_index(), (
+            f"the index {library} wrote"
+        )
+
+    cache_dir = cache.version_dir(tmp_path / "mine", 13)
+    manifest, manifest_file = _kept_manifest(cache_dir)
+    media_index_of(cache_dir, manifest_file, manifest)
+    assert (cache_dir / cache.MEDIA_INDEX_FILE).read_text() == (MEDIA_INDEX_FIXTURES / "py.json").read_text(), (
+        "the Python library writes the index its fixture holds"
+    )
+
+
+# TEST7404: the media of the pinned manifest are read once to tell its live
+# feeds and its file types: asking for the live feeds and the file types again,
+# any number of times, reads none of them again. A manifest whose media changed
+# is read again, once, and answers with its new feed.
+@pytest.mark.asyncio
+async def test_7404_the_live_feeds_of_a_manifest_are_read_from_it_once():
+    registry = FabricRegistry.new_for_test()
+
+    def feed(urn: str, content: str) -> StoredMediaDef:
+        return StoredMediaDef(
+            urn=urn,
+            media_type="application/x-live-feed-reference",
+            title=f"{urn} feed",
+            version=1,
+            metadata={"content": content},
+        )
+
+    def content(urn: str, extensions=None) -> StoredMediaDef:
+        return StoredMediaDef(urn=urn, media_type="audio/x-raw", title=urn, version=1, extensions=extensions)
+
+    registry.add_spec(feed("media:audio;live;microphone", "media:audio;audio-frames;pcm"))
+    registry.add_spec(content("media:audio;audio-frames;pcm"))
+    registry.add_spec(content("media:enc=utf8;ext=csv;fmt=csv;list;record", ["csv"]))
+    assert registry.media_index_reads == 0, "nothing has asked yet"
+
+    for _ in range(5):
+        assert len(await registry.live_source_defs()) == 1
+        assert len(await registry.file_type_bookends()) == 1
+    assert registry.media_index_reads == 1, "the manifest's media are read once"
+
+    registry.add_spec(feed("media:live;market-quotes", "media:audio;audio-frames;pcm"))
+    for _ in range(5):
+        assert len(await registry.live_source_defs()) == 2, "the new feed is the manifest's"
+    assert registry.media_index_reads == 2, "a manifest whose media changed is read again, once"
 
 
 # TEST1974: the universal type `media:` is a definition like any other: under
