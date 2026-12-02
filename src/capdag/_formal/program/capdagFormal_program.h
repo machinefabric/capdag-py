@@ -1159,6 +1159,7 @@ lungo_obj capdagFormal__l_CapDAG_dExec_dqueryProducing(lungo_obj x_1, lungo_obj 
 lungo_obj capdagFormal__l_CapDAG_dExec_drankingKey(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dExec_droutesInOrder(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dExec_dselect(lungo_obj x_1, lungo_obj x_2);
+lungo_obj capdagFormal__l_CapDAG_dExec_dselectRoute(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
 uint8_t capdagFormal__l_CapDAG_dExec_dspecializes(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dExec_dspecializes_d__boxed(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dExec_dspecificity(lungo_obj x_1);
@@ -1982,6 +1983,7 @@ lungo_obj capdagFormal__l_List_dfoldl_d__at___dStd_dFormat_djoinSep_d__at___dLis
 lungo_obj capdagFormal__l_List_dfoldl_d__at___dStd_dFormat_djoinSep_d__at___dList_drepr_d__at___dCapDAG_dBifaci_dRequest_dinstReprTable_drepr_dspec__0_dspec__1_dspec__2(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
 lungo_obj capdagFormal__l_List_dfoldl_d__at___dStd_dFormat_djoinSep_d__at___dList_drepr_d__at___dTaggedUrn_dinstReprUrn_drepr_dspec__0_dspec__1_dspec__2(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
 lungo_obj capdagFormal__l_List_dfoldl_d__at___dStd_dFormat_djoinSep_d__at___dProd_drepr_d__at___dArray_drepr_d__at___d__private_dLean_dElab_dStructure_d0_dLean_dElab_dCommand_dStructure_dresolveFieldDefaults_dspec__2_dspec__4_dspec__5_dspec__11(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
+lungo_obj capdagFormal__l_List_dfoldl_d__at___d__private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAt_dspec__0(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
 lungo_obj capdagFormal__l_List_dfoldr_d__at___dList_dsum_d__at___dLean_dPersistentHashMap_dsubarrayMeasure_dspec__2_dspec__2(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_List_dget_x3f_Internal_d__redArg(lungo_obj x_1, lungo_obj x_2);
 uint8_t capdagFormal__l_List_dhasDecEq_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
@@ -2402,6 +2404,10 @@ lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dendsOnWf_dma
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dendsOnWf_dmatch__1_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dendsOnWf_dmatch__4_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dendsOnWf_dmatch__4_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
+lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere(lungo_obj x_1, lungo_obj x_2);
+lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_d__closed__0(void);
+lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_dmatch__1_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
+lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_dmatch__1_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dgiven(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dgiven_d__boxed(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dgivesWf(lungo_obj x_1, lungo_obj x_2);
@@ -2419,6 +2425,10 @@ uint8_t capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameSides(lung
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameSides_d__boxed(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselect_dmatch__1_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselect_dmatch__1_dsplitter_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
+lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAt(lungo_obj x_1, lungo_obj x_2);
+lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAtStep(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
+uint8_t capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dservesAsPreferred(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
+lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dservesAsPreferred_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dtoRoute(lungo_obj x_1);
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dtopWf(void);
 uint8_t capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dunconstrained(lungo_obj x_1);
@@ -2552,6 +2562,7 @@ int32_t capdagFormal__call_l_CapDAG_dExec_dqueryProducing(const uint8_t *input, 
 int32_t capdagFormal__call_l_CapDAG_dExec_drankingKey(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_droutesInOrder(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dselect(const uint8_t *input, size_t len, lungo_buffer *out);
+int32_t capdagFormal__call_l_CapDAG_dExec_dselectRoute(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dspecializes(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dspecificity(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dExec_dsplits(const uint8_t *input, size_t len, lungo_buffer *out);
