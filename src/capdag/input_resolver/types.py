@@ -103,6 +103,26 @@ class TwoKindsError(InputResolverError):
         super().__init__(f"{self.path} could be '{first}' or '{second}': {why}, and no file is both")
 
 
+class NamesNoSourceError(InputResolverError):
+    """A file known only by its extension is the join of the extension's
+    kinds, and this join has a shape that is no file type, so no plan begins
+    on it: the extension names no source."""
+
+    def __init__(self, extension: str, kinds: "list[MediaUrn]", join: MediaUrn):
+        self.extension = extension
+        self.kinds = list(kinds)
+        self.join = join
+        named = [f"'{kind}'" for kind in self.kinds]
+        if len(named) == 1:
+            listed = named[0]
+        else:
+            listed = f"one of {', '.join(named[:-1])} and {named[-1]}"
+        super().__init__(
+            f"a .{extension} file names no source: by its extension alone it is {listed}, "
+            f"whose join '{join}' has a shape that is no file type"
+        )
+
+
 @dataclass(frozen=True)
 class InputItem:
     kind: str

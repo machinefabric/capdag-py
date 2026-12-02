@@ -9,6 +9,7 @@ from capdag.input_resolver.detection import (
     NoInvoker,
     detect_file_media,
     extension_media,
+    extension_type,
     primary_media,
 )
 from capdag.input_resolver.os_filter import should_exclude, should_exclude_dir
@@ -35,6 +36,7 @@ from capdag.input_resolver.types import (
     InputResolverError,
     InvalidGlobError,
     IoError,
+    NamesNoSourceError,
     NoExtensionError,
     NoFilesResolvedError,
     NotFoundError,
@@ -63,6 +65,7 @@ __all__ = [
     "IoError",
     "MAX_CONTENT_INSPECTION_BYTES",
     "MediaAdapterRegistry",
+    "NamesNoSourceError",
     "NoAdapters",
     "NoExtensionError",
     "NoFilesResolvedError",
@@ -78,6 +81,7 @@ __all__ = [
     "ValueAdapterRegistry",
     "detect_file_media",
     "extension_media",
+    "extension_type",
     "primary_media",
     "resolve_directory",
     "resolve_file",

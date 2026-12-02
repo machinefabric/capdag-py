@@ -21,10 +21,11 @@ from capdag.input_resolver.detection import (
     TwoKinds,
     detect_file_media,
     extension_media,
+    extension_type,
     primary_media,
     surviving_candidates,
 )
-from capdag.input_resolver.types import TwoKindsError
+from capdag.input_resolver.types import NamesNoSourceError, TwoKindsError, UnknownExtensionError
 from capdag.input_resolver.value_adapter_registry import ValueAdapterRegistry
 from capdag.media.spec import MediaValidation
 from capdag.urn.media_urn import MediaUrn
@@ -165,6 +166,59 @@ def test_7338_a_claim_proves_only_the_kind_it_names():
 async def test_7339_extension_media_lists_every_kind_of_the_extension(tmp_path: Path):
     registry = _registry(tmp_path, "json", JSON, JSON_RECORD, JSON_LIST, JSON_RECORDS)
     assert await extension_media("json", registry) == [JSON, JSON_LIST, JSON_RECORDS, JSON_RECORD]
+
+
+TS_CODE = "media:code;enc=utf8;ext=typescript;typescript"
+TS_VIDEO = "media:ext=ts;video"
+
+
+# TEST7411: a file known by its name alone is the join of its extension's
+# kinds, never one of them: a .txt that may be prose, which nothing rules, or
+# pip requirements, which a pattern proves, is either, and so
+# text=prose|pip-requirements, whose every shape is a file type. Of the two
+# equally specific kinds no order picks one. A single kind is itself.
+@pytest.mark.asyncio
+async def test_7411_a_file_by_its_extension_alone_is_the_join_of_its_kinds(tmp_path: Path):
+    registry = _registry(tmp_path, "txt", PROSE)
+    registry.add_spec(StoredMediaDef(
+        urn=PIP, media_type="application/octet-stream", title=PIP, extensions=["txt"],
+        validation={"pattern": PIP_PATTERN},
+    ))
+    registry.add_spec(StoredMediaDef(
+        urn=JSON, media_type="application/octet-stream", title=JSON, extensions=["json"],
+    ))
+
+    txt = await extension_type("TXT", registry)
+    assert txt.is_equivalent(_urn("media:enc=utf8;ext=txt;text=prose|pip-requirements")), str(txt)
+    assert not txt.is_equivalent(_urn(PROSE)) and not txt.is_equivalent(_urn(PIP)), (
+        f"neither kind is what it is: {txt}"
+    )
+    json_type = await extension_type("json", registry)
+    assert json_type.is_equivalent(_urn(JSON)), str(json_type)
+    with pytest.raises(UnknownExtensionError) as unknown:
+        await extension_type("zzzz", registry)
+    assert unknown.value.extension == "zzzz"
+
+
+# TEST7412: an extension whose kinds join to a type with a shape that is no
+# file type names no source, and is refused naming its kinds: a .ts is
+# TypeScript or an MPEG transport stream, and their join is open at every key
+# where the two differ, so one of its shapes is UTF-8 text with ext=ts, which
+# no file type is.
+@pytest.mark.asyncio
+async def test_7412_an_extension_whose_join_is_no_file_type_names_no_source(tmp_path: Path):
+    registry = _registry(tmp_path, "ts", TS_CODE, TS_VIDEO)
+
+    with pytest.raises(NamesNoSourceError) as refused:
+        await extension_type("ts", registry)
+    error = refused.value
+    assert error.extension == "ts"
+    assert [kind.to_string() for kind in error.kinds] == [TS_CODE, TS_VIDEO]
+    assert error.join.is_equivalent(MediaUrn.least_upper_bound([_urn(TS_CODE), _urn(TS_VIDEO)])), str(error.join)
+    assert str(error) == (
+        f"a .ts file names no source: by its extension alone it is one of '{TS_CODE}' and '{TS_VIDEO}', "
+        f"whose join '{error.join}' has a shape that is no file type"
+    )
 
 
 DAT_TEXT = "media:enc=utf8;ext=dat"
