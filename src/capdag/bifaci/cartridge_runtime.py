@@ -2697,8 +2697,6 @@ class LiveFeedContext:
         return urn.is_live_feed()
 
     def _find_arg(self, incoming: MediaUrn):
-        if self._manifest is None:
-            return None
         cap_def = next(
             (c for c in self._manifest.all_caps() if c.urn.to_string() == self._cap_urn),
             None,
@@ -2718,8 +2716,6 @@ class LiveFeedContext:
         """The cap's MAIN INPUT arg (the stdin-sourced arg carrying ``in=``,
         via the encapsulated ``CapArg.is_main_input`` predicate) — the arg a
         transport-blind cap consumes a live feed's CONTENT through."""
-        if self._manifest is None:
-            return None
         cap_def = next(
             (c for c in self._manifest.all_caps() if str(c.urn) == self._cap_urn),
             None,
@@ -4336,23 +4332,55 @@ def _runtime_definitions() -> List[Cap]:
     return _RUNTIME_DEFINITIONS
 
 
-def _definition_for(manifest: Optional[CapManifest], cap: CapUrn) -> Optional[Cap]:
+def _definition_for(manifest: CapManifest, cap: CapUrn) -> Optional[Cap]:
     """The definition `cap` is served with: the runtime's own for one of its
     built-in caps, else the manifest's. None for a cap with neither, which no
     handler serves."""
     for definition in _runtime_definitions():
         if definition.urn.is_equivalent(cap):
             return definition
-    if manifest is not None:
-        for definition in manifest.all_caps():
-            if definition.urn.is_equivalent(cap):
-                return definition
+    for definition in manifest.all_caps():
+        if definition.urn.is_equivalent(cap):
+            return definition
     return None
 
 
-def _implementation_name(manifest: Optional[CapManifest]) -> str:
+def _implementation_name(manifest: CapManifest) -> str:
     """What a failure names the cartridge by: its manifest's name."""
-    return manifest.name if manifest is not None else "the cartridge"
+    return manifest.name
+
+
+def _invalid_manifest(reason) -> ValueError:
+    """The refusal of a manifest a runtime cannot be built with, naming the
+    fault (matches Rust's refuse_invalid_manifest)."""
+    return ValueError(f"the cartridge's manifest is invalid: {reason}")
+
+
+def _parsed_manifest(manifest_data: bytes) -> CapManifest:
+    """Parse a cartridge's manifest, refusing one that does not parse or lacks
+    a required field, naming the fault."""
+    try:
+        return CapManifest.from_dict(json.loads(manifest_data))
+    except KeyError as error:
+        raise _invalid_manifest(f"missing field {error}") from error
+    except (ValueError, TypeError, AttributeError) as error:
+        raise _invalid_manifest(error) from error
+
+
+def _checked_manifest(manifest: CapManifest) -> Tuple[bytes, CapManifest]:
+    """Validate a parsed manifest and serialize it for HELLO, refusing one
+    that is invalid (CAP_IDENTITY missing among them) or cannot be
+    serialized."""
+    try:
+        manifest.validate()
+    except ValueError as error:
+        raise _invalid_manifest(error) from error
+    _refuse_another_built_in_contract(manifest)
+    try:
+        data = json.dumps(manifest.to_dict()).encode('utf-8')
+    except (TypeError, ValueError) as error:
+        raise _invalid_manifest(f"it cannot be serialized: {error}") from error
+    return data, manifest
 
 
 def _output_contract(output: CapOutput) -> str:
@@ -4438,11 +4466,15 @@ class CartridgeRuntime:
         This manifest is sent in the HELLO response to the host (CBOR mode)
         and used for CLI argument parsing (CLI mode).
         **Cartridges MUST provide a manifest - there is no fallback.**
+
+        Raises ValueError("the cartridge's manifest is invalid: <reason>"),
+        before anything is sent, when the manifest does not parse, lacks a
+        required field, or is invalid (CAP_IDENTITY missing among them).
         """
+        self.manifest_data, self.manifest = _checked_manifest(_parsed_manifest(manifest_data))
         # In registration order: of handlers that rank alike for a request,
         # the first registered serves.
         self.handlers: List[Tuple[CapUrn, OpFactory]] = []
-        self.manifest_data = manifest_data
         self.limits = Limits.default()
 
         # Concurrency pools (see ``bifaci.pools``): materialized at
@@ -4478,45 +4510,26 @@ class CartridgeRuntime:
         self._live_feed_handles_by_rid = {}
         self._lf_handles_lock = threading.Lock()
 
-        # Try to parse the manifest for CLI mode support
-        try:
-            manifest_dict = json.loads(manifest_data)
-            self.manifest = CapManifest.from_dict(manifest_dict)
-        except Exception:
-            self.manifest = None
-        if self.manifest is not None:
-            _refuse_another_built_in_contract(self.manifest)
-
         # Auto-register standard handlers
         self._register_standard_caps()
 
     @classmethod
     def with_manifest(cls, manifest: CapManifest):
         """Create a new cartridge runtime with a pre-built CapManifest.
-        This is the preferred method as it ensures the manifest is valid.
 
-        IMPORTANT: Manifest MUST declare CAP_IDENTITY - fails hard if missing.
+        Raises ValueError("the cartridge's manifest is invalid: <reason>")
+        when the manifest is invalid (CAP_IDENTITY missing among them) or
+        cannot be serialized.
         """
-        # Validate manifest - FAIL HARD if CAP_IDENTITY not declared
-        from capdag.standard.caps import identity_urn
-        identity = identity_urn()
-
-        has_identity = any(cap.urn.is_equivalent(identity) for cap in manifest.all_caps())
-
-        if not has_identity:
-            raise ValueError(
-                "Manifest validation failed - cartridge MUST declare CAP_IDENTITY (cap:effect=none). "
-                "All cartridges must explicitly declare capabilities, no implicit fallbacks allowed."
-            )
-
-        manifest_data = json.dumps(manifest.to_dict()).encode('utf-8')
+        manifest_data, manifest = _checked_manifest(manifest)
         instance = cls(manifest_data)
         instance.manifest = manifest
         return instance
 
     @classmethod
     def with_manifest_json(cls, manifest_json: str):
-        """Create a new cartridge runtime with manifest JSON string."""
+        """Create a new cartridge runtime with manifest JSON string, refused
+        as the constructor refuses an invalid manifest."""
         return cls(manifest_json.encode('utf-8'))
 
     def _register_standard_caps(self) -> None:
@@ -4690,9 +4703,6 @@ class CartridgeRuntime:
 
     def run_cli_mode(self, args: List[str]) -> None:
         """Run in CLI mode - parse arguments and invoke handler."""
-        if self.manifest is None:
-            raise ManifestError("Failed to parse manifest for CLI mode")
-
         # Handle --help at top level
         if len(args) == 2 and args[1] in ['--help', '-h']:
             self.print_help(self.manifest)
@@ -4821,10 +4831,7 @@ class CartridgeRuntime:
         # a declaration that does not resolve against the registered
         # handlers is a cartridge-author bug surfaced right here, at
         # startup.
-        from capdag.bifaci.pools import PoolDeclarations
-        declarations = PoolDeclarations()
-        if self.manifest is not None:
-            declarations = self.manifest.pool_declarations
+        declarations = self.manifest.pool_declarations
         materialized = RuntimePools([cap.to_string() for cap, _ in self.handlers], declarations)
         with self._pools_lock:
             self._pools = materialized

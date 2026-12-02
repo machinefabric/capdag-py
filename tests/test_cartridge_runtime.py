@@ -75,7 +75,7 @@ from capdag.standard.caps import CAP_IDENTITY, CAP_DISCARD, CAP_ADAPTER_SELECTIO
 # may fail because Cap requires in/out specs. For tests that only need raw manifest bytes
 # (CBOR mode handshake), this is fine. For tests that need parsed CapManifest, use
 # VALID_MANIFEST instead.
-TEST_MANIFEST = '{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:test","title":"Test","aliases":["test"]}]}]}'
+TEST_MANIFEST = '{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases":["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:test","title":"Test","aliases":["test"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]}]}]}'
 
 # Valid manifest with explicit identity and one additional cap for tests that need parsed CapManifest
 VALID_MANIFEST = '{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases":["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The input data, unchanged"}]},{"urn":"cap:in=\\"media:void\\";test;out=\\"media:void\\"","title":"Test","aliases":["test"]}]}]}'
@@ -369,11 +369,33 @@ def test_256_with_manifest_json():
     assert runtime_valid.manifest is not None, "VALID_MANIFEST must parse into CapManifest"
 
 
-# TEST257: Test CartridgeRuntime::new with invalid JSON still creates runtime (manifest is None)
+# TEST257: A runtime built from a manifest that is not JSON is refused at
+# construction, naming the parse fault; no runtime exists to send HELLO
 def test_257_new_with_invalid_json():
-    runtime = CartridgeRuntime(b"not json")
-    assert len(runtime.manifest_data) > 0
-    assert runtime.manifest is None, "invalid JSON should leave manifest as None"
+    with pytest.raises(ValueError) as refusal:
+        CartridgeRuntime(b"not json")
+    message = str(refusal.value)
+    assert message.startswith("the cartridge's manifest is invalid: "), message
+    assert "Expecting value" in message, f"the refusal carries the parser's reason: {message}"
+
+
+# TEST7426: A runtime built from a manifest lacking a required field is
+# refused at construction, naming the field; one without the identity cap is
+# refused the same way
+def test_7426_manifest_missing_required_field_refused():
+    without_registry_url = VALID_MANIFEST.replace('"registry_url":null,', "", 1)
+    assert without_registry_url != VALID_MANIFEST, "the field was taken out"
+    with pytest.raises(ValueError) as refusal:
+        CartridgeRuntime.with_manifest_json(without_registry_url)
+    message = str(refusal.value)
+    assert message.startswith("the cartridge's manifest is invalid: "), message
+    assert "registry_url" in message, f"the refusal names the missing field: {message}"
+
+    without_identity = '{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:in=\\"media:void\\";test;out=\\"media:void\\"","title":"Test","aliases":["test"]}]}]}'
+    with pytest.raises(ValueError) as refusal:
+        CartridgeRuntime.with_manifest_json(without_identity)
+    message = str(refusal.value)
+    assert message.startswith("the cartridge's manifest is invalid: ") and "CAP_IDENTITY" in message, message
 
 
 # TEST258: Test CartridgeRuntime::with_manifest creates runtime with valid manifest data
