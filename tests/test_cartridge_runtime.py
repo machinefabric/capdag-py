@@ -2064,7 +2064,7 @@ def test_538_input_package_error_propagation():
 LIVE_FEED_CAP_URN = 'cap:drain;in="media:feed-frames";out="media:enc=utf8;fmt=json;record"'
 
 
-def _live_feed_manifest(arg_is_sequence: bool):
+def _live_feed_manifest(arg_is_sequence: bool, streams: bool = True):
     from capdag.bifaci.manifest import CapManifest
 
     return CapManifest.from_dict({
@@ -2085,6 +2085,7 @@ def _live_feed_manifest(arg_is_sequence: bool):
                         "media_urn": "media:live;synthetic", "name": "input",
                         "required": True,
                         "is_sequence": arg_is_sequence,
+                        "streaming": streams,
                         "sources": [{"stdin": "media:feed-frames"}],
                     }],
                 },
@@ -2093,7 +2094,7 @@ def _live_feed_manifest(arg_is_sequence: bool):
     })
 
 
-def _live_feed_ctx(arg_is_sequence: bool = True):
+def _live_feed_ctx(arg_is_sequence: bool = True, streams: bool = True):
     from capdag.bifaci.cartridge_runtime import LiveFeedContext
     from capdag.bifaci.live_feed import LiveFamilies, _Counter
 
@@ -2101,7 +2102,7 @@ def _live_feed_ctx(arg_is_sequence: bool = True):
     handles: list = []
     ctx = LiveFeedContext(
         LIVE_FEED_CAP_URN,
-        _live_feed_manifest(arg_is_sequence),
+        _live_feed_manifest(arg_is_sequence, streams),
         LiveFamilies(),
         overruns,
         handles,
@@ -2322,8 +2323,49 @@ def test_8132_handle_close_stops_feed():
         item = stream.recv()
         if item is None:
             break
-        assert not isinstance(item, Exception), "drained items are clean"
+        assert not isinstance(item, Exception), "delivered items are clean"
         assert time.monotonic() < deadline, "a closed feed must end promptly"
+
+
+# TEST7433: a cap that takes a sequence without streaming reads a live feed whole: given the synthetic feed with max_items = 3, it receives the three items as one bounded sequence once the feed has ended; given a feed a stop ends, it receives the items taken before the stop, in order.
+def test_7433_a_sequence_input_that_does_not_stream_reads_a_feed_whole():
+    from capdag.bifaci.cartridge_runtime import demux_multi_stream
+
+    def read_all(stream):
+        seqs = []
+        while True:
+            item = stream.recv()
+            if item is None:
+                return seqs
+            assert not isinstance(item, Exception), f"a feed read whole is delivered cleanly: {item}"
+            _value, meta = item
+            seqs.append(meta["seq"])
+
+    ctx, _overruns, _handles = _live_feed_ctx(streams=False)
+    raw_queue = queue.Queue()
+    _send_live_reference(
+        raw_queue,
+        MessageId.new_uuid(),
+        '{"stop":{"max_items":3},"params":{"items":100,"interval_ms":1,"item_bytes":4}}',
+    )
+    stream = demux_multi_stream(raw_queue, live_feed_ctx=ctx).recv()
+    assert not isinstance(stream, Exception)
+    assert not stream.is_unbounded(), "read whole, the feed is a bounded sequence"
+    assert read_all(stream) == [0, 1, 2], "the three items the stop condition admits"
+
+    ctx, _overruns, handles = _live_feed_ctx(streams=False)
+    raw_queue = queue.Queue()
+    _send_live_reference(
+        raw_queue,
+        MessageId.new_uuid(),
+        '{"params":{"items":100000,"interval_ms":2,"item_bytes":4}}',
+    )
+    stream = demux_multi_stream(raw_queue, live_feed_ctx=ctx).recv()
+    assert not isinstance(stream, Exception)
+    threading.Timer(0.1, lambda: [handle.close() for handle in handles]).start()
+    taken = read_all(stream)
+    assert 0 < len(taken) < 100000, f"the items taken before the stop: {len(taken)}"
+    assert taken == list(range(len(taken))), "in order, nothing skipped"
 
 
 # TEST8133: a live-feed arg declared is_sequence=false is a contract
@@ -2405,6 +2447,7 @@ def _blind_live_feed_ctx(main_in: str):
                     "media_urn": main_in, "name": "input",
                     "required": True,
                     "is_sequence": True,
+                    "streaming": True,
                     "sources": [{"stdin": main_in}],
                 }],
             }],
@@ -2517,6 +2560,7 @@ def _ticks_ctx(cap_urn: str, arg_urn: str, stdin_urn: str):
                     "media_urn": arg_urn, "name": "input",
                     "required": True,
                     "is_sequence": True,
+                    "streaming": True,
                     "sources": [{"stdin": stdin_urn}],
                 }],
             }],

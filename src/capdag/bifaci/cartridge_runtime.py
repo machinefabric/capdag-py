@@ -2802,13 +2802,69 @@ class LiveFeedContext:
         except Exception as e:
             raise StreamError(str(e))
         self._handles.append(opened.handle)
+        # A sequence input that streams is fed the feed live. One that does
+        # not reads the feed whole (decision 23): its items are spooled as
+        # they arrive, and given as one bounded sequence once the feed ends —
+        # by its stop condition, its source's end, or a close.
+        if arg.streaming:
+            return InputStream(
+                media_urn=content_urn,
+                stream_meta=opened.stream_meta,
+                q=delivery,
+                unbounded=True,
+                grants=None,
+            )
         return InputStream(
             media_urn=content_urn,
             stream_meta=opened.stream_meta,
-            q=delivery,
-            unbounded=True,
+            q=_spool_feed_whole(delivery, reference_urn),
+            unbounded=False,
             grants=None,
         )
+
+
+def _spool_feed_whole(feed: queue.Queue, reference_urn: str) -> queue.Queue:
+    """The items of live feed ``feed``, given whole once it has ended: each
+    item is written to a spool file as it arrives, never held in memory
+    (L16), and when the feed ends they are delivered in order, as one bounded
+    sequence, and the file removed. A feed that fails delivers its failure,
+    and none of its items."""
+    import tempfile
+    from capdag.bifaci.live_feed import DELIVERY_QUEUE_CAP
+
+    whole: queue.Queue = queue.Queue(maxsize=DELIVERY_QUEUE_CAP)
+
+    def spool() -> None:
+        descriptor, path = tempfile.mkstemp(prefix="capdag-live-spool-")
+        try:
+            count = 0
+            with os.fdopen(descriptor, "wb") as spool_file:
+                while True:
+                    item = feed.get()
+                    if item is None:
+                        break
+                    if isinstance(item, Exception):
+                        whole.put(item)
+                        whole.put(None)
+                        return
+                    value, meta = item
+                    cbor2.dump([value, meta], spool_file)
+                    count += 1
+            with open(path, "rb") as spool_file:
+                for _ in range(count):
+                    value, meta = cbor2.load(spool_file)
+                    whole.put((value, meta))
+            whole.put(None)
+        except OSError as e:
+            whole.put(StreamError(
+                f"the live feed '{reference_urn}', read whole, could not be spooled to '{path}': {e}"
+            ))
+            whole.put(None)
+        finally:
+            os.remove(path)
+
+    threading.Thread(target=spool, daemon=True, name="live-feed-spool").start()
+    return whole
 
 
 def demux_multi_stream(
