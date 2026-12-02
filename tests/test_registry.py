@@ -21,7 +21,7 @@ from capdag.cap.registry import (
     ValidationError,
     CacheError,
 )
-from capdag.urn.media_urn import MEDIA_VOID, MEDIA_OBJECT, MEDIA_STRING
+from capdag.urn.media_urn import MEDIA_VOID, MEDIA_OBJECT, MEDIA_STRING, MediaUrn
 from capdag.fabric.registry import (
     FabricLocations,
     StoredMediaDef,
@@ -1015,6 +1015,44 @@ def test_7405_every_library_reads_the_media_index_any_of_them_wrote(tmp_path):
     assert (cache_dir / cache.MEDIA_INDEX_FILE).read_text() == (MEDIA_INDEX_FIXTURES / "py.json").read_text(), (
         "the Python library writes the index its fixture holds"
     )
+
+
+# TEST7436: a live media definition says which way its feed runs: one with
+# no direction, or another than in or out, is an error naming it; a live
+# source is listed by live_source_defs and not by live_output_defs, a live
+# output the other way round.
+@pytest.mark.asyncio
+async def test_7436_a_live_definition_says_which_way_its_feed_runs():
+    record = "media:enc=utf8;fmt=json;record"
+
+    def live(urn: str, metadata: dict) -> StoredMediaDef:
+        return StoredMediaDef(
+            urn=urn, media_type="application/x-live-feed-reference", title=f"{urn} feed", version=1, metadata=metadata
+        )
+
+    registry = FabricRegistry.new_for_test()
+    registry.add_spec(live("media:live;quiet", {"content": record}))
+    with pytest.raises(Exception) as refused:
+        await registry.live_source_defs()
+    assert "live media def 'media:live;quiet' says no direction its feed runs" in str(refused.value), str(refused.value)
+
+    registry = FabricRegistry.new_for_test()
+    registry.add_spec(live("media:live;sideways", {"direction": "both", "content": record}))
+    with pytest.raises(Exception) as refused:
+        await registry.live_output_defs()
+    assert "both" in str(refused.value), str(refused.value)
+
+    registry = FabricRegistry.new_for_test()
+    registry.add_spec(live("media:audio;live;microphone", {"direction": "in", "content": "media:audio;audio-frames;pcm"}))
+    registry.add_spec(live("media:live;socket", {"direction": "out", "content": record}))
+    sources = [urn for urn, _, _ in await registry.live_source_defs()]
+    outputs = [(urn, content) for urn, content, _ in await registry.live_output_defs()]
+    assert [MediaUrn.from_string(urn) for urn in sources] == [MediaUrn.from_string("media:audio;live;microphone")], (
+        "a live output is no source"
+    )
+    assert [(MediaUrn.from_string(urn), content) for urn, content in outputs] == [
+        (MediaUrn.from_string("media:live;socket"), record)
+    ], "a live source is no output"
 
 
 # TEST7404: the media of the pinned manifest are read once to tell its live
