@@ -15,6 +15,7 @@ from capdag.bifaci.io import FrameReader, FrameWriter
 from capdag.bifaci.relay_switch import (
     RelaySwitch,
     SocketPair,
+    InvalidRequestError,
     NoHandlerError,
     ProtocolError,
     _parse_relay_notify_payload,
@@ -27,6 +28,7 @@ from capdag.bifaci.cartridge_address import (
 )
 from capdag.bifaci.cartridge_repo import CartridgeChannel
 from capdag.bifaci.policy import HostPolicy, NetworkPolicy
+from capdag.urn.cap_urn import CapUrn
 
 # The policy a test switch is built with: `full`, so nothing a test routes is
 # refused for reaching the network.
@@ -40,7 +42,10 @@ CAP_GENERIC = "cap:echo"
 def _master_for(switch, cap_urn: str, preferred_cap=None):
     """The master a call for ``cap_urn`` is routed through, or None when no
     attached cartridge serves it."""
-    route = switch._find_route_for_cap(cap_urn, preferred_cap)
+    route = switch._find_route_for_cap(
+        CapUrn.from_string(cap_urn),
+        None if preferred_cap is None else CapUrn.from_string(preferred_cap),
+    )
     return None if route is None else route.master_idx
 
 
@@ -725,6 +730,54 @@ def test_437_preferred_cap_routes_to_generic():
         'cap:in=\"media:document;ext=pdf\";out=media:',
         preferred_cap=CAP_GENERIC,
     ) == 0
+
+
+# TEST7431: the router chooses by the proved rule, on parsed caps: of two masters whose caps tie, the first registered, every time; a request whose cap is no cap URN, and one whose preferred cap is none, is a malformed request, never one nothing serves; and a master that advertises a cap that is no cap URN is routed to no more, marked unhealthy, its error naming the cap.
+def test_7431_the_router_routes_parsed_caps_by_the_proved_choice():
+    shared = 'cap:in="media:void";shared;out="media:void"'
+    malformed_now = threading.Event()
+    sockets = []
+    ready = []
+
+    def host(read_sock, write_sock, done, sends_malformed):
+        reader = FrameReader(read_sock.makefile('rb'))
+        writer = FrameWriter(write_sock.makefile('wb'))
+        send_notify(writer, make_manifest(shared), Limits.default())
+        done.set()
+        complete_identity_verification(reader, writer)
+        if sends_malformed:
+            malformed_now.wait(timeout=5)
+            send_notify(writer, make_manifest(shared, "not-a-cap"), Limits.default())
+
+    for index in range(2):
+        engine_read, slave_write = socket.socketpair()
+        slave_read, engine_write = socket.socketpair()
+        done = threading.Event()
+        threading.Thread(target=host, args=(slave_read, slave_write, done, index == 0), daemon=True).start()
+        sockets.append((engine_read, engine_write))
+        ready.append(done)
+    for done in ready:
+        done.wait(timeout=2)
+    switch = RelaySwitch([
+        SocketPair(id=f"test-master-7431-{index}", read=read.makefile('rb'), write=write.makefile('wb'))
+        for index, (read, write) in enumerate(sockets)
+    ], _FULL_POLICY)
+
+    for _ in range(16):
+        assert _master_for(switch, shared) == 0, "of caps that tie, the first registered is chosen, every time"
+
+    with pytest.raises(InvalidRequestError, match=r"^'not-a-cap' is no cap URN: "):
+        switch.admission_capacity_for_cap("not-a-cap")
+    with pytest.raises(InvalidRequestError, match=r"^the preferred cap 'not-a-cap' is no cap URN: "):
+        switch._acquire_cap_admission(shared, "not-a-cap")
+
+    malformed_now.set()
+    deadline = time.time() + 5
+    while time.time() < deadline and switch._masters[0].healthy:
+        time.sleep(0.02)
+    assert not switch._masters[0].healthy, "the master is unhealthy"
+    assert "advertises 'not-a-cap', which is no cap URN" in switch._masters[0].last_error
+    assert _master_for(switch, shared) == 1, "the malformed master is routed to no more"
 
 
 # TEST438: find_master_for_cap with preference falls back to closest-specificity when preferred cap is not in the comparable set

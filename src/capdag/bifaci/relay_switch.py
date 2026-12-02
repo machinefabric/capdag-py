@@ -75,7 +75,7 @@ from capdag.urn.cap_urn import CapUrn
 class _RouteEntry:
     """One cap of one attached cartridge in the switch's cap table: the cap,
     the master that reaches the cartridge, and the cartridge's identity."""
-    cap: str
+    cap: CapUrn
     master_idx: int
     cartridge: CartridgeAddress
 
@@ -103,6 +103,32 @@ class NoHandlerError(RelaySwitchError):
     def __init__(self, cap_urn: str):
         super().__init__(f"No handler for cap: {cap_urn}")
         self.cap_urn = cap_urn
+
+
+class InvalidRequestError(RelaySwitchError):
+    """A request, or the cap it prefers, names no cap URN: the request is
+    malformed, never one that nothing serves."""
+    pass
+
+
+def _request_cap(text: str) -> CapUrn:
+    """The cap a request names, parsed where the request arrives: text that
+    is no cap URN is a malformed request, never one that nothing serves."""
+    try:
+        return CapUrn.from_string(text)
+    except Exception as e:
+        raise InvalidRequestError(f"'{text}' is no cap URN: {e}") from e
+
+
+def _preferred_cap(text: Optional[str]) -> Optional[CapUrn]:
+    """The cap a request prefers, parsed as :func:`_request_cap` parses its
+    cap; ``None`` when it prefers none."""
+    if text is None:
+        return None
+    try:
+        return CapUrn.from_string(text)
+    except Exception as e:
+        raise InvalidRequestError(f"the preferred cap '{text}' is no cap URN: {e}") from e
 
 
 class UnknownRequestError(RelaySwitchError):
@@ -859,7 +885,28 @@ class RelaySwitch:
                     # that is not a positive integer, raises, which ends the
                     # master and leaves what it last said.
                     manifest, limits = _read_relay_notify(frame, master_idx)
-                    caps, installed_cartridges, host_protocol_stats = _parse_relay_notify_payload(manifest)
+                    try:
+                        caps, installed_cartridges, host_protocol_stats = _parse_relay_notify_payload(manifest)
+                    except ProtocolError as malformed:
+                        # A master whose manifest is malformed (a cap that is
+                        # no cap URN, caps without the identity) is routed to
+                        # no more: it is unhealthy, and its error says why.
+                        with self._lock:
+                            who = (
+                                f"master '{self._masters[master_idx].id}'"
+                                if 0 <= master_idx < len(self._masters)
+                                else f"master {master_idx}"
+                            )
+                            reason = f"{who} {malformed}"
+                            if 0 <= master_idx < len(self._masters):
+                                master = self._masters[master_idx]
+                                master.healthy = False
+                                master.last_error = reason
+                            self._rebuild_cap_table()
+                            self._rebuild_installed_cartridges()
+                            self._rebuild_capabilities()
+                            self._rebuild_limits()
+                        raise ProtocolError(reason) from malformed
                     probe_required = False
                     with self._lock:
                         if 0 <= master_idx < len(self._masters):
@@ -1187,8 +1234,9 @@ class RelaySwitch:
         execution boundary: callers must not pre-acquire that request as
         part of a multi-cap live pipeline, because the permit represents
         actively owned pool slots. Mirrors ``admission_capacity_for_cap``."""
+        request = _request_cap(cap_urn)
         with self._lock:
-            route = self._find_route_for_cap(cap_urn, None)
+            route = self._find_route_for_cap(request, None)
             if route is None:
                 raise NoHandlerError(cap_urn)
             chain = self._cap_admission_target_locked(route)
@@ -1202,8 +1250,10 @@ class RelaySwitch:
         WITHOUT ``self._lock``: acquiring can block, and blocking under the
         switch lock would deadlock every path that must run for a slot to be
         released."""
+        request = _request_cap(cap_urn)
+        preferred = _preferred_cap(preferred_cap)
         with self._lock:
-            route = self._find_route_for_cap(cap_urn, preferred_cap)
+            route = self._find_route_for_cap(request, preferred)
             if route is None:
                 raise NoHandlerError(cap_urn)
             chain = self._cap_admission_target_locked(route)
@@ -1534,14 +1584,14 @@ class RelaySwitch:
                 self._external_response_channels.pop(rid_key, None)
 
     def _find_route_for_cap(
-        self, cap_urn: str, preferred_cap: Optional[str] = None
+        self, request: CapUrn, preferred: Optional[CapUrn] = None
     ) -> Optional["Route"]:
-        """The cartridge a call for ``cap_urn`` is routed to, chosen among
-        the cap-table entries of every attached cartridge.
-
-        When ``preferred_cap`` names an entry's cap exactly, the first such
-        entry is chosen. Otherwise entries rank equivalent (distance 0), then
-        more specific, then more generic, and of equals the first attached.
+        """The cartridge a call for ``request`` is routed to, chosen among
+        the cap-table entries of every attached cartridge, in attach order,
+        by the proved rule (:meth:`CapUrn.select_route`): the first entry
+        whose cap serves the call and is equivalent to ``preferred``, when it
+        names one and one is there; otherwise the one the proved ranking
+        chooses, of equals the first attached.
 
         ``None`` when nothing serves the call. A route names the master and
         the cartridge, so one identity attached on two masters is addressed
@@ -1550,62 +1600,20 @@ class RelaySwitch:
         ``self._lock``.
         Mirrors the reference ``find_route_for_cap``.
         """
-        try:
-            request_urn = CapUrn.from_string(cap_urn)
-        except Exception:
-            return None
-
-        request_specificity = request_urn.specificity()
-
-        preferred_urn = None
-        if preferred_cap:
-            try:
-                preferred_urn = CapUrn.from_string(preferred_cap)
-            except Exception:
-                preferred_urn = None
-
-        # Every serving entry, with its distance and whether it is preferred.
-        matches: List[Tuple[_RouteEntry, int, bool]] = []
-        for entry in self._cap_table:
-            try:
-                registered_urn = CapUrn.from_string(entry.cap)
-            except Exception:
-                continue
-            if not registered_urn.is_dispatchable(request_urn):
-                continue
-            signed_distance = registered_urn.specificity() - request_specificity
-            # Preferred-cap routing must select the exact registered cap, not
-            # any order-theoretically equivalent cap. Broad and specific caps
-            # can be comparable/equivalent in the dispatch lattice while still
-            # representing different concrete registrations.
-            is_preferred = False
-            if preferred_urn:
-                is_preferred = (
-                    preferred_urn.in_urn == registered_urn.in_urn
-                    and preferred_urn.out_urn == registered_urn.out_urn
-                    and preferred_urn.tags == registered_urn.tags
-                )
-            matches.append((entry, signed_distance, is_preferred))
-
-        chosen = next((entry for entry, _, preferred in matches if preferred), None)
+        chosen = CapUrn.select_route([entry.cap for entry in self._cap_table], request, preferred)
         if chosen is None:
-            if not matches:
-                return None
-            # Rank: non-negative distance (refinement/exact) before negative
-            # (fallback), then by smallest absolute distance. The sort is
-            # stable, so of equals the first attached comes first.
-            matches.sort(key=lambda m: (0 if m[1] >= 0 else 1, abs(m[1])))
-            chosen = matches[0][0]
-
-        return Route(master_idx=chosen.master_idx, cap=chosen.cap, cartridge=chosen.cartridge)
+            return None
+        entry = self._cap_table[chosen]
+        return Route(master_idx=entry.master_idx, cap=entry.cap.to_string(), cartridge=entry.cartridge)
 
     def _handle_master_frame(self, source_idx: int, frame: Frame) -> Optional[Frame]:
         """Handle a frame from a master. Returns frame to return to engine, or None if handled internally."""
         with self._lock:
             if frame.frame_type == FrameType.REQ:
                 # Peer request: cartridge → cartridge via switch (no
-                # preference).
-                route = self._find_route_for_cap(frame.cap, None)
+                # preference). A cap that is no cap URN is a malformed
+                # request, never one nothing serves.
+                route = self._find_route_for_cap(_request_cap(frame.cap), None)
                 if route is None:
                     raise NoHandlerError(frame.cap)
                 dest_idx = route.master_idx
@@ -1858,8 +1866,13 @@ class RelaySwitch:
                     if cartridge.attachment_error is not None:
                         continue
                     address = CartridgeAddress.of(cartridge)
+                    # Each cap was checked when the master's RelayNotify was
+                    # read: one that is no cap URN refuses the RelayNotify
+                    # whole, so every cap here parses.
                     for cap in cartridge.cap_urns():
-                        self._cap_table.append(_RouteEntry(cap=cap, master_idx=idx, cartridge=address))
+                        self._cap_table.append(
+                            _RouteEntry(cap=CapUrn.from_string(cap), master_idx=idx, cartridge=address)
+                        )
 
     def _rebuild_installed_cartridges(self):
         """Rebuild the aggregate installed-cartridge inventory.
@@ -2287,10 +2300,8 @@ def _parse_relay_notify_payload(
                     continue
                 try:
                     canonical = CapUrn.from_string(raw_urn).to_string()
-                except Exception:
-                    raise ProtocolError(
-                        f"installed_cartridges entry advertises invalid cap URN: {raw_urn!r}"
-                    )
+                except Exception as e:
+                    raise ProtocolError(f"advertises '{raw_urn}', which is no cap URN: {e}") from e
                 new_cap = dict(cap)
                 new_cap["urn"] = canonical
                 new_caps.append(new_cap)

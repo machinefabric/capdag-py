@@ -497,19 +497,29 @@ class CapUrn:
         to serve ``request`` (``CapDAG.Exec.select``): among the candidates
         that serve it, the one whose ranking key is least, and of equal keys
         the first. ``None`` when none serves it."""
-        chosen = _formal.select([c._formal for c in candidates], request._formal)
+        return CapUrn.select_route(candidates, request, None)
+
+    @staticmethod
+    def select_route(
+        candidates: List["CapUrn"], request: "CapUrn", preferred: Optional["CapUrn"]
+    ) -> Optional[int]:
+        """The position in ``candidates``, in the order they were registered,
+        of the cap a router sends ``request`` to (``CapDAG.Exec.selectRoute``):
+        the first that serves the request and is equivalent to ``preferred``,
+        when it names one and one is there; otherwise the one the proved
+        ranking chooses (:meth:`select`). ``None`` when none serves it."""
+        chosen = _formal.select_route(
+            [c._formal for c in candidates],
+            request._formal,
+            None if preferred is None else preferred._formal,
+        )
         if chosen is None:
             return None
-        # The model returns the cap it chose; it is the first candidate that
-        # serves the request with the chosen cap's key, since the model keeps
-        # the first of equal keys.
-        key = _formal.ranking_key(chosen, request._formal)
-        for index, candidate in enumerate(candidates):
-            if candidate.is_dispatchable(request) and candidate._ranking_key(request) == key:
-                return index
-        raise RuntimeError(
-            f"capdag: the model chose a cap to serve {request} that is none of the candidates"
-        )
+        if not 0 <= chosen < len(candidates):
+            raise RuntimeError(
+                f"capdag: the model chose position {chosen} of {len(candidates)} candidates to serve {request}"
+            )
+        return chosen
 
     def _ranking_key(self, request: "CapUrn") -> tuple:
         """This candidate's key in the proved ranking for ``request``
