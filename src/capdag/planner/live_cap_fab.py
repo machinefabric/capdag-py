@@ -479,10 +479,11 @@ class LiveCapFab:
 
     def __init__(self):
         self._edges: List[LiveMachinePlanEdge] = []
-        self._outgoing: Dict[str, List[int]] = defaultdict(list)
-        self._incoming: Dict[str, List[int]] = defaultdict(list)
+        # Keyed by parsed URNs, told apart by their tags, never their text.
+        self._outgoing: Dict[MediaUrn, List[int]] = defaultdict(list)
+        self._incoming: Dict[MediaUrn, List[int]] = defaultdict(list)
         self._nodes: Set[MediaUrn] = set()
-        self._cap_to_edges: Dict[str, List[int]] = defaultdict(list)
+        self._cap_to_edges: Dict[CapUrn, List[int]] = defaultdict(list)
         # The nodes that end on bookends (sources or targets of a transmute),
         # each with the bookends it ends on: one for each shape the node may
         # have, the published file type that shape is read complete
@@ -579,8 +580,9 @@ class LiveCapFab:
         definition's ``metadata.content``. A plan begins on one of them as a
         sequence. A graph knows none until it is told. Mirrors Rust
         ``LiveCapFab::set_live_contents``."""
-        distinct = {str(content): content for content in contents}
-        self._live_contents = sorted(distinct.values(), key=MediaUrn.ordering_key)
+        # A media URN is told apart by its parsed tags, never by its text.
+        distinct = set(contents)
+        self._live_contents = sorted(distinct, key=MediaUrn.ordering_key)
 
     def admits_source(self, source: MediaUrn, is_sequence: bool) -> bool:
         """Whether a plan may begin on ``source``, and how: the ``is_sequence``
@@ -666,12 +668,11 @@ class LiveCapFab:
             (urn for urn in registry.manifest_media_urns() if not urn.is_top()),
             key=MediaUrn.ordering_key,
         )
-        shapes: Dict[str, MediaUrn] = {}
+        shapes: Set[MediaUrn] = set()
         for node_shapes in self._nodes_ending_on(self._nodes, published).values():
-            for shape in node_shapes:
-                shapes[str(shape)] = shape
+            shapes.update(node_shapes)
         bookends: Set[MediaUrn] = set(await registry.file_type_bookends())
-        for shape in sorted(shapes.values(), key=MediaUrn.ordering_key):
+        for shape in sorted(shapes, key=MediaUrn.ordering_key):
             if shape not in bookends and (await registry.get_media_def(str(shape))).is_bookend():
                 bookends.add(shape)
         return bookends
@@ -767,10 +768,6 @@ class LiveCapFab:
         output_urn: Optional[MediaUrn],
     ) -> None:
         """Store one edge of `cap`, from its input to one of its outputs."""
-        from_canonical = str(from_spec)
-        to_canonical = str(to_spec)
-        cap_canonical = str(cap.urn)
-
         edge_idx = len(self._edges)
         self._edges.append(
             LiveMachinePlanEdge(
@@ -786,11 +783,11 @@ class LiveCapFab:
             )
         )
 
-        self._outgoing[from_canonical].append(edge_idx)
-        self._incoming[to_canonical].append(edge_idx)
+        self._outgoing[from_spec].append(edge_idx)
+        self._incoming[to_spec].append(edge_idx)
         self._nodes.add(from_spec)
         self._nodes.add(to_spec)
-        self._cap_to_edges[cap_canonical].append(edge_idx)
+        self._cap_to_edges[cap.urn].append(edge_idx)
 
     def stats(self) -> Tuple[int, int]:
         """Return (node_count, edge_count)."""
@@ -873,9 +870,11 @@ class LiveCapFab:
         is_sequence = self.admits_source(source, is_sequence)
         # The third key member tracks whether a synthesized ForEach still needs
         # its immediately following scalar-input cap.
-        visited_nodes: Set[Tuple[str, bool, bool]] = set()
-        # visited maps canonical string → ReachableTargetInfo for deduplication.
-        visited: Dict[str, ReachableTargetInfo] = {}
+        # Keyed by the parsed media URN (told apart by its tags, never its
+        # text) with the cardinality flags.
+        visited_nodes: Set[Tuple[MediaUrn, bool, bool]] = set()
+        # visited maps each reached media URN → ReachableTargetInfo.
+        visited: Dict[MediaUrn, ReachableTargetInfo] = {}
         queue: deque = deque()
 
         # Seed with outgoing edges from source
@@ -892,10 +891,10 @@ class LiveCapFab:
             if depth > max_depth:
                 continue
 
-            node_key = (str(current_urn), cur_is_seq, pending_foreach)
+            node_key = (current_urn, cur_is_seq, pending_foreach)
             if node_key in visited_nodes:
                 if not pending_foreach:
-                    current_key = str(current_urn)
+                    current_key = current_urn
                     if current_key in visited:
                         info = visited[current_key]
                         info.path_count += 1
@@ -905,7 +904,7 @@ class LiveCapFab:
             visited_nodes.add(node_key)
 
             if not pending_foreach:
-                current_key = str(current_urn)
+                current_key = current_urn
                 if current_key in visited:
                     info = visited[current_key]
                     info.path_count += 1
@@ -914,7 +913,7 @@ class LiveCapFab:
                 else:
                     visited[current_key] = ReachableTargetInfo(
                         media_def=current_urn,
-                        display_name=current_key,
+                        display_name=str(current_urn),
                         min_path_length=depth,
                         path_count=1,
                     )
@@ -965,7 +964,7 @@ class LiveCapFab:
         target: MediaUrn,
         is_sequence: bool,
         max_depth: int,
-    ) -> Optional[Dict[Tuple[str, bool, bool], int]]:
+    ) -> Optional[Dict[Tuple[MediaUrn, bool, bool], int]]:
         """How few steps each search state reachable from the source is from
         the target, for the states the target is reachable from within
         ``max_depth`` of the source; None when no step reaches the target at
@@ -979,21 +978,21 @@ class LiveCapFab:
         missing from the map cannot reach the target; one at distance d cannot
         reach it in fewer than d steps.
         """
-        start = (str(source), is_sequence, False)
-        steps_into: Dict[Tuple[str, bool, bool], List[Tuple[str, bool, bool]]] = defaultdict(list)
-        target_states: Set[Tuple[str, bool, bool]] = set()
+        start = (source, is_sequence, False)
+        steps_into: Dict[Tuple[MediaUrn, bool, bool], List[Tuple[MediaUrn, bool, bool]]] = defaultdict(list)
+        target_states: Set[Tuple[MediaUrn, bool, bool]] = set()
         seen = {start}
         queue = deque([(source, is_sequence, False, 0)])
         while queue:
             current, current_is_seq, pending_foreach, depth = queue.popleft()
             if depth >= max_depth:
                 continue
-            from_state = (str(current), current_is_seq, pending_foreach)
+            from_state = (current, current_is_seq, pending_foreach)
             for edge, out_seq in self._get_outgoing_edges(current, current_is_seq):
                 if pending_foreach and not self._can_follow_foreach(edge):
                     continue
                 next_pending = edge.edge_type == LiveMachinePlanEdgeType.FOR_EACH
-                next_state = (str(edge.to_spec), out_seq, next_pending)
+                next_state = (edge.to_spec, out_seq, next_pending)
                 steps_into[next_state].append(from_state)
                 # The target: a media inside it, reached by a step, not
                 # waiting on a ForEach's cap.
@@ -1037,7 +1036,7 @@ class LiveCapFab:
         for depth_limit in range(1, max_depth + 1):
             if len(results) >= max_paths:
                 break
-            visited: Set[Tuple[str, bool]] = set()
+            visited: Set[Tuple[MediaUrn, bool]] = set()
             self._iddfs_find(
                 original_source=source,
                 current=source,
@@ -1086,7 +1085,7 @@ class LiveCapFab:
             if cancelled is not None and cancelled.is_set():
                 break
 
-            visited: Set[Tuple[str, bool]] = set()
+            visited: Set[Tuple[MediaUrn, bool]] = set()
             paths_before = len(results)
 
             self._iddfs_find(
@@ -1131,9 +1130,9 @@ class LiveCapFab:
         current: MediaUrn,
         target: MediaUrn,
         is_sequence: bool,
-        distances: Dict[Tuple[str, bool, bool], int],
+        distances: Dict[Tuple[MediaUrn, bool, bool], int],
         path: List[LiveMachinePlanEdge],
-        visited: Set[Tuple[str, bool]],
+        visited: Set[Tuple[MediaUrn, bool]],
         depth_limit: int,
         max_paths: int,
         results: List[Strand],
@@ -1188,7 +1187,7 @@ class LiveCapFab:
         if depth_limit == 0:
             return
 
-        vk = (str(current), is_sequence)
+        vk = (current, is_sequence)
         if vk in visited:
             return
         visited.add(vk)
@@ -1200,14 +1199,14 @@ class LiveCapFab:
                 if pending_foreach and not self._can_follow_foreach(edge):
                     continue
                 next_state = (
-                    str(edge.to_spec),
+                    edge.to_spec,
                     out_seq,
                     edge.edge_type == LiveMachinePlanEdgeType.FOR_EACH,
                 )
                 distance = distances.get(next_state)
                 if distance is None or distance > depth_limit - 1:
                     continue
-                next_key = (str(edge.to_spec), out_seq)
+                next_key = (edge.to_spec, out_seq)
                 if next_key in visited and not self._reaches(edge.to_spec, target):
                     continue
                 path.append(edge)
