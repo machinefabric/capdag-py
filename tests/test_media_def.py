@@ -48,7 +48,7 @@ async def test_088_resolve_seeded_spec():
         media_type="text/plain",
         title="Textable",
     ))
-    resolved = await resolve_media_urn("media:enc=utf8", registry)
+    [resolved] = await resolve_media_urn("media:enc=utf8", registry)
     assert resolved.media_type == "text/plain"
     assert resolved.profile_uri is None
 
@@ -68,7 +68,7 @@ async def test_089_resolve_seeded_record_spec():
         profile_uri="https://example.com/schema/output",
         schema=schema,
     ))
-    resolved = await resolve_media_urn("media:enc=utf8;fmt=json;output-spec;record", registry)
+    [resolved] = await resolve_media_urn("media:enc=utf8;fmt=json;output-spec;record", registry)
     assert resolved.media_type == "application/json"
     assert resolved.profile_uri == "https://example.com/schema/output"
     assert resolved.schema == schema
@@ -81,7 +81,8 @@ async def test_093_resolve_unresolvable_fails_hard():
     registry.set_offline(True)
     with pytest.raises(UnresolvableMediaUrn) as exc_info:
         await resolve_media_urn("media:completely-unknown-urn-not-in-registry", registry)
-    assert "media:completely-unknown-urn-not-in-registry" in str(exc_info.value)
+    assert exc_info.value.media_urn == "media:completely-unknown-urn-not-in-registry"
+    assert exc_info.value.shape == "media:completely-unknown-urn-not-in-registry"
 
 
 # =============================================================================
@@ -302,7 +303,7 @@ async def test_105_metadata_propagation():
         },
     ))
 
-    resolved = await resolve_media_urn("media:custom-setting", registry)
+    [resolved] = await resolve_media_urn("media:custom-setting", registry)
     assert resolved.metadata is not None
     assert resolved.metadata.get("category_key") == "interface"
     assert resolved.metadata.get("ui_type") == "SETTING_UI_TYPE_CHECKBOX"
@@ -324,7 +325,7 @@ async def test_106_metadata_with_validation():
         },
     ))
 
-    resolved = await resolve_media_urn("media:bounded-number;numeric", registry)
+    [resolved] = await resolve_media_urn("media:bounded-number;numeric", registry)
 
     # Verify validation
     assert resolved.validation is not None
@@ -354,7 +355,7 @@ async def test_107_extensions_propagation():
         extensions=["pdf"],
     ))
 
-    resolved = await resolve_media_urn("media:custom-pdf", registry)
+    [resolved] = await resolve_media_urn("media:custom-pdf", registry)
     assert resolved.extensions == ["pdf"]
 
 
@@ -393,7 +394,7 @@ async def test_893_extensions_with_metadata_and_validation():
         extensions=["json"],
     ))
 
-    resolved = await resolve_media_urn("media:custom-output;enc=utf8;fmt=json", registry)
+    [resolved] = await resolve_media_urn("media:custom-output;enc=utf8;fmt=json", registry)
 
     # Verify all fields are present
     assert resolved.validation is not None
@@ -414,7 +415,7 @@ async def test_894_multiple_extensions():
         extensions=["jpg", "jpeg"],
     ))
 
-    resolved = await resolve_media_urn("media:ext=jpeg;image", registry)
+    [resolved] = await resolve_media_urn("media:ext=jpeg;image", registry)
     assert resolved.extensions == ["jpg", "jpeg"]
     assert len(resolved.extensions) == 2
 
@@ -559,7 +560,7 @@ async def test_288_media_documentation_propagates_through_resolve():
         documentation=body,
     ))
 
-    resolved = await resolve_media_urn("media:doc-test;enc=utf8", registry)
+    [resolved] = await resolve_media_urn("media:doc-test;enc=utf8", registry)
     assert resolved.documentation == body, \
         "documentation must propagate from MediaDef into ResolvedMediaDef"
     # The short description must remain distinct from the long
@@ -631,7 +632,7 @@ async def test_6282_resolve_custom_media_def():
         title="Custom Spec",
         profile_uri="https://example.com/schema",
     ))
-    resolved = await resolve_media_urn("media:custom-spec;enc=utf8;fmt=json", registry)
+    [resolved] = await resolve_media_urn("media:custom-spec;enc=utf8;fmt=json", registry)
     assert resolved.media_urn == "media:custom-spec;enc=utf8;fmt=json"
     assert resolved.media_type == "application/json"
     assert resolved.profile_uri == "https://example.com/schema"
@@ -654,7 +655,7 @@ async def test_6283_resolve_custom_with_schema():
         profile_uri="https://example.com/schema/output",
         schema=schema,
     ))
-    resolved = await resolve_media_urn("media:enc=utf8;fmt=json;output-spec;record", registry)
+    [resolved] = await resolve_media_urn("media:enc=utf8;fmt=json;output-spec;record", registry)
     assert resolved.media_urn == "media:enc=utf8;fmt=json;output-spec;record"
     assert resolved.media_type == "application/json"
     assert resolved.profile_uri == "https://example.com/schema/output"

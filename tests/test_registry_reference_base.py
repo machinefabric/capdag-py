@@ -19,6 +19,7 @@ from capdag.fabric.registry import (
     FabricLocations,
     NotFoundError,
     FabricRegistry,
+    FabricRegistryError,
     Manifest,
     RegistryConfig,
     normalize_cap_urn,
@@ -176,3 +177,21 @@ async def test_7351_a_shape_the_manifest_lacks_is_refused_by_name():
             registry.get_cached_cap(cap_key)
 
     await _with_set_probe([PROSE, JSON], check)
+
+
+# TEST8490: a media URN naming a set of values resolves, from the cache, to
+# the definition of each shape of its base, in the shapes' order, and is
+# titled by each joined with " or ", as the publisher titles a cap side; a
+# URN naming one kind is titled by its one definition.
+@pytest.mark.asyncio
+async def test_8490_a_set_of_values_is_titled_by_each_shape():
+    async def check(registry, stub, cap_key):
+        await registry.get_cap(cap_key)
+        defs = [definition.urn for definition in registry.get_cached_shape_defs(TEXT_CONTENT)]
+        assert defs == [PIP_REQUIREMENTS, PROSE]
+        assert registry.get_cached_media_title(TEXT_CONTENT) == "Pip Requirements or Prose"
+        assert registry.get_cached_media_title(PROSE) == "Prose"
+        with pytest.raises(FabricRegistryError):
+            registry.get_cached_media_title("media:enc=utf8;text=prose|absent-kind")
+
+    await _with_set_probe([PROSE, PIP_REQUIREMENTS, JSON], check)

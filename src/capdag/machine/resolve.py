@@ -625,9 +625,10 @@ def _resolve_wirings(
 
 def _check_constant(registry, cap_urn: str, arg, value: Any, strand_index: int) -> None:
     """Hold a constant to the validation of the arg it is bound to: the rules
-    and the schema the arg's media definition declares. A constant is a value
-    like any other the arg is given; it is known when the machine is
-    resolved, so that is when it is checked."""
+    and the schema of the media definitions the arg's URN resolves to. A
+    constant is a value like any other the arg is given; it is known when the
+    machine is resolved, so that is when it is checked. A constant no
+    definition takes is refused naming each definition's refusal."""
     from capdag.cap.schema_validation import schema_violations
     from capdag.media.spec import MediaValidation
 
@@ -636,32 +637,46 @@ def _check_constant(registry, cap_urn: str, arg, value: Any, strand_index: int) 
             strand_index, cap_urn, arg.name, constant_text(value), reason
         )
 
-    # Without the definition there is nothing to hold the constant to, and a
+    # Without the definitions there is nothing to hold the constant to, and a
     # constant nobody checked is not bound. The constant is refused only when
     # the registry holds no such definition; one that could not be fetched is
-    # reported as what kept it.
-    definition = definition_lookup(
-        registry.get_cached_media_def,
+    # reported as what kept it. The argument's URN resolves to the definition
+    # of each shape of its base, and the constant is bound when it is a value
+    # of some one of them.
+    definitions = definition_lookup(
+        registry.get_cached_shape_defs,
         arg.media_urn,
         lambda: refused(
             f"the media definition of '{arg.media_urn}' is not available, "
             "so the constant cannot be validated"
         ),
     )
-    validation = definition.validation
-    if validation is not None:
-        if not isinstance(validation, MediaValidation):
-            validation = MediaValidation.from_dict(validation)
-        try:
-            rule = validation.violation(value)
-        except ValueError as error:
-            raise refused(str(error)) from error
-        if rule is not None:
-            raise refused("it breaks the rule: " + rule)
-    if definition.schema is not None:
-        details = schema_violations(definition.schema, value)
-        if details:
-            raise refused("it does not match the schema: " + "; ".join(details))
+
+    def refusal_of(definition) -> Optional[str]:
+        validation = definition.validation
+        if validation is not None:
+            if not isinstance(validation, MediaValidation):
+                validation = MediaValidation.from_dict(validation)
+            try:
+                rule = validation.violation(value)
+            except ValueError as error:
+                return str(error)
+            if rule is not None:
+                return "it breaks the rule: " + rule
+        if definition.schema is not None:
+            details = schema_violations(definition.schema, value)
+            if details:
+                return "it does not match the schema: " + "; ".join(details)
+        return None
+
+    refusals = []
+    for definition in definitions:
+        refusal = refusal_of(definition)
+        if refusal is not None:
+            refusals.append(f"media def '{definition.urn}': {refusal}")
+    if len(refusals) < len(definitions):
+        return
+    raise refused("; ".join(refusals))
 
 
 class MatchFailure(Exception):

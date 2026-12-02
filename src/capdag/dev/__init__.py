@@ -12,6 +12,9 @@ This package backs three developer commands and the local-manifest run path:
   project's manifest, then copy it under the per-user cartridge root's reserved
   ``dev`` slug so the capdag host discovers it. Re-running overwrites the same
   version directory — the update step of the edit/reinstall loop.
+- :func:`check_media_published` — every media type a dev cap names is the
+  fabric's: ``capdag dev install`` refuses a project whose caps name a type the
+  host's fabric manifest publishes no definition of.
 - :func:`find_dev_cap_by_alias` + :func:`check_no_fabric_conflict` — the
   local-manifest run path: when ``capdag run <alias>`` names a cap the fabric does
   NOT define, a locally installed dev cartridge's OWN manifest answers it, as
@@ -42,6 +45,7 @@ from capdag.bifaci import launch
 from capdag.bifaci.charter import DEV_SLUG, RegistryFolder
 from capdag.bifaci.manifest import CapManifest, ManifestLoadError
 from capdag.cap.definition import Cap
+from capdag.fabric.registry import FabricRegistry, FabricRegistryError
 from capdag.urn.cap_urn import CapUrn
 
 from .stubs_generated import (
@@ -60,6 +64,8 @@ __all__ = [
     "AmbiguousEntryError",
     "NotDevError",
     "FabricConflictError",
+    "UnpublishedMediaError",
+    "MediaUncheckedError",
     "STUB_CONTRACT_VERSION",
     "STUB_LANGUAGES",
     "STUB_PLACEHOLDER",
@@ -76,6 +82,7 @@ __all__ = [
     "stage_dev_cartridge",
     "find_dev_cap_by_alias",
     "check_no_fabric_conflict",
+    "check_media_published",
 ]
 
 
@@ -160,6 +167,26 @@ class FabricConflictError(DevError):
         self.alias = alias
         self.dev_urn = dev_urn
         self.fabric_urn = fabric_urn
+
+
+class UnpublishedMediaError(DevError):
+    """A dev cap naming media the host's fabric publishes no definition of:
+    one line for each such shape."""
+
+    def __init__(self, lines: List[str]):
+        super().__init__("\n".join(lines))
+        self.lines = lines
+
+
+class MediaUncheckedError(DevError):
+    """A dev cap whose media could not be checked against the host's fabric."""
+
+    def __init__(self, cap_urn: str, error: FabricRegistryError):
+        super().__init__(
+            f"whether the media cap '{cap_urn}' names are published could not be checked: {error}"
+        )
+        self.cap_urn = cap_urn
+        self.error = error
 
 
 # ---------------------------------------------------------------------------
@@ -496,6 +523,23 @@ def _read_subdirs(directory: Path) -> List[Path]:
     if not directory.is_dir():
         return []
     return sorted(child for child in directory.iterdir() if child.is_dir())
+
+
+def check_media_published(registry: FabricRegistry, cap: Cap) -> None:
+    """Verify a dev cap names only the fabric's types: every shape of every
+    media URN it names has a definition in the host's fabric manifest.
+
+    A development cartridge's caps are its own, and the types they name are the
+    fabric's; a type a cartridge needs is published in the fabric first.
+    Refused with :class:`UnpublishedMediaError` carrying one line for each shape
+    the manifest lacks.
+    """
+    try:
+        lines = registry.unpublished_shapes(cap)
+    except FabricRegistryError as e:
+        raise MediaUncheckedError(cap.urn.to_string(), e) from e
+    if lines:
+        raise UnpublishedMediaError(lines)
 
 
 def check_no_fabric_conflict(
