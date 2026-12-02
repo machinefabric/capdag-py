@@ -26,7 +26,13 @@ tag stays: it says what the content is (a CSV file is a list of records),
 never how many values are in transit, which is the planner's ``is_sequence``.
 What is left is what the file is; more than one is a genuine alternative a
 host may offer. :func:`primary_media` picks the one a host that cannot ask
-uses.
+uses, of what detection settled.
+
+Without the bytes (a source named by its extension, a host with no file in
+hand) a file is one of the kinds its extension names, and so the least type
+that holds them all, their join (:func:`extension_type`); an extension whose
+join has a shape that is no file type names no source and is refused, naming
+its kinds (:class:`NamesNoSourceError`).
 
 What this module does itself is the I/O the model is handed: reading the
 content, evaluating each definition's rules against it, and asking the
@@ -51,6 +57,7 @@ from capdag.input_resolver.types import (
     InputResolverError,
     InspectionFailedError,
     IoError,
+    NamesNoSourceError,
     NoExtensionError,
     NotFoundError,
     PermissionDeniedError,
@@ -133,7 +140,8 @@ class FileMedia:
     media: List[str]
 
     def primary(self) -> str:
-        """The one media a host that cannot ask uses (:func:`primary_media`)."""
+        """The one media a host that cannot ask labels the file with: the
+        primary of what detection settled (:func:`primary_media`)."""
         chosen = primary_media(self.media)
         if chosen is None:
             raise AssertionError(f"the detected media of {self.path} is empty")
@@ -318,9 +326,13 @@ def settle(
 
 
 def primary_media(media: Sequence[str]) -> Optional[str]:
-    """The one media a host that cannot ask uses: the most specific, the
-    first of them on a tie (the model's ``primary``). ``None`` only for an
-    empty list; a member that is no media URN is a ValueError naming it."""
+    """The one media a host that cannot ask uses, of what detection settled
+    (:attr:`FileMedia.media`): the most specific, the first of them on a tie
+    (the model's ``primary``). It is taken only of what detection settles,
+    never of the kinds an extension names (:func:`extension_media`), which it
+    would choose among by their order: a file known by its name alone is
+    their join (:func:`extension_type`). ``None`` only for an empty list; a
+    member that is no media URN is a ValueError naming it."""
     every = []
     for m in media:
         try:
@@ -479,15 +491,41 @@ async def extension_media(extension: str, registry: FabricRegistry) -> List[str]
     """What a file with this extension may be before its content is read: the
     kinds its extension names, in the candidates' order, each read complete.
     With no rules read and no cartridge asked, the model's rule keeps every
-    base (``bases_stand``); a file of the extension is one of them, and their
-    join is what it is known to be by its name. Hosts that name a file's media
-    from its name alone use this, and :func:`primary_media` when they need
-    one."""
+    base (``bases_stand``). A file of the extension is one of them, and their
+    join is what it is by its name alone (:func:`extension_type`); none of
+    them is what it is by its name."""
+    return [kind.to_string() for kind in await _extension_kinds(extension, registry)]
+
+
+async def extension_type(extension: str, registry: FabricRegistry) -> MediaUrn:
+    """What a file is by its extension alone, for a host without its bytes:
+    the join of the kinds its extension names (:func:`extension_media`), the
+    least type that holds every one of them (``.txt`` is
+    ``media:enc=utf8;ext=txt;text=prose|pip-requirements``). A plan begins on
+    it only when every shape it may have, read complete, is a file type of
+    the fabric, as the planner admits a source (:meth:`MediaUrn.ends_on` over
+    :meth:`FabricRegistry.file_type_bookends`); an extension whose join has a
+    shape that is no file type names no source, and is refused naming its
+    kinds (:class:`NamesNoSourceError`): ``.ts``, TypeScript or a transport
+    stream, joins to a type one of whose shapes is UTF-8 text with
+    ``ext=ts``. A host with the file in hand detects it
+    (:func:`detect_file_media`) instead."""
+    extension = extension.lower()
+    kinds = await _extension_kinds(extension, registry)
+    join = MediaUrn.least_upper_bound(kinds)
+    try:
+        bookends = await registry.file_type_bookends()
+    except FabricRegistryError as e:
+        raise FabricUnavailableError(Path(f"*.{extension}"), str(e)) from e
+    if join.ends_on(bookends) is None:
+        raise NamesNoSourceError(extension, kinds, join)
+    return join
+
+
+async def _extension_kinds(extension: str, registry: FabricRegistry) -> List[MediaUrn]:
+    """The kinds an extension names that stand before its content is read
+    (:func:`extension_media`)."""
     path = Path(f"*.{extension}")
     candidates = await _candidates_for(path, extension.lower(), registry)
     modelled = [model.Candidate(_formal(c.urn), model.RulesUnruled()) for c in candidates]
-    return [
-        c.urn.to_string()
-        for c, m in zip(candidates, modelled)
-        if model.stands(modelled, [], [], m)
-    ]
+    return [c.urn for c, m in zip(candidates, modelled) if model.stands(modelled, [], [], m)]
