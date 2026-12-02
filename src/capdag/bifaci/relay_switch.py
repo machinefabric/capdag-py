@@ -39,7 +39,7 @@ from capdag.bifaci.frame import (
     Frame, FrameType, Limits, MessageId, compute_checksum, DropReason,
     DEFAULT_MAX_FRAME, DEFAULT_MAX_CHUNK, DEFAULT_MAX_REORDER_BUFFER,
 )
-from capdag.bifaci.io import FrameReader, FrameWriter, CborError, HandshakeError, IdentityEcho, identity_probe_frames, verify_identity
+from capdag.bifaci.io import FrameReader, FrameWriter, CborError, HandshakeError, IdentityEcho, identity_probe_frames, verify_addressed_identity
 from capdag.bifaci.io import ProtocolError as FrameProtocolError
 from capdag.bifaci.request_state import (
     AdmissionController,
@@ -63,8 +63,31 @@ from capdag.bifaci.stats import (
     StragglerCounters,
     StragglerSnapshot,
 )
+from capdag.bifaci.cartridge_address import (
+    CartridgeAddress,
+    TARGET_CARTRIDGE_META,
+    identity_probe_target,
+)
 from capdag.standard.caps import CAP_IDENTITY
 from capdag.urn.cap_urn import CapUrn
+
+@dataclass(frozen=True)
+class _RouteEntry:
+    """One cap of one attached cartridge in the switch's cap table: the cap,
+    the master that reaches the cartridge, and the cartridge's identity."""
+    cap: str
+    master_idx: int
+    cartridge: CartridgeAddress
+
+
+@dataclass(frozen=True)
+class Route:
+    """Where a call goes: the cartridge chosen for it, the cap of that
+    cartridge that serves it, and the master that reaches the cartridge."""
+    master_idx: int
+    cap: str
+    cartridge: CartridgeAddress
+
 
 # =============================================================================
 # ERROR TYPES
@@ -169,6 +192,12 @@ class CartridgeAttachmentErrorKind(str, Enum):
     #: The cartridge was built against a different fabric registry manifest
     #: version than this engine is pinned to.
     FABRIC_MANIFEST_VERSION_MISMATCH = "fabric_manifest_version_mismatch"
+    #: Another artifact of this cartridge's full identity (registry, channel,
+    #: id, version and directory SHA-256) is on the same host. A call is
+    #: addressed to a cartridge by its identity, so the two cannot be
+    #: addressed apart and the host attaches neither: each carries this
+    #: error, naming the identity and where both are.
+    DUPLICATE = "duplicate"
 
 
 @dataclass
@@ -430,7 +459,9 @@ class RelaySwitch:
             seen_ids.add(sp.id)
 
         self._masters: List[_MasterConnection] = []
-        self._cap_table: List[Tuple[str, int]] = []  # (cap_urn, master_idx)
+        # One entry per cap of every attached cartridge of every healthy
+        # master, in attach order: the cartridges a call can be routed to.
+        self._cap_table: List[_RouteEntry] = []
         # Unified per-request state (L7): routing, origin, peer markers,
         # cancel-cascade children, external response channel, per-stream flow
         # stats, and the rid→xid index — one entry, one registration, one
@@ -517,18 +548,17 @@ class RelaySwitch:
             # routed: the host gives it to each cartridge it connects.
             writer.write(Frame.policy(policy))
 
-            # End-to-end identity verification. The probe only makes sense
-            # when the host advertises at least one cap — an empty cap list
-            # means "no cartridges attached successfully" and there is no
-            # handler chain to test. The master still joins (capless, healthy)
-            # so its installed_cartridges attachment errors reach the engine,
-            # and a later empty→non-empty RelayNotify triggers the deferred
-            # runtime probe. Mirrors the reference ``new`` (which probes only
-            # when caps are non-empty and propagates a probe failure as a
-            # hard construction error).
-            if caps:
+            # End-to-end identity verification, addressed to the first
+            # attached cartridge. A host with none attached has no handler
+            # chain to test and is not probed. The master still joins
+            # (capless, healthy) so its installed_cartridges attachment errors
+            # reach the engine, and a later RelayNotify attaching one triggers
+            # the deferred runtime probe. Mirrors the reference ``new`` (which
+            # propagates a probe failure as a hard construction error).
+            target = identity_probe_target(installed_cartridges)
+            if target is not None:
                 try:
-                    verify_identity(reader, writer)
+                    verify_addressed_identity(reader, writer, target)
                 except Exception as e:
                     raise ProtocolError(f"identity verification failed: {e}") from e
 
@@ -675,15 +705,16 @@ class RelaySwitch:
             writer.write(Frame.policy(self._policy))
 
             # End-to-end identity verification — probe only when the host
-            # advertises caps. Unlike the constructor, a probe FAILURE here
+            # has a cartridge attached. Unlike the constructor, a probe FAILURE here
             # does NOT abort registration: the master joins UNHEALTHY with
             # ``last_error`` populated, so its installed_cartridges remain
             # visible in the inventory aggregate while its caps are held back
             # from routing. Mirrors the reference ``add_master``.
             identity_failure: Optional[str] = None
-            if caps:
+            target = identity_probe_target(installed_cartridges)
+            if target is not None:
                 try:
-                    verify_identity(reader, writer)
+                    verify_addressed_identity(reader, writer, target)
                 except Exception as e:
                     identity_failure = f"identity verification failed: {e}"
             healthy_at_register = identity_failure is None
@@ -833,16 +864,18 @@ class RelaySwitch:
                     with self._lock:
                         if 0 <= master_idx < len(self._masters):
                             master = self._masters[master_idx]
-                            # Detect the empty → non-empty transition. The
-                            # initial RelayNotify (during connect) skipped
-                            # the identity probe when caps were empty; if
-                            # the host now advertises a real handler chain
-                            # we must probe it end-to-end before letting the
-                            # new caps become routable. The master is held
-                            # unhealthy until the probe driver confirms
-                            # identity.
-                            prior_caps_empty = len(master.caps) == 0
-                            probe_required = prior_caps_empty and len(caps) > 0
+                            # Detect the transition from no attached
+                            # cartridge to one. The initial RelayNotify
+                            # (during connect) skipped the identity probe
+                            # while none was attached; if the host now
+                            # attaches one we must probe it end-to-end before
+                            # letting the new caps become routable. The
+                            # master is held unhealthy until the probe driver
+                            # confirms identity.
+                            prior_unattached = identity_probe_target(master.installed_cartridges) is None
+                            probe_required = (
+                                prior_unattached and identity_probe_target(installed_cartridges) is not None
+                            )
                             master.manifest = manifest
                             master.limits = limits
                             master.caps = caps
@@ -1091,73 +1124,62 @@ class RelaySwitch:
         Mirrors ``configure_master_admission``."""
         available = set()
         for record in cartridges:
+            # A cartridge its host did not attach is not in the cap table, so
+            # no call is admitted against it.
+            if record.attachment_error is not None:
+                continue
             if record.runtime_stats is None:
                 raise ProtocolError(
                     f"cartridge '{record.id}' on master {master_idx} is missing "
                     "mandatory v4 runtime_stats"
                 )
             key = self._admission_key(master_idx, record)
-            # A host may expose several process instances of the same logical
-            # install. They share one admission identity: preserve the first
-            # host-ordered record, matching host dispatch.
-            if key not in available:
-                available.add(key)
-                self._admission.configure_pools(
-                    key, _pool_capacities(record.runtime_stats, record.id)
+            # Two artifacts of one identity on a master are refused by its
+            # host when they attach, so each key here is one cartridge.
+            if key in available:
+                raise ProtocolError(
+                    f"master {master_idx} advertises cartridge {CartridgeAddress.of(record)} attached twice: "
+                    "a host refuses two artifacts of one identity"
                 )
+            available.add(key)
+            self._admission.configure_pools(
+                key, _pool_capacities(record.runtime_stats, record.id)
+            )
         self._admission.reconcile_master(master_idx, available)
 
-    def _cap_admission_target_locked(
-        self, master_idx: int, registered_cap: str
-    ) -> List[Tuple[PoolKey, int]]:
-        """The cap's admission CHAIN — each (install, pool) permit domain a
-        dispatch is held against, in order (singleton, declared pools,
+    def _cap_admission_target_locked(self, route: "Route") -> List[Tuple[PoolKey, int]]:
+        """The pool CHAIN a call routed by ``route`` is admitted against: the
+        chosen cartridge's, for the cap of it that serves the call — each
+        (install, pool) permit domain in order (singleton, declared pools,
         ``all``), paired with that pool's effective capacity (0 =
-        unlimited) — on this master. Caller must hold ``self._lock``.
-        Mirrors ``cap_admission_target``."""
+        unlimited). Caller must hold ``self._lock``. Mirrors
+        ``cap_admission_target``."""
+        master_idx = route.master_idx
         if master_idx < 0 or master_idx >= len(self._masters):
             raise ProtocolError(f"selected master index {master_idx} no longer exists")
-        owner = None
-        owner_key = None
-        for record in self._masters[master_idx].installed_cartridges:
-            if record.attachment_error is not None:
-                continue
-            if registered_cap not in record.cap_urns():
-                continue
-            key = self._admission_key(master_idx, record)
-            if owner is None:
-                owner, owner_key = record, key
-                continue
-            if key != owner_key:
-                raise ProtocolError(
-                    f"master {master_idx} has multiple distinct installed cartridges "
-                    f"claiming cap '{registered_cap}'; routing is ambiguous"
-                )
-        if owner is None:
+        cartridge = next(
+            (
+                record
+                for record in self._masters[master_idx].installed_cartridges
+                if record.attachment_error is None and route.cartridge.names(record)
+            ),
+            None,
+        )
+        if cartridge is None:
             raise ProtocolError(
-                f"master {master_idx} advertises cap '{registered_cap}' without an "
-                "installed-cartridge owner"
+                f"master {master_idx} no longer carries cartridge {route.cartridge}, "
+                f"chosen for cap '{route.cap}'"
             )
-        if owner.runtime_stats is None:
+        if cartridge.runtime_stats is None:
             raise ProtocolError(
-                f"cartridge '{owner.id}' on master {master_idx} is missing mandatory "
+                f"cartridge '{cartridge.id}' on master {master_idx} is missing mandatory "
                 "v4 runtime_stats"
             )
+        key = self._admission_key(master_idx, cartridge)
         self._admission.configure_pools(
-            owner_key, _pool_capacities(owner.runtime_stats, owner.id)
+            key, _pool_capacities(cartridge.runtime_stats, cartridge.id)
         )
-        return _admission_chain(owner_key, owner.runtime_stats, registered_cap, owner.id)
-
-    def _registered_cap_for_locked(self, master_idx: int, cap_urn: str) -> str:
-        """The cap-table entry on this master that ``cap_urn`` dispatches to.
-        Caller must hold ``self._lock``."""
-        request_urn = CapUrn.from_string(cap_urn)
-        for registered, idx in self._cap_table:
-            if idx != master_idx:
-                continue
-            if CapUrn.from_string(registered).is_dispatchable(request_urn):
-                return registered
-        raise NoHandlerError(cap_urn)
+        return _admission_chain(key, cartridge.runtime_stats, route.cap, cartridge.id)
 
     def admission_capacity_for_cap(self, cap_urn: str) -> int:
         """Authoritative minimum effective capacity across the pool chain
@@ -1166,28 +1188,27 @@ class RelaySwitch:
         part of a multi-cap live pipeline, because the permit represents
         actively owned pool slots. Mirrors ``admission_capacity_for_cap``."""
         with self._lock:
-            dest_idx = self._find_master_for_cap(cap_urn, None)
-            if dest_idx is None:
+            route = self._find_route_for_cap(cap_urn, None)
+            if route is None:
                 raise NoHandlerError(cap_urn)
-            registered = self._registered_cap_for_locked(dest_idx, cap_urn)
-            chain = self._cap_admission_target_locked(dest_idx, registered)
+            chain = self._cap_admission_target_locked(route)
         bounded = [capacity for _, capacity in chain if capacity > 0]
         return min(bounded) if bounded else 0
 
     def _acquire_cap_admission(self, cap_urn: str, preferred_cap: Optional[str]):
-        """Resolve the cartridge that will serve ``cap_urn`` and take its
-        whole pool CHAIN, waiting for capacity. Called WITHOUT
-        ``self._lock``: acquiring can block, and blocking under the switch
-        lock would deadlock every path that must run for a slot to be
+        """Choose the cartridge that will serve ``cap_urn`` and take its
+        whole pool CHAIN, waiting for capacity. Returns the permit and the
+        route it was taken for: the call goes to that cartridge. Called
+        WITHOUT ``self._lock``: acquiring can block, and blocking under the
+        switch lock would deadlock every path that must run for a slot to be
         released."""
         with self._lock:
-            dest_idx = self._find_master_for_cap(cap_urn, preferred_cap)
-            if dest_idx is None:
+            route = self._find_route_for_cap(cap_urn, preferred_cap)
+            if route is None:
                 raise NoHandlerError(cap_urn)
-            registered = self._registered_cap_for_locked(dest_idx, cap_urn)
-            chain = self._cap_admission_target_locked(dest_idx, registered)
+            chain = self._cap_admission_target_locked(route)
         try:
-            return self._admission.acquire([key for key, _ in chain])
+            return self._admission.acquire([key for key, _ in chain]), route
         except AdmissionError as e:
             raise CartridgeUnavailableError(str(e)) from e
 
@@ -1213,11 +1234,18 @@ class RelaySwitch:
         # resolution needs the lock, so the sequence is resolve → release →
         # acquire → relock → register, exactly as the reference orders it.
         permit = None
+        route = None
         if frame.frame_type == FrameType.REQ:
-            permit = self._acquire_cap_admission(frame.cap, preferred_cap)
+            # The switch alone names the cartridge a call goes to.
+            if frame.meta is not None and TARGET_CARTRIDGE_META in frame.meta:
+                raise ProtocolError(
+                    f"REQ for '{frame.cap}' names its cartridge ('{TARGET_CARTRIDGE_META}'): "
+                    "the switch addresses every call itself"
+                )
+            permit, route = self._acquire_cap_admission(frame.cap, preferred_cap)
         admitted = False
         try:
-            self._send_to_master_admitted(frame, preferred_cap, permit)
+            self._send_to_master_admitted(frame, route, permit)
             admitted = True
         finally:
             # Any failure past the acquire must give the slot back, or a
@@ -1228,17 +1256,19 @@ class RelaySwitch:
     def _send_to_master_admitted(
         self,
         frame: Frame,
-        preferred_cap: Optional[str],
+        route: Optional["Route"],
         permit,
     ) -> None:
         """The locked half of :meth:`send_to_master`, with the REQ's admission
-        permit (if any) already taken."""
+        permit (if any) already taken for the cartridge ``route`` chose."""
         with self._lock:
             if frame.frame_type == FrameType.REQ:
-                # Find master for this cap
-                dest_idx = self._find_master_for_cap(frame.cap, preferred_cap)
-                if dest_idx is None:
-                    raise NoHandlerError(frame.cap)
+                # The REQ goes to the cartridge it was admitted against,
+                # through the master that reaches it, and names it.
+                dest_idx = route.master_idx
+                if dest_idx < 0 or dest_idx >= len(self._masters):
+                    raise ProtocolError(f"selected master index {dest_idx} no longer exists")
+                route.cartridge.stamp(frame)
 
                 # Assign a fresh XID and register the request (origin=None:
                 # external caller via send_to_master; no response channel —
@@ -1453,8 +1483,14 @@ class RelaySwitch:
         with self._lock:
             if not (0 <= master_idx < len(self._masters)):
                 return "identity probe: master index out of range"
+            master = self._masters[master_idx]
+            target = identity_probe_target(master.installed_cartridges)
+            if target is None:
+                # Its cartridges were all detached again before the probe
+                # ran: nothing to probe and nothing to route.
+                return None
             self._external_response_channels[rid_key] = resp_q
-            writer = self._masters[master_idx].socket_writer
+            writer = master.socket_writer
 
         try:
 
@@ -1463,8 +1499,10 @@ class RelaySwitch:
             # the same master socket. The lock is released before the blocking
             # echo wait below.
             try:
+                frames = identity_probe_frames(rid, xid)
+                target.stamp(frames[0])
                 with self._lock:
-                    for fr in identity_probe_frames(rid, xid):
+                    for fr in frames:
                         writer.write(fr)
             except Exception as e:
                 return f"identity probe send failed: {e}"
@@ -1495,86 +1533,82 @@ class RelaySwitch:
             with self._lock:
                 self._external_response_channels.pop(rid_key, None)
 
-    def _find_master_for_cap(self, cap_urn: str, preferred_cap: Optional[str] = None) -> Optional[int]:
-        """Find master index that can handle a capability.
+    def _find_route_for_cap(
+        self, cap_urn: str, preferred_cap: Optional[str] = None
+    ) -> Optional["Route"]:
+        """The cartridge a call for ``cap_urn`` is routed to, chosen among
+        the cap-table entries of every attached cartridge.
 
-        Args:
-            cap_urn: The capability URN to find a handler for
-            preferred_cap: Optional capability URN for exact routing.
-                          When provided, uses comparable matching (broader) and prefers
-                          masters whose registered cap is equivalent to this URN.
-                          When None, uses standard accepts + closest-specificity routing.
+        When ``preferred_cap`` names an entry's cap exactly, the first such
+        entry is chosen. Otherwise entries rank equivalent (distance 0), then
+        more specific, then more generic, and of equals the first attached.
 
-        Returns:
-            Master index, or None if no handler found
+        ``None`` when nothing serves the call. A route names the master and
+        the cartridge, so one identity attached on two masters is addressed
+        apart; two artifacts of one identity on one host are refused by that
+        host when they attach and are never in the table. Caller must hold
+        ``self._lock``.
+        Mirrors the reference ``find_route_for_cap``.
         """
         try:
             request_urn = CapUrn.from_string(cap_urn)
-        except:
+        except Exception:
             return None
 
         request_specificity = request_urn.specificity()
 
-        # Parse preferred cap URN if provided
         preferred_urn = None
         if preferred_cap:
             try:
                 preferred_urn = CapUrn.from_string(preferred_cap)
-            except:
-                pass
+            except Exception:
+                preferred_urn = None
 
-        # Collect ALL matching masters with their specificity scores
-        # When preferred_cap is set, use is_comparable (broader); otherwise accepts (standard)
-        matches: List[Tuple[int, int, bool]] = []  # (master_idx, specificity, is_preferred)
-
-        for registered_cap, master_idx in self._cap_table:
+        # Every serving entry, with its distance and whether it is preferred.
+        matches: List[Tuple[_RouteEntry, int, bool]] = []
+        for entry in self._cap_table:
             try:
-                registered_urn = CapUrn.from_string(registered_cap)
-            except:
+                registered_urn = CapUrn.from_string(entry.cap)
+            except Exception:
                 continue
+            if not registered_urn.is_dispatchable(request_urn):
+                continue
+            signed_distance = registered_urn.specificity() - request_specificity
+            # Preferred-cap routing must select the exact registered cap, not
+            # any order-theoretically equivalent cap. Broad and specific caps
+            # can be comparable/equivalent in the dispatch lattice while still
+            # representing different concrete registrations.
+            is_preferred = False
+            if preferred_urn:
+                is_preferred = (
+                    preferred_urn.in_urn == registered_urn.in_urn
+                    and preferred_urn.out_urn == registered_urn.out_urn
+                    and preferred_urn.tags == registered_urn.tags
+                )
+            matches.append((entry, signed_distance, is_preferred))
 
-            # Use is_dispatchable: can this candidate handle this request?
-            dispatchable = registered_urn.is_dispatchable(request_urn)
+        chosen = next((entry for entry, _, preferred in matches if preferred), None)
+        if chosen is None:
+            if not matches:
+                return None
+            # Rank: non-negative distance (refinement/exact) before negative
+            # (fallback), then by smallest absolute distance. The sort is
+            # stable, so of equals the first attached comes first.
+            matches.sort(key=lambda m: (0 if m[1] >= 0 else 1, abs(m[1])))
+            chosen = matches[0][0]
 
-            if dispatchable:
-                specificity = registered_urn.specificity()
-                signed_distance = specificity - request_specificity
-                # Preferred-cap routing must select the exact registered cap, not
-                # any order-theoretically equivalent cap. Broad and specific caps
-                # can be comparable/equivalent in the dispatch lattice while still
-                # representing different concrete registrations.
-                is_preferred = False
-                if preferred_urn:
-                    is_preferred = (
-                        preferred_urn.in_urn == registered_urn.in_urn
-                        and preferred_urn.out_urn == registered_urn.out_urn
-                        and preferred_urn.tags == registered_urn.tags
-                    )
-                matches.append((master_idx, signed_distance, is_preferred))
-
-        if not matches:
-            return None
-
-        # If any match is preferred, pick the first preferred match
-        for idx, _, is_pref in matches:
-            if is_pref:
-                return idx
-
-        # Rank: non-negative distance (refinement/exact) before negative (fallback),
-        # then by smallest absolute distance. This prefers exact or more-specific candidates.
-        matches.sort(key=lambda m: (0 if m[1] >= 0 else 1, abs(m[1])))
-        return matches[0][0]
-
-        return None
+        return Route(master_idx=chosen.master_idx, cap=chosen.cap, cartridge=chosen.cartridge)
 
     def _handle_master_frame(self, source_idx: int, frame: Frame) -> Optional[Frame]:
         """Handle a frame from a master. Returns frame to return to engine, or None if handled internally."""
         with self._lock:
             if frame.frame_type == FrameType.REQ:
-                # Peer request: cartridge → cartridge via switch (no preference)
-                dest_idx = self._find_master_for_cap(frame.cap, None)
-                if dest_idx is None:
+                # Peer request: cartridge → cartridge via switch (no
+                # preference).
+                route = self._find_route_for_cap(frame.cap, None)
+                if route is None:
                     raise NoHandlerError(frame.cap)
+                dest_idx = route.master_idx
 
                 # Assign the XID and register the peer request under the
                 # unified table (L7): origin = the source master (so the
@@ -1603,6 +1637,7 @@ class RelaySwitch:
                     if parent_xid is not None:
                         self._requests.link_child((parent_xid, parent_rid), key)
 
+                route.cartridge.stamp(frame)
                 self._masters[dest_idx].socket_writer.write(frame)
 
                 # Do NOT return to engine (internal routing)
@@ -1814,12 +1849,17 @@ class RelaySwitch:
             self._rebuild_limits()
 
     def _rebuild_cap_table(self):
-        """Rebuild capability routing table from all healthy masters"""
+        """Rebuild the cap table: one entry per cap of every attached
+        cartridge of every healthy master, in attach order."""
         self._cap_table.clear()
         for idx, master in enumerate(self._masters):
             if master.healthy:
-                for cap in master.caps:
-                    self._cap_table.append((cap, idx))
+                for cartridge in master.installed_cartridges:
+                    if cartridge.attachment_error is not None:
+                        continue
+                    address = CartridgeAddress.of(cartridge)
+                    for cap in cartridge.cap_urns():
+                        self._cap_table.append(_RouteEntry(cap=cap, master_idx=idx, cartridge=address))
 
     def _rebuild_installed_cartridges(self):
         """Rebuild the aggregate installed-cartridge inventory.

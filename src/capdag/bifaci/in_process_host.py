@@ -44,6 +44,7 @@ from capdag.bifaci.frame import (
 )
 from capdag.bifaci.io import FrameReader, FrameWriter, ProtocolError, identity_nonce
 from capdag.bifaci.cartridge_repo import CartridgeChannel
+from capdag.bifaci.cartridge_address import CartridgeAddress, TARGET_CARTRIDGE_META, take_target_cartridge
 from capdag.cap.caller import CapArgumentValue
 from capdag.cap.definition import Cap
 from capdag.urn.cap_urn import CapUrn, CapUrnError
@@ -409,6 +410,16 @@ class InProcessHostIdentity:
         self.version = version
         self.sha256 = sha256
 
+    def address(self) -> CartridgeAddress:
+        """The address the switch names this host's cartridge by."""
+        return CartridgeAddress(
+            registry_url=self.registry_url,
+            channel=CartridgeChannel(self.channel),
+            id=self.id,
+            version=self.version,
+            sha256=self.sha256,
+        )
+
     @classmethod
     def for_test(cls, id: str) -> "InProcessHostIdentity":
         """Identity values for unit/integration tests. Carries a fixed-bytes
@@ -544,6 +555,7 @@ class InProcessCartridgeHost:
         ``local_read`` / ``local_write`` connect to the RelaySlave's local side.
         """
         reader = FrameReader(local_read)
+        address = self.identity.address()
 
         # Advertised caps (canonical URNs) — the singleton pool roster — and
         # the operator ``configured`` overlay delivered via heartbeat probes
@@ -637,6 +649,43 @@ class InProcessCartridgeHost:
                             rid, "INVALID_REQUEST", AttributionClass.INTERNAL,
                             f"REQ cap '{cap_urn}' is no cap URN: {e}",
                         )
+                        err.routing_id = xid
+                        write_tx.put(err)
+                        continue
+
+                    # The switch addresses every call to a cartridge, the
+                    # identity probe included; this host is one, and serves
+                    # only calls addressed to it. A REQ naming none, or naming
+                    # one in words that are no address, did not come from a
+                    # switch.
+                    refusal = None
+                    try:
+                        target, named = take_target_cartridge(frame)
+                    except ValueError as e:
+                        refusal = (
+                            "PROTOCOL_VIOLATION",
+                            f"request for '{cap_urn}' {e}: the switch addresses every call to its cartridge",
+                        )
+                    else:
+                        if not named:
+                            refusal = (
+                                "PROTOCOL_VIOLATION",
+                                f"request for '{cap_urn}' names no cartridge ('{TARGET_CARTRIDGE_META}'): "
+                                "the switch addresses every call to its cartridge",
+                            )
+                        elif target != address:
+                            refusal = (
+                                "CARTRIDGE_NOT_FOUND",
+                                f"Cartridge '{target}' not found on this host",
+                            )
+                    if refusal is not None:
+                        code, message = refusal
+                        attribution = (
+                            AttributionClass.ENVIRONMENT
+                            if code == "CARTRIDGE_NOT_FOUND"
+                            else AttributionClass.INTERNAL
+                        )
+                        err = Frame.err(rid, code, attribution, message)
                         err.routing_id = xid
                         write_tx.put(err)
                         continue

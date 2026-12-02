@@ -20,6 +20,12 @@ from capdag.bifaci.relay_switch import (
     _parse_relay_notify_payload,
 )
 from capdag.bifaci.request_state import RequestState, RoutingEntry
+from capdag.bifaci.cartridge_address import (
+    CartridgeAddress,
+    TARGET_CARTRIDGE_META,
+    take_target_cartridge,
+)
+from capdag.bifaci.cartridge_repo import CartridgeChannel
 from capdag.bifaci.policy import HostPolicy, NetworkPolicy
 
 # The policy a test switch is built with: `full`, so nothing a test routes is
@@ -29,6 +35,13 @@ from capdag.bifaci.stats import DropCounters
 
 CAP_IDENTITY = "cap:effect=none"
 CAP_GENERIC = "cap:echo"
+
+
+def _master_for(switch, cap_urn: str, preferred_cap=None):
+    """The master a call for ``cap_urn`` is routed through, or None when no
+    attached cartridge serves it."""
+    route = switch._find_route_for_cap(cap_urn, preferred_cap)
+    return None if route is None else route.master_idx
 
 
 def send_notify(writer: FrameWriter, manifest_json: dict, limits: Limits):
@@ -114,6 +127,9 @@ def complete_identity_verification(reader: FrameReader, writer: FrameWriter) -> 
     assert req is not None
     assert req.frame_type == FrameType.REQ
     assert req.cap == CAP_IDENTITY
+    assert req.meta is not None and TARGET_CARTRIDGE_META in req.meta, (
+        "the identity probe is addressed to one of the master's cartridges"
+    )
 
     stream_start = reader.read()
     chunk = reader.read()
@@ -238,6 +254,127 @@ def test_7199_relay_notify_limits_required_every_time():
     assert (kept.max_frame, kept.max_chunk, kept.initial_credit) == (
         announced.max_frame, announced.max_chunk, announced.initial_credit
     ), "the limits last announced are kept"
+
+
+# TEST7420: one master holding two distinct cartridges that serve one cap:
+# each call is addressed to the cartridge the switch chooses (the first
+# attached, of equals), and admitted against that cartridge's pools: with its
+# `all` pool of one held, a second call waits, though the other cartridge's
+# pools are free, and reaches no cartridge.
+def test_7420_two_cartridges_on_one_master_serve_one_cap_and_each_call_is_addressed_and_admitted_on_the_chosen_one():
+    import queue as _queue
+
+    served = 'cap:in="media:void";stamp;out="media:void"'
+
+    def cartridge(cartridge_id, sha, all_capacity):
+        pools = _test_pool_states_json([CAP_IDENTITY, served])
+        pools["all"] = {"declared": all_capacity, "configured": all_capacity, "active": 0, "queued": 0}
+        return {
+            "registry_url": None,
+            "channel": "release",
+            "id": cartridge_id,
+            "version": "1.0.0",
+            "sha256": sha,
+            "runtime_stats": {"running": True, "pools": pools},
+            "cap_groups": [{
+                "name": "stamp",
+                "caps": [
+                    {"urn": CAP_IDENTITY, "title": "identity", "aliases": ["identity"], "args": []},
+                    {"urn": served, "title": "stamp", "aliases": ["stamp"], "args": []},
+                ],
+                "adapter_urns": [],
+            }],
+        }
+
+    first_sha = "a" * 64
+    roster = {"installed_cartridges": [
+        cartridge("stamper-a", first_sha, 1),
+        cartridge("stamper-b", "b" * 64, 8),
+    ]}
+
+    engine_read, slave_write = socket.socketpair()
+    slave_read, engine_write = socket.socketpair()
+    reqs: "_queue.Queue[Frame]" = _queue.Queue()
+
+    def slave_thread():
+        reader = FrameReader(slave_read.makefile('rb'))
+        writer = FrameWriter(slave_write.makefile('wb'))
+        send_notify(writer, roster, Limits.default())
+        complete_identity_verification(reader, writer)
+        while True:
+            try:
+                frame = reader.read()
+            except Exception:
+                return
+            if frame is None:
+                return
+            if frame.frame_type == FrameType.REQ:
+                reqs.put(frame)
+
+    threading.Thread(target=slave_thread, daemon=True).start()
+
+    switch = RelaySwitch([SocketPair(id="host", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
+
+    switch.send_to_master(Frame.req(MessageId.new_uuid(), served, b"", "application/cbor"))
+    first = reqs.get(timeout=5)
+    target, named = take_target_cartridge(first)
+    assert named, "the switch names the cartridge the call is addressed to"
+    assert target == CartridgeAddress(None, CartridgeChannel.RELEASE, "stamper-a", "1.0.0", first_sha), (
+        f"the call is addressed to the first attached cartridge, got {target}"
+    )
+
+    second_done = threading.Event()
+    second_error = []
+
+    def second_call():
+        try:
+            switch.send_to_master(Frame.req(MessageId.new_uuid(), served, b"", "application/cbor"))
+        except Exception as e:
+            second_error.append(e)
+        second_done.set()
+
+    threading.Thread(target=second_call, daemon=True).start()
+    assert not second_done.wait(timeout=0.2), (
+        "the second call must wait for the chosen cartridge's one permit, though the other "
+        f"cartridge is free; it returned {second_error}"
+    )
+    assert reqs.empty(), "no second call reaches the master while the chosen cartridge's permit is held"
+
+
+# TEST7424: a master's identity probe is addressed to its first attached
+# cartridge in attach order. A cartridge its host refused — a twin of another
+# artifact of one identity among them — is not attached and is passed over; a
+# master with no attached cartridge is not probed.
+def test_7424_the_identity_probe_is_addressed_to_the_first_attached_cartridge():
+    from capdag.bifaci.cartridge_address import identity_probe_target
+    from capdag.bifaci.relay_switch import (
+        CartridgeAttachmentError,
+        CartridgeAttachmentErrorKind,
+        InstalledCartridgeRecord,
+    )
+
+    def record(cartridge_id, sha, refused=None):
+        return InstalledCartridgeRecord(
+            registry_url=None,
+            id=cartridge_id,
+            channel="release",
+            version="1.0.0",
+            sha256=sha,
+            cap_groups=[],
+            attachment_error=None if refused is None else CartridgeAttachmentError(
+                kind=refused, message=f"{cartridge_id} is refused", detected_at_unix_seconds=0,
+            ),
+        )
+
+    twin = record("twin", "a" * 64, CartridgeAttachmentErrorKind.DUPLICATE)
+    first = record("first", "b" * 64)
+    second = record("second", "c" * 64)
+
+    assert identity_probe_target([twin, twin, first, second]) == CartridgeAddress.of(first), (
+        "the first attached cartridge is probed, past the refused twins"
+    )
+    assert identity_probe_target([second, first]) == CartridgeAddress.of(second), "attach order decides"
+    assert identity_probe_target([twin, twin]) is None, "nothing attached is probed"
 
 
 # TEST426: Single master REQ/response routing
@@ -529,9 +666,9 @@ def test_429_find_master_for_cap():
     ], _FULL_POLICY)
 
     # Verify routing
-    assert switch._find_master_for_cap(CAP_GENERIC) == 0
-    assert switch._find_master_for_cap('cap:in="media:void";double;out="media:void"') == 1
-    assert switch._find_master_for_cap('cap:in="media:void";unknown;out="media:void"') is None
+    assert _master_for(switch, CAP_GENERIC) == 0
+    assert _master_for(switch, 'cap:in="media:void";double;out="media:void"') == 1
+    assert _master_for(switch, 'cap:in="media:void";unknown;out="media:void"') is None
 
     # Verify aggregate capabilities. The wire payload carries caps
     # inside `installed_cartridges[*].cap_groups[*].caps`; flatten the
@@ -584,7 +721,7 @@ def test_437_preferred_cap_routes_to_generic():
         SocketPair(id="test-master-7", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
 
-    assert switch._find_master_for_cap(
+    assert _master_for(switch, 
         'cap:in=\"media:document;ext=pdf\";out=media:',
         preferred_cap=CAP_GENERIC,
     ) == 0
@@ -624,7 +761,7 @@ def test_438_preferred_cap_falls_back_when_not_comparable():
         SocketPair(id="test-master-9", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
 
-    assert switch._find_master_for_cap(
+    assert _master_for(switch, 
         'cap:in=\"media:text\";out=media:text',
         preferred_cap='cap:in=\"media:document;ext=pdf\";out=\"media:document;ext=pdf\"',
     ) == 0
@@ -664,8 +801,8 @@ def test_439_generic_candidate_can_dispatch_specific_request():
         SocketPair(id="test-master-11", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
 
-    assert switch._find_master_for_cap('cap:in=\"media:document;ext=pdf\";out=media:') == 1
-    assert switch._find_master_for_cap(
+    assert _master_for(switch, 'cap:in=\"media:document;ext=pdf\";out=media:') == 1
+    assert _master_for(switch, 
         'cap:in=\"media:document;ext=pdf\";out=media:',
         preferred_cap=CAP_GENERIC,
     ) == 0
@@ -1002,7 +1139,7 @@ def test_487_relay_switch_identity_verification_succeeds():
     threading.Thread(target=slave_thread, daemon=True).start()
 
     switch = RelaySwitch([SocketPair(id="test-master-20", read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))], _FULL_POLICY)
-    assert switch._find_master_for_cap('cap:in="media:void";test;out="media:void"') == 0
+    assert _master_for(switch, 'cap:in="media:void";test;out="media:void"') == 0
 
 
 # TEST488: RelaySwitch construction fails when master's identity verification fails
@@ -1066,9 +1203,9 @@ def test_666_preferred_cap_routing():
     ], _FULL_POLICY)
 
     request = 'cap:in="media:document;ext=pdf";out=media:'
-    assert switch._find_master_for_cap(request) == 1
-    assert switch._find_master_for_cap(request, preferred_cap=specific_cap) == 1
-    assert switch._find_master_for_cap(request, preferred_cap=generic_cap) == 0
+    assert _master_for(switch, request) == 1
+    assert _master_for(switch, request, preferred_cap=specific_cap) == 1
+    assert _master_for(switch, request, preferred_cap=generic_cap) == 0
 
 
 # ============================================================
@@ -1521,7 +1658,7 @@ def test_132_add_master_dynamic():
 # end-to-end before the new caps become routable.
 
 # Canonical form of the post-init advertised non-identity cap. Routability
-# is always checked via the dispatch path (_find_master_for_cap), never by
+# is always checked via the dispatch path (_find_route_for_cap), never by
 # string-comparing URNs.
 DEFERRED_TEST_CAP = 'cap:in="media:void";test;out="media:void"'
 
@@ -1655,7 +1792,7 @@ def test_0131_runtime_identity_probe_required_on_empty_to_nonempty_transition():
 
     # The unverified master's caps must NOT be routable — checked via the
     # dispatch path, never by string-comparing URNs.
-    assert switch._find_master_for_cap(DEFERRED_TEST_CAP) is None, (
+    assert _master_for(switch, DEFERRED_TEST_CAP) is None, (
         "unverified master's caps must be excluded from routing"
     )
 
@@ -1668,7 +1805,7 @@ def test_0135_runtime_identity_probe_success_makes_caps_routable():
     deadline = time.monotonic() + 15
     routable = False
     while time.monotonic() < deadline:
-        if switch._find_master_for_cap(DEFERRED_TEST_CAP) == 0:
+        if _master_for(switch, DEFERRED_TEST_CAP) == 0:
             routable = True
             break
         time.sleep(0.05)
@@ -1701,7 +1838,7 @@ def test_1897_unhealthy_master_inventory_retained_but_not_routable():
     assert unhealthy, "master must be unhealthy after the probe fails"
 
     # ROUTING: the unhealthy master's caps are excluded (dispatch path).
-    assert switch._find_master_for_cap(DEFERRED_TEST_CAP) is None, (
+    assert _master_for(switch, DEFERRED_TEST_CAP) is None, (
         "an unhealthy master's caps must NOT be routable"
     )
 
@@ -1764,7 +1901,7 @@ def test_1898_subscribe_capabilities_delivers_routable_set():
 
     # Prove the snapshot is the live ROUTABLE set the only correct way — via
     # dispatch conformance, not string comparison of URNs.
-    assert switch._find_master_for_cap(DEFERRED_TEST_CAP) == 0, (
+    assert _master_for(switch, DEFERRED_TEST_CAP) == 0, (
         "the routable set the watch delivers must make the master's "
         "advertised cap dispatchable"
     )
@@ -1831,11 +1968,11 @@ def test_1904_add_master_probe_failure_registers_unhealthy_not_raises():
         )
 
     # The broken master's caps must not be routable (dispatch path).
-    assert switch._find_master_for_cap(DEFERRED_TEST_CAP) is None, (
+    assert _master_for(switch, DEFERRED_TEST_CAP) is None, (
         "an unhealthy master's caps must not be routable"
     )
     # The healthy master is unaffected.
-    assert switch._find_master_for_cap(CAP_GENERIC) == 0
+    assert _master_for(switch, CAP_GENERIC) == 0
 
 
 # ============================================================
@@ -2198,7 +2335,7 @@ def test_7093_dead_consumer_cancels_upstream():
         raise RuntimeError("receiver gone")
 
     with switch._lock:
-        dest_idx = switch._find_master_for_cap(cap)
+        dest_idx = _master_for(switch, cap)
         assert dest_idx == 0
         xid = switch._next_xid_locked()
         rid = MessageId.new_uuid()

@@ -118,6 +118,7 @@ def test_7201_response_streams_state_is_sequence():
     ]:
         rid = MessageId.new_uuid()
         req = Frame.req(rid, cap, b"", "application/cbor")
+        host.identity.address().stamp(req)
         req.routing_id = MessageId(xid)
         writer.write(req)
         writer.write(Frame.stream_start(rid, stream, media))
@@ -176,6 +177,7 @@ def test_7274_in_process_handler_states_its_label_inside_the_cap():
 
         rid = MessageId.new_uuid()
         req = Frame.req(rid, cap_urn, b"", "application/cbor")
+        host.identity.address().stamp(req)
         req.routing_id = MessageId(1)
         payload = cbor_bytes_payload(b"[]")
         writer.write(req)
@@ -251,6 +253,7 @@ def test_6748_routes_req_to_handler():
     # Send a REQ + STREAM_START + CHUNK (CBOR-encoded) + STREAM_END + END
     rid = MessageId.new_uuid()
     req = Frame.req(rid, cap_urn, b"", "application/cbor")
+    host.identity.address().stamp(req)
     req.routing_id = MessageId(1)
     writer.write(req)
 
@@ -315,6 +318,7 @@ def test_1961_cancel_terminal_carries_its_attribution():
         # handler is active when the control frame arrives.
         rid = MessageId.new_uuid()
         req = Frame.req(rid, cap_urn, b"", "application/cbor")
+        host.identity.address().stamp(req)
         req.routing_id = MessageId(1)
         writer.write(req)
         writer.write(Frame.stream_start(rid, "arg0", "media:text"))
@@ -389,6 +393,7 @@ def test_6749_identity_verification():
     # Send identity verification
     rid = MessageId.new_uuid()
     req = Frame.req(rid, CAP_IDENTITY, b"", "application/cbor")
+    host.identity.address().stamp(req)
     req.routing_id = MessageId(0)
     writer.write(req)
 
@@ -435,6 +440,7 @@ def test_7197_identity_request_recognised_by_equivalence():
 
     rid = MessageId.new_uuid()
     req = Frame.req(rid, "cap:effect=none;in=media:;out=media:", b"", "application/cbor")
+    host.identity.address().stamp(req)
     req.routing_id = MessageId(0)
     writer.write(req)
     nonce = identity_nonce()
@@ -453,6 +459,7 @@ def test_7197_identity_request_recognised_by_equivalence():
 
     bad = MessageId.new_uuid()
     bad_req = Frame.req(bad, "cap:in=", b"", "application/cbor")
+    host.identity.address().stamp(bad_req)
     bad_req.routing_id = MessageId(1)
     writer.write(bad_req)
     err = reader.read()
@@ -484,6 +491,7 @@ def test_6750_no_handler_returns_err():
 
     rid = MessageId.new_uuid()
     req = Frame.req(rid, 'cap:in="media:document;ext=pdf";unknown;out="media:text"', b"", "application/cbor")
+    host.identity.address().stamp(req)
     req.routing_id = MessageId(1)
     writer.write(req)
 
@@ -496,6 +504,50 @@ def test_6750_no_handler_returns_err():
     close_socks(test_socks)
     close_socks(host_socks)
     host_thread.join(timeout=2)
+
+
+# TEST7422: an in-process host serves only calls addressed to it. A REQ
+# addressed to another cartridge is answered CARTRIDGE_NOT_FOUND naming it,
+# and one that names no cartridge PROTOCOL_VIOLATION (internal); neither
+# reaches a handler, and the host keeps serving.
+def test_7422_an_in_process_host_refuses_a_call_not_addressed_to_it():
+    host = InProcessCartridgeHost(InProcessHostIdentity.for_test("in-process-test"), [])
+
+    host_read, host_write, test_read, test_write, host_socks, test_socks = make_host_conn()
+    host_thread = threading.Thread(target=lambda: host.run(host_read, host_write), daemon=True)
+    host_thread.start()
+
+    reader = FrameReader(test_read)
+    writer = FrameWriter(test_write)
+    writer.write(Frame.policy(HostPolicy(NetworkPolicy.FULL)))
+    _ = reader.read()  # RelayNotify
+
+    elsewhere = MessageId.new_uuid()
+    req = Frame.req(elsewhere, CAP_IDENTITY, b"", "application/cbor")
+    InProcessHostIdentity.for_test("another-cartridge").address().stamp(req)
+    req.routing_id = MessageId(1)
+    writer.write(req)
+    err = reader.read()
+    assert err.frame_type == FrameType.ERR
+    assert err.id == elsewhere
+    assert err.error_code() == "CARTRIDGE_NOT_FOUND"
+    message = err.error_message()
+    assert "another-cartridge" in message, message
+
+    unaddressed = MessageId.new_uuid()
+    req = Frame.req(unaddressed, CAP_IDENTITY, b"", "application/cbor")
+    req.routing_id = MessageId(2)
+    writer.write(req)
+    err = reader.read()
+    assert err.frame_type == FrameType.ERR
+    assert err.id == unaddressed
+    assert err.error_code() == "PROTOCOL_VIOLATION"
+    assert err.attribution_class() == AttributionClass.INTERNAL
+
+    close_socks(test_socks)
+    close_socks(host_socks)
+    host_thread.join(timeout=2)
+    assert not host_thread.is_alive(), "the host ends when its connection closes"
 
 
 # TEST6751: InProcessCartridgeHost manifest includes identity cap and handler caps
@@ -598,6 +650,7 @@ def test_659_handler_error_returns_err_frame():
     # Send REQ + END (no streams, void input)
     rid = MessageId.new_uuid()
     req = Frame.req(rid, cap_urn, b"", "application/cbor")
+    host.identity.address().stamp(req)
     req.routing_id = MessageId(1)
     writer.write(req)
     writer.write(Frame.end(rid, None))
@@ -752,6 +805,7 @@ def test_345_a_request_ends_once():
 
         rid = MessageId.new_uuid()
         req = Frame.req(rid, cap_urn, b"", "application/cbor")
+        host.identity.address().stamp(req)
         req.routing_id = MessageId(1)
         writer.write(req)
         writer.write(Frame.stream_start(rid, "arg0", "media:text"))
