@@ -125,7 +125,37 @@ def _parser() -> argparse.ArgumentParser:
     install.add_argument("dir", nargs="?", default=".", metavar="DIR", help="the project's directory")
     hash_dir = dev_sub.add_parser("hash-dir")
     hash_dir.add_argument("dir", metavar="DIR")
+
+    help_parser = sub.add_parser("help", help="a command's help, with its examples", epilog="Examples:\n  capdag help\n  capdag help dev install", formatter_class=argparse.RawDescriptionHelpFormatter)
+    help_parser.add_argument("words", nargs="*", metavar="COMMAND", help="the command, and its subcommand")
     return parser
+
+
+def _subcommands(parser: argparse.ArgumentParser) -> dict:
+    """The commands `parser` takes, by name: none for a parser that takes none."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return dict(action.choices)
+    return {}
+
+
+def cmd_help(parser: argparse.ArgumentParser, words: List[str]) -> int:
+    """`capdag help [<command> [<subcommand>]]`: the help of what the words
+    name, as `--help` gives it; words that name no command are refused,
+    offering the nearest."""
+    import difflib
+
+    found = parser
+    for index, word in enumerate(words):
+        commands = _subcommands(found)
+        if word not in commands:
+            named = " ".join(["capdag", *words[: index + 1]])
+            nearest = difflib.get_close_matches(word, list(commands), n=1)
+            hint = f"did you mean `{' '.join(['capdag', *words[:index], nearest[0]])}`?" if nearest else "capdag --help lists the commands"
+            raise usage_error(f"there is no command `{named}`", hint)
+        found = commands[word]
+    found.print_help(sys.stdout)
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -330,6 +360,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 2
         os.environ["CDG_FABRIC_REGISTRY_URL"] = args.fabric
     try:
+        if args.command == "help":
+            return cmd_help(parser, args.words)
         if args.command == "info":
             return asyncio.run(cmd_info(args.names, args.no_cache, args.json))
         if args.command == "cache":

@@ -79,3 +79,22 @@ def test_8170_dev_install_of_an_unbuilt_project_says_to_build_it(tmp_path, capsy
     assert out == ""
     assert err.startswith(f"error: {tmp_path} is not a cartridge project that is built\n")
     assert err.endswith("hint: build it first, as `capdag dev new` said; then run this again\n")
+
+
+# TEST8525: `capdag help [<command> [<subcommand>]]` prints that command's help
+# on stdout, as `--help` gives it, and exits 0; `capdag help` alone prints the
+# commands; words that name no command are refused, exit 2, offering the
+# nearest.
+def test_8525_help_names_a_commands_help_and_refuses_what_is_no_command(capsys):
+    status, out, err = run(capsys, "help")
+    assert status == 0, err
+    assert "COMMAND" in out and "info" in out and "dev" in out
+
+    status, out, err = run(capsys, "help", "dev", "install")
+    assert status == 0, err
+    assert "capdag dev install ./sentiment" in out, "the subcommand's help, with its examples"
+
+    status, out, err = run(capsys, "help", "dev", "instal")
+    assert status == 2
+    assert "there is no command `capdag dev instal`" in err
+    assert "capdag dev install" in err, "the nearest command is offered"
