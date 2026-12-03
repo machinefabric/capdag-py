@@ -133,12 +133,16 @@ def invoke_op(factory: OpFactory, frames: queue.Queue, emitter) -> None:
 
 
 def create_test_cap(urn_str: str, title: str, command: str, args: list):
-    """Helper function to create a Cap for tests"""
+    """Helper function to create a Cap for tests: a cap that gives something
+    declares its main output."""
     from capdag.urn.cap_urn import CapUrn
-    from capdag.cap.definition import Cap
+    from capdag.cap.definition import Cap, CapOutput
+    from capdag.urn.media_urn import MediaUrn
     urn = CapUrn.from_string(urn_str)
     cap = Cap(urn, title, [command])
     cap.args = args
+    if not MediaUrn.from_string(urn.out_spec()).is_void():
+        cap.add_output(CapOutput(urn.out_spec(), "output", "The output"))
     return cap
 
 
@@ -884,7 +888,7 @@ def test_343_non_file_path_args_unaffected():
 
     # Arg with different media type should NOT trigger file reading
     cap = create_test_cap(
-        'cap:in=media:void;test;out=media:void',
+        'cap:in="media:enc=utf8;model-spec";test;out=media:void',
         "Test",
         "test",
         [CapArg(
@@ -1066,11 +1070,13 @@ def test_348_file_path_conversion_respects_source_order(tmp_path):
 
 # TEST349: file-path arg with multiple sources tries all in order
 def test_349_file_path_multiple_sources_fallback(tmp_path):
-    from capdag.cap.definition import CapArg, StdinSource, PositionSource, CliFlagSource
+    from capdag.cap.definition import CapArg, StdinSource, CliFlagSource
 
     test_file = tmp_path / "test349.txt"
     test_file.write_bytes(b"content 349")
 
+    # A flag and a position on one argument is refused by RULE7, so the
+    # order is shown over the two an argument may hold together.
     cap = create_test_cap(
         'cap:in=media:;test;out=media:void',
         "Test",
@@ -1079,9 +1085,8 @@ def test_349_file_path_multiple_sources_fallback(tmp_path):
             media_urn="media:enc=utf8;file-path", name="input",
             required=True,
             sources=[
-                CliFlagSource("--file"),     # First (not provided)
-                PositionSource(0),            # Second (provided)
-                StdinSource("media:"),  # Third (not used)
+                CliFlagSource("--file"),  # First (not provided)
+                StdinSource("media:"),    # Second (provided)
             ]
         )]
     )
@@ -1089,11 +1094,18 @@ def test_349_file_path_multiple_sources_fallback(tmp_path):
     manifest = create_test_manifest("TestCartridge", "1.0.0", "Test", [cap])
     runtime = CartridgeRuntime.with_manifest(manifest)
 
-    # Only provide position arg, no --file flag → falls back to position.
-    cli_args = [str(test_file)]
-    result = cli_extract_value(runtime, cap, cli_args)
-    assert result == b"content 349", "Should fall back to position source and read file"
+    # No --file flag: the first source yields nothing and the second is used.
+    value, from_stdin = runtime._extract_arg_value(cap.args[0], [], b"piped 349")
+    assert value == b"piped 349"
+    assert from_stdin, "the value is reported as coming from stdin"
 
+    # The flag given: the first source wins, stdin is not taken, and the path
+    # it names is read as the file's bytes.
+    cli_args = ["--file", str(test_file)]
+    value, from_stdin = runtime._extract_arg_value(cap.args[0], cli_args, b"piped 349")
+    assert value == str(test_file).encode()
+    assert not from_stdin
+    assert cli_extract_value(runtime, cap, cli_args) == b"content 349", "the flag's path is read as the file"
 
 # TEST350: Integration test - full CLI mode invocation with file-path
 def test_350_full_cli_mode_with_file_path_integration(tmp_path):
@@ -1720,8 +1732,8 @@ def test_395_build_payload_small():
         [],
     )
 
-    manifest = create_test_manifest("TestCartridge", "1.0.0", "Test", [cap])
-    runtime = CartridgeRuntime.with_manifest(manifest)
+    # The cap is given to the payload builder; the runtime is any valid one.
+    runtime = CartridgeRuntime.with_manifest_json(VALID_MANIFEST)
 
     data = b"small payload"
     reader = io.BytesIO(data)
@@ -1752,8 +1764,8 @@ def test_396_build_payload_large():
         [],
     )
 
-    manifest = create_test_manifest("TestCartridge", "1.0.0", "Test", [cap])
-    runtime = CartridgeRuntime.with_manifest(manifest)
+    # The cap is given to the payload builder; the runtime is any valid one.
+    runtime = CartridgeRuntime.with_manifest_json(VALID_MANIFEST)
 
     # Use small max_chunk to force multi-chunk
     data = bytes(i % 256 for i in range(1000))
@@ -1779,8 +1791,8 @@ def test_397_build_payload_empty():
         [],
     )
 
-    manifest = create_test_manifest("TestCartridge", "1.0.0", "Test", [cap])
-    runtime = CartridgeRuntime.with_manifest(manifest)
+    # The cap is given to the payload builder; the runtime is any valid one.
+    runtime = CartridgeRuntime.with_manifest_json(VALID_MANIFEST)
 
     reader = io.BytesIO(b"")
 
@@ -1810,8 +1822,8 @@ def test_398_build_payload_io_error():
         [],
     )
 
-    manifest = create_test_manifest("TestCartridge", "1.0.0", "Test", [cap])
-    runtime = CartridgeRuntime.with_manifest(manifest)
+    # The cap is given to the payload builder; the runtime is any valid one.
+    runtime = CartridgeRuntime.with_manifest_json(VALID_MANIFEST)
 
     reader = ErrorReader()
 

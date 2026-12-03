@@ -747,7 +747,12 @@ def test_7431_the_router_routes_parsed_caps_by_the_proved_choice():
         complete_identity_verification(reader, writer)
         if sends_malformed:
             malformed_now.wait(timeout=5)
-            send_notify(writer, make_manifest(shared, "not-a-cap"), Limits.default())
+            # A cartridge whose cap group advertises a cap that is no cap URN.
+            malformed = make_manifest(shared)
+            malformed["installed_cartridges"][0]["cap_groups"][0]["caps"].append(
+                {"urn": "not-a-cap", "title": "test", "aliases": ["test"], "args": []}
+            )
+            send_notify(writer, malformed, Limits.default())
 
     for index in range(2):
         engine_read, slave_write = socket.socketpair()

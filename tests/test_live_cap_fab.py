@@ -34,6 +34,9 @@ def _all_bookends(caps) -> set:
     for cap in caps:
         bookends.add(_media(cap.urn.in_spec()))
         bookends.add(_media(cap.urn.out_spec()))
+        # Every output the cap gives, not only its main one.
+        for output in cap.get_outputs():
+            bookends.add(_media(output.media_urn))
     return bookends
 
 
@@ -72,7 +75,7 @@ def test_772_find_paths_finds_multi_step_paths():
     graph.add_cap(_make_test_cap("media:a", "media:b", "step1", "A to B"))
     graph.add_cap(_make_test_cap("media:b", "media:c", "step2", "B to C"))
 
-    graph.set_bookends({_media("media:a")})
+    graph.set_bookends({_media("media:a"), _media("media:c")})
 
     paths = graph.find_paths_to_exact_target(_media("media:a"), _media("media:c"), False, 5, 10)
 
@@ -199,7 +202,7 @@ def test_781_find_paths_respects_type_chain():
     graph.add_cap(_make_test_cap("media:ext=png;image", "media:resized-png", "resize", "Resize PNG"))
     graph.add_cap(_make_test_cap("media:resized-png", "media:thumbnail", "thumb", "To Thumbnail"))
 
-    graph.set_bookends({_media("media:ext=png;image"), _media("media:document;ext=pdf")})
+    graph.set_bookends({_media("media:ext=png;image"), _media("media:document;ext=pdf"), _media("media:thumbnail")})
 
     png_paths = graph.find_paths_to_exact_target(
         _media("media:ext=png;image"),
@@ -228,7 +231,7 @@ def test_787_find_paths_sorting_prefers_shorter():
     graph.add_cap(_make_test_cap("media:format-a", "media:format-b", "step1", "Step 1"))
     graph.add_cap(_make_test_cap("media:format-b", "media:format-c", "step2", "Step 2"))
 
-    graph.set_bookends({_media("media:format-a")})
+    graph.set_bookends({_media("media:format-a"), _media("media:format-c")})
 
     paths = graph.find_paths_to_exact_target(
         _media("media:format-a"),
@@ -253,7 +256,7 @@ def test_7271_paths_of_as_many_steps_are_ordered_by_specificity():
         graph = LiveCapFab()
         for cap in caps:
             graph.add_cap(cap)
-        graph.set_bookends({_media("media:format-a")})
+        graph.set_bookends({_media("media:format-a"), _media("media:format-c")})
         paths = graph.find_paths_to_exact_target(
             _media("media:format-a"), _media("media:format-c"), False, 5, 10
         )
@@ -276,7 +279,7 @@ def test_7272_equal_paths_are_ordered_structurally_not_by_text():
         graph = LiveCapFab()
         for cap in caps:
             graph.add_cap(cap)
-        graph.set_bookends({_media("media:format-a")})
+        graph.set_bookends({_media("media:format-a"), _media("media:format-c")})
         paths = graph.find_paths_to_exact_target(
             _media("media:format-a"), _media("media:format-c"), False, 5, 10
         )
@@ -340,7 +343,7 @@ def test_8064_sequence_consumer_never_follows_foreach_directly():
         )
     )
 
-    graph.set_bookends({_media("media:enc=utf8;page")})
+    graph.set_bookends({_media("media:enc=utf8;page"), _media("media:enc=utf8;ext=txt;text=prose")})
 
     paths = graph.find_paths_to_exact_target(
         _media("media:enc=utf8;page"),
@@ -461,8 +464,11 @@ def test_1290_iddfs_finds_no_route_back_to_the_source():
     )
 
 
-# TEST1291: Loop-freedom holds over a sequence too: through a ForEach, text → integer → text gives no route from a sequence of text back to text.
-def test_1291_iddfs_finds_no_route_back_with_sequence():
+# TEST1291: a route back to the source's own type is a loop, and no route:
+# from one text value, text → integer → text is never found. From a sequence
+# of texts, the route that maps over its items gives each item back as text
+# inside a map, a node the source is not, so that route is loop-free and found.
+def test_1291_a_route_back_to_the_sources_own_node_is_a_loop():
     graph = LiveCapFab()
     graph.add_cap(
         _make_test_cap(
@@ -483,8 +489,14 @@ def test_1291_iddfs_finds_no_route_back_with_sequence():
 
     source = _media("media:enc=utf8")
     graph.set_bookends({source})
-    assert graph.find_paths_to_exact_target(source, source, True, 5, 100) == [], (
-        "no loop-free route returns to the source's own type"
+    assert graph.find_paths_to_exact_target(source, source, False, 5, 100) == [], (
+        "no loop-free route returns to one text value"
+    )
+    items = graph.find_paths_to_exact_target(source, source, True, 5, 100)
+    assert len(items) == 1, [path.description for path in items]
+    assert items[0].steps[0].step_type == StrandStepType.FOR_EACH, "the route maps over the items"
+    assert [step.title() for step in items[0].steps[1:]] == ["Coerce to Integer", "Coerce to Text"], (
+        "each item of the sequence, back as text inside the map"
     )
 
 
@@ -608,7 +620,7 @@ def test_7281_a_source_that_is_no_file_type_and_no_feeds_content_is_refused():
         assert events == [], "nothing is searched from a source that is refused"
 
     routes = graph.find_paths_to_exact_target(record_file, record_file, False, 4, 10)
-    assert len(routes) == 1, "read, then saved"
+    assert routes == [], "read, then saved, returns to the source's own type"
     graph.get_reachable_targets(record_file, False, 4)
 
 
@@ -1054,14 +1066,14 @@ def test_7219_search_skips_branches_that_cannot_reach_the_target():
     graph.add_cap(_make_test_cap("media:route;n=5", "media:finish", "finish", "Finish"))
 
     start, finish = _media("media:start"), _media("media:finish")
-    graph.set_bookends({start})
+    graph.set_bookends({start, finish})
     paths = graph.find_paths_to_exact_target(start, finish, False, 8, 10)
     assert len(paths) == 1, "the one route is found"
     assert paths[0].cap_step_count == 6
 
     distances = graph._distances_to_exact_target(start, finish, False, 8)
-    assert (str(_media("media:dead;n=3")), False, False) not in distances, "dead-end data cannot reach the target"
-    assert distances[(str(start), False, False)] == 6
+    assert (_media("media:dead;n=3"), False, False) not in distances, "dead-end data cannot reach the target"
+    assert distances[(start, False, False)] == 6
     assert graph._distances_to_exact_target(finish, start, False, 8) is None
 
 
@@ -1080,7 +1092,7 @@ def test_1151_a_target_is_reached_by_every_route_inside_it():
 
     # The singular target, read open, holds the list as well: both routes reach
     # it, the one giving exactly what was asked first.
-    graph.set_bookends({source})
+    graph.set_bookends({source, singular, lst})
     paths_singular = graph.find_paths_to_exact_target(source, singular, False, 5, 10)
     assert [p.steps[0].title() for p in paths_singular] == ["Analyze PDF", "Analyze PDF Multi"], \
         "the nearest route first"
@@ -1100,7 +1112,7 @@ def test_1152_multi_step_path():
 
     source = _media("media:document;ext=pdf")
     target = _media("media:summary-text")
-    graph.set_bookends({source})
+    graph.set_bookends({source, target})
     paths = graph.find_paths_to_exact_target(source, target, False, 5, 10)
 
     assert len(paths) == 1
