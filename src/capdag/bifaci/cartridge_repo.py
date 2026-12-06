@@ -49,10 +49,10 @@ def _null_as_empty_string(value) -> str:
 
 
 # The schema revision of the cartridge registry this build reads
-# (schemas/cartridge-registry/v8.json): its cap groups carry each cartridge's
+# (schemas/cartridge-registry/v9.json): its cap groups carry each cartridge's
 # cap definitions exactly as its manifest declares them, including the dims
 # each was built from.
-CARTRIDGE_REGISTRY_SCHEMA_VERSION = "8.0"
+CARTRIDGE_REGISTRY_SCHEMA_VERSION = "9.0"
 
 
 @dataclass
@@ -486,7 +486,7 @@ class CartridgeRegistryChannels:
 # Cartridge registry regime version this implementation speaks: the
 # {registry_version} its charter's manifest location is filled with. Any other
 # registryVersion is rejected.
-CARTRIDGE_REGISTRY_VERSION = 4
+CARTRIDGE_REGISTRY_VERSION = 5
 
 
 @dataclass
