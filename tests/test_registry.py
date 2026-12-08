@@ -828,6 +828,45 @@ async def test_1992_a_corrupt_entry_is_reported_naming_its_file(tmp_path):
     assert manifest_file.is_file()
 
 
+# TEST7442: opening a cache reads only the entries it holds. A manifest pins
+# far more definitions than a cache holds (fabric manifest 21 pins some 33,000
+# media, a machine caches a few hundred), and each pin must not cost an attempt
+# to open a file that is not there. What is held is checked as before: an entry
+# that is not what its path names is refused, naming its file.
+def test_7442_opening_a_cache_reads_only_the_entries_it_holds(tmp_path, monkeypatch):
+    from capdag.fabric.registry import Manifest, MediaCacheEntry, load_pinned_entries, normalize_media_urn
+
+    cache_dir = cache.version_dir(tmp_path, 21)
+    manifest = Manifest.empty(21)
+    for n in range(10_000):
+        manifest.media[normalize_media_urn(f"media:pinned;n={n}")] = 1
+    held = [normalize_media_urn("media:pinned;n=7"), normalize_media_urn("media:pinned;n=9001")]
+    for urn in held:
+        spec = StoredMediaDef(urn=urn, media_type="application/octet-stream", title=urn, version=1)
+        cache.store_entry(cache.entry_path(cache_dir, "media", urn, 1), MediaCacheEntry(spec).to_dict(), "media def")
+
+    opened = []
+    read_entry = cache.read_entry
+
+    def counting_read_entry(path, what, parse):
+        opened.append(path)
+        return read_entry(path, what, parse)
+
+    monkeypatch.setattr(cache, "read_entry", counting_read_entry)
+    loaded = load_pinned_entries(cache_dir, manifest)
+    assert len(opened) == len(held), "only the held entries are opened"
+    assert sorted(loaded.media) == sorted(held), "every held entry is loaded"
+
+    file = cache.entry_path(cache_dir, "media", held[0], 1)
+    other = StoredMediaDef(urn=held[0], media_type="application/octet-stream", title=held[0], version=2)
+    cache.store_entry(file, MediaCacheEntry(other).to_dict(), "media def")
+    with pytest.raises(CacheError) as exc_info:
+        load_pinned_entries(cache_dir, manifest)
+    message = str(exc_info.value)
+    assert str(file) in message, message
+    assert "at defver 2" in message, message
+
+
 # TEST1993: clearing a manifest version's cache empties its folder and removes
 # the folders the shared layout before it kept in the registry's folder; other
 # manifest versions' folders and the stored charter stay.
@@ -1014,6 +1053,188 @@ def test_7405_every_library_reads_the_media_index_any_of_them_wrote(tmp_path):
     media_index_of(cache_dir, manifest_file, manifest)
     assert (cache_dir / cache.MEDIA_INDEX_FILE).read_text() == (MEDIA_INDEX_FIXTURES / "py.json").read_text(), (
         "the Python library writes the index its fixture holds"
+    )
+
+
+#: The fixtures of the ends-on answers every capdag library keeps
+#: (``fixtures/ends_on``): the manifest file they were worked out for (a CSV
+#: record with and without ``list``, a PDF, a PNG and ``media:``), and what
+#: each library wrote for :data:`ENDS_ON_NODES`, by the library's name.
+ENDS_ON_FIXTURES = Path(__file__).parent / "fixtures" / "ends_on"
+
+#: The nodes the ends-on fixtures answer: one whose two parts end on two
+#: definitions, one that ends on itself, one with a part no definition is
+#: (``jpeg``), and ``media:``, which is no published definition.
+ENDS_ON_NODES = (
+    "media:enc=utf8;ext=csv;fmt=csv;?list;record",
+    "media:ext=pdf;pdf",
+    "media:ext=jpeg|png;image",
+    "media:",
+)
+
+
+def _ends_on_manifest(cache_dir: Path):
+    """The ends-on fixture manifest at 13, kept in ``cache_dir`` as a fetched
+    manifest is, and as read from there."""
+    from capdag.fabric.registry import Manifest
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    file = cache_dir / cache.MANIFEST_FILE
+    data = (ENDS_ON_FIXTURES / "manifest.json").read_bytes()
+    file.write_bytes(data)
+    return Manifest.from_dict(json.loads(data)), file
+
+
+def _media(*urns: str):
+    from capdag.urn.media_urn import MediaUrn
+
+    return [MediaUrn.from_string(urn) for urn in urns]
+
+
+def _ends_on_answers():
+    """What the proved ``endsOn`` answers for :data:`ENDS_ON_NODES` against
+    the fixture manifest's published media, each node that ends on them."""
+    from capdag.urn.media_urn import MediaUrn
+
+    return {
+        MediaUrn.from_string("media:enc=utf8;ext=csv;fmt=csv;?list;record"): _media(
+            "media:enc=utf8;ext=csv;fmt=csv;record", "media:enc=utf8;ext=csv;fmt=csv;list;record"
+        ),
+        MediaUrn.from_string("media:ext=pdf;pdf"): _media("media:ext=pdf;pdf"),
+    }
+
+
+def _counting_published_media(monkeypatch):
+    """Count each parse of a manifest's published media: the list it holds
+    grows by one for each."""
+    import capdag.fabric.registry as registry_module
+
+    parses = []
+    parse = registry_module.published_media
+
+    def counted(manifest):
+        parses.append(manifest.version)
+        return parse(manifest)
+
+    monkeypatch.setattr(registry_module, "published_media", counted)
+    return parses
+
+
+# TEST7443: the proved endsOn's answers for a graph's nodes are worked out once
+# per node and kept beside the manifest they were worked out from: the same
+# nodes are answered alike with the kept file and without it, and with it the
+# manifest's media are not read at all; a node the file does not hold yet is
+# worked out and added, the others kept; a manifest file that changed has its
+# answers worked out afresh and replaced; a manifest made in memory keeps
+# nothing
+def test_7443_ends_on_answers_are_kept_beside_the_manifest(tmp_path, monkeypatch):
+    import dataclasses
+
+    from capdag.fabric.registry import published_ends_of, published_media
+    from capdag.urn.media_urn import MediaUrn
+
+    parses = _counting_published_media(monkeypatch)
+    cache_dir = cache.version_dir(tmp_path / "kept", 13)
+    manifest, manifest_file = _ends_on_manifest(cache_dir)
+    kept_file = cache_dir / cache.ENDS_ON_FILE
+    nodes = _media(*ENDS_ON_NODES)
+
+    # Without the file: worked out by the model, and the same as the model
+    # answers each node itself.
+    published = published_media(manifest)
+    by_the_model = {node: node.ends_on(published) for node in nodes}
+    assert {node: ends for node, ends in by_the_model.items() if ends is not None} == _ends_on_answers()
+    parses.clear()
+    _, ending = published_ends_of(cache_dir, manifest_file, manifest, None, nodes)
+    assert ending == _ends_on_answers()
+    assert parses == [13], "the manifest's media are parsed once"
+    assert kept_file.is_file(), "the answers are kept beside the manifest"
+
+    # With the file, in a registry that holds nothing yet, and an entry that
+    # is no media URN in the manifest held in memory: the same answers, and
+    # no URN of the manifest was parsed.
+    unparsable = _with_unparsable(manifest)
+    held, ending = published_ends_of(cache_dir, manifest_file, unparsable, None, nodes)
+    assert ending == _ends_on_answers()
+    assert parses == [13], "the kept answers are read, the manifest's media are not"
+
+    # A node the file does not hold yet: worked out and added, the others kept.
+    png = MediaUrn.from_string("media:ext=png;image;png")
+    held, ending = published_ends_of(cache_dir, manifest_file, manifest, held, nodes + [png])
+    assert ending[png] == _media("media:ext=png;image;png")
+    assert parses == [13, 13], "a node not answered yet is worked out"
+    kept = json.loads(kept_file.read_text())["ends_on"]
+    assert sorted(kept) == sorted(ENDS_ON_NODES + ("media:ext=png;image;png",)), kept
+    assert kept["media:ext=jpeg|png;image"] is None, "a node that ends on nothing is kept as such"
+    published_ends_of(cache_dir, manifest_file, unparsable, None, nodes + [png])
+    assert parses == [13, 13], "every one of them is read back"
+
+    # The manifest file changed, and now publishes both shapes of the image
+    # node: the kept answers are not its own, and are worked out again and
+    # replaced.
+    more = dataclasses.replace(manifest, media=dict(manifest.media))
+    more.media["media:ext=jpeg;image"] = 1
+    more.media["media:ext=png;image"] = 1
+    manifest_file.write_text(json.dumps(more.to_dict()))
+    _, ending = published_ends_of(cache_dir, manifest_file, more, None, nodes)
+    assert ending[MediaUrn.from_string("media:ext=jpeg|png;image")] == _media("media:ext=jpeg;image", "media:ext=png;image")
+    assert parses == [13, 13, 13], "a manifest file that changed is read afresh"
+    assert sorted(json.loads(kept_file.read_text())["ends_on"]) == sorted(ENDS_ON_NODES), "the kept answers are replaced"
+
+    memory_dir = cache.version_dir(tmp_path / "memory", 13)
+    memory_dir.mkdir(parents=True)
+    _, ending = published_ends_of(memory_dir, None, manifest, None, nodes)
+    assert ending == _ends_on_answers()
+    assert not (memory_dir / cache.ENDS_ON_FILE).exists(), "nothing is kept for a manifest with no file"
+
+
+# TEST7444: kept ends-on answers that cannot be read are an error naming
+# their file and saying how to have them worked out again, never taken for
+# answers or worked out again in silence: a file that does not parse, one that
+# lacks a field, and one naming what is no media URN
+def test_7444_corrupt_kept_ends_on_answers_are_an_error_naming_the_file(tmp_path):
+    from capdag.fabric.registry import published_ends_of
+
+    cache_dir = cache.version_dir(tmp_path, 13)
+    manifest, manifest_file = _ends_on_manifest(cache_dir)
+    kept_file = cache_dir / cache.ENDS_ON_FILE
+    sha = json.loads((ENDS_ON_FIXTURES / "rs.json").read_text())["manifest_sha256"]
+    for corrupt in (
+        '{"manifest_sha256": "ab',
+        json.dumps({"manifest_sha256": sha}),
+        json.dumps({"manifest_sha256": sha, "ends_on": {"media:ext=pdf;pdf": ["not a media urn"]}}),
+    ):
+        kept_file.write_text(corrupt)
+        with pytest.raises(CacheError) as exc_info:
+            published_ends_of(cache_dir, manifest_file, manifest, None, _media(*ENDS_ON_NODES))
+        message = str(exc_info.value)
+        assert str(kept_file) in message, f"names the file: {message}"
+        assert "corrupt" in message, message
+        assert "remove the file, or run `capdag cache clear`" in message, message
+        assert kept_file.read_text() == corrupt, "the file is left for whoever reads the error"
+
+
+# TEST7445: every capdag library reads the ends-on answers any of them kept:
+# each one's answers for the fixture nodes are read back, not worked out
+# again, and are the same; and the answers this library keeps are the ones
+# its fixture holds, byte for byte
+def test_7445_every_library_reads_the_ends_on_answers_any_of_them_kept(tmp_path, monkeypatch):
+    from capdag.fabric.registry import published_ends_of
+
+    parses = _counting_published_media(monkeypatch)
+    for library in MEDIA_INDEX_LIBRARIES:
+        cache_dir = cache.version_dir(tmp_path / library, 13)
+        manifest, manifest_file = _ends_on_manifest(cache_dir)
+        (cache_dir / cache.ENDS_ON_FILE).write_bytes((ENDS_ON_FIXTURES / f"{library}.json").read_bytes())
+        _, ending = published_ends_of(cache_dir, manifest_file, _with_unparsable(manifest), None, _media(*ENDS_ON_NODES))
+        assert ending == _ends_on_answers(), f"the answers {library} kept"
+    assert parses == [], "every library's answers are read back"
+
+    cache_dir = cache.version_dir(tmp_path / "mine", 13)
+    manifest, manifest_file = _ends_on_manifest(cache_dir)
+    published_ends_of(cache_dir, manifest_file, manifest, None, _media(*ENDS_ON_NODES))
+    assert (cache_dir / cache.ENDS_ON_FILE).read_text() == (ENDS_ON_FIXTURES / "py.json").read_text(), (
+        "the Python library keeps the answers its fixture holds"
     )
 
 

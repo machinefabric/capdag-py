@@ -744,19 +744,18 @@ class LiveCapFab:
         of a node is, so a plan may begin or end on any file type a cap takes
         or gives.
 
+        Which published definitions the shapes of the nodes are is the proved
+        ``endsOn``'s answer for each node, which the registry works out once
+        per node for its manifest and keeps
+        (``FabricRegistry.nodes_ending_on_published``).
+
         Nothing comes from what the cache happens to hold: the definitions not
         cached are fetched. One that cannot be had raises the registry's error
         naming it, never a set with a part of the fabric's file types missing.
         Mirrors Rust ``LiveCapFab::bookends_in``.
         """
-        # `media:` takes anything and names no definition: nothing is a file
-        # of it.
-        published = sorted(
-            (urn for urn in registry.manifest_media_urns() if not urn.is_top()),
-            key=MediaUrn.ordering_key,
-        )
         shapes: Set[MediaUrn] = set()
-        for node_shapes in self._nodes_ending_on(self._nodes, published).values():
+        for node_shapes in registry.nodes_ending_on_published(self._nodes).values():
             shapes.update(node_shapes)
         bookends: Set[MediaUrn] = set(await registry.file_type_bookends())
         for shape in sorted(shapes, key=MediaUrn.ordering_key):

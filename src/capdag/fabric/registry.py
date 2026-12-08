@@ -1013,7 +1013,9 @@ def load_pinned_entries(cache_dir: Path, manifest: "Manifest") -> PinnedEntries:
     """Read, from the cache folder ``cache_dir`` of manifest ``manifest``,
     every definition the manifest pins that is cached: each from the one file
     its key and pinned defver name, so nothing at another defver, and nothing
-    another manifest version cached, is ever read.
+    another manifest version cached, is ever read. Each kind's folder is
+    listed once, and only the pins it holds an entry for are opened: a
+    manifest pins far more definitions than a cache holds.
 
     An entry that is not there is not cached. One that is there and cannot be
     read, does not parse, or is not the definition and defver its path names
@@ -1025,8 +1027,11 @@ def load_pinned_entries(cache_dir: Path, manifest: "Manifest") -> PinnedEntries:
     - a cap or dim that breaks the definition rules was written by a capdag
       with other rules (``capdag/docs/10-validation-rules.md``)."""
     entries = PinnedEntries()
+    held = cache.HeldEntries(cache_dir, "caps")
     for urn, defver in manifest.caps.items():
-        path = cache.entry_path(cache_dir, "caps", urn, defver)
+        path = held.entry_path(urn, defver)
+        if path is None:
+            continue
         cap_entry = cache.read_entry(path, "cap", CacheEntry.from_dict)
         if cap_entry is None:
             continue
@@ -1047,8 +1052,11 @@ def load_pinned_entries(cache_dir: Path, manifest: "Manifest") -> PinnedEntries:
             path.unlink(missing_ok=True)
             continue
         entries.caps[cached_urn] = cap_entry.definition
+    held = cache.HeldEntries(cache_dir, "media")
     for urn, defver in manifest.media.items():
-        path = cache.entry_path(cache_dir, "media", urn, defver)
+        path = held.entry_path(urn, defver)
+        if path is None:
+            continue
         media_entry = cache.read_entry(path, "media def", MediaCacheEntry.from_dict)
         if media_entry is None:
             continue
@@ -1063,8 +1071,11 @@ def load_pinned_entries(cache_dir: Path, manifest: "Manifest") -> PinnedEntries:
                 _identity_mismatch(cached_urn, media_entry.spec.version, urn, defver),
             )
         entries.media[cached_urn] = media_entry.spec
+    held = cache.HeldEntries(cache_dir, "aliases")
     for name, defver in manifest.aliases.items():
-        path = cache.entry_path(cache_dir, "aliases", name, defver)
+        path = held.entry_path(name, defver)
+        if path is None:
+            continue
         alias_entry = cache.read_entry(path, "alias", AliasCacheEntry.from_dict)
         if alias_entry is None:
             continue
@@ -1073,8 +1084,11 @@ def load_pinned_entries(cache_dir: Path, manifest: "Manifest") -> PinnedEntries:
         except FabricRegistryError as e:
             raise cache.corrupt(path, "alias", str(e)) from e
         entries.aliases[alias_entry.alias.name] = alias_entry.alias
+    held = cache.HeldEntries(cache_dir, "dims")
     for name, defver in manifest.dims.items():
-        path = cache.entry_path(cache_dir, "dims", name, defver)
+        path = held.entry_path(name, defver)
+        if path is None:
+            continue
         dim_entry = cache.read_entry(path, "dim", DimCacheEntry.from_dict)
         if dim_entry is None:
             continue
@@ -1211,11 +1225,7 @@ def media_index_of(
     manifest with no file keeps nothing. Mirrors Rust ``media_index_of``."""
     if manifest_file is None:
         return derive_media_index(manifest)
-    try:
-        data = manifest_file.read_bytes()
-    except OSError as e:
-        raise CacheError(f"the cached manifest {manifest_file} cannot be read: {e}") from e
-    manifest_sha256 = hashlib.sha256(data).hexdigest()
+    manifest_sha256 = _manifest_file_sha256(manifest_file)
     kept_file = cache_dir / cache.MEDIA_INDEX_FILE
     kept = cache.read_entry(kept_file, "media index", KeptMediaIndex.from_dict)
     if kept is not None and kept.manifest_sha256 == manifest_sha256:
@@ -1227,6 +1237,150 @@ def media_index_of(
         "media index",
     )
     return index
+
+
+def _manifest_file_sha256(manifest_file: Path) -> str:
+    """The hash a manifest file's bytes are kept under: what the media index
+    and the ends-on answers kept beside it were worked out from."""
+    try:
+        data = manifest_file.read_bytes()
+    except OSError as e:
+        raise CacheError(f"the cached manifest {manifest_file} cannot be read: {e}") from e
+    return hashlib.sha256(data).hexdigest()
+
+
+def published_media(manifest: Manifest) -> List[MediaUrn]:
+    """The media ``manifest`` publishes that a node may end on: every one it
+    names but ``media:``, which takes anything and names no definition, in
+    structural order, the order the proved ``endsOn`` takes the first match
+    in. A manifest entry that is no media URN is a ParseError naming it.
+    Mirrors Rust ``published_media``."""
+    published: List[MediaUrn] = []
+    for urn in manifest.media:
+        try:
+            parsed = MediaUrn.from_string(urn)
+        except Exception as e:
+            raise ParseError(
+                f"manifest v{manifest.version} names '{urn}' as a media definition, "
+                f"and it is no media URN: {e}"
+            ) from e
+        if not parsed.is_top():
+            published.append(parsed)
+    published.sort(key=MediaUrn.ordering_key)
+    return published
+
+
+@dataclass
+class PublishedEnds:
+    """What the proved ``endsOn`` answered for the graph nodes asked about,
+    against the media a manifest publishes (:func:`published_media`): for
+    each node, the published definition it ends on for each of its parts, or
+    ``None`` when one of its parts is no published definition. One registry
+    holds them for the manifest it is pinned at. Mirrors Rust
+    ``PublishedEnds``."""
+
+    #: The file the answers are kept in and the hash of the manifest file
+    #: they are worked out from; ``None`` for a manifest made in memory,
+    #: whose answers are kept nowhere.
+    kept: Optional[Tuple[Path, str]]
+    answers: Dict[MediaUrn, Optional[List[MediaUrn]]]
+    #: The manifest's published media, once a node not answered yet needed
+    #: them.
+    published: Optional[List[MediaUrn]] = None
+
+
+def _kept_ends_on(data: Any) -> Tuple[str, Dict[MediaUrn, Optional[List[MediaUrn]]]]:
+    """The manifest hash and the answers of kept ends-on answers
+    (:data:`cache.ENDS_ON_FILE`): ``manifest_sha256``, and ``ends_on``
+    mapping each node's URN to the URNs it ends on, or ``null`` when it ends
+    on nothing. Mirrors Rust ``KeptEndsOn``."""
+    if not isinstance(data, dict):
+        raise ValueError(f"kept ends-on answers are not an object: {data!r}")
+    manifest_sha256 = data["manifest_sha256"]
+    if not isinstance(manifest_sha256, str):
+        raise ValueError(f"field `manifest_sha256` is not a string: {manifest_sha256!r}")
+    ends_on = data["ends_on"]
+    if not isinstance(ends_on, dict):
+        raise ValueError(f"field `ends_on` is not an object: {ends_on!r}")
+    answers: Dict[MediaUrn, Optional[List[MediaUrn]]] = {}
+    for node, ends in ends_on.items():
+        if ends is None:
+            answers[MediaUrn.from_string(node)] = None
+            continue
+        if not isinstance(ends, list) or not all(isinstance(end, str) for end in ends):
+            raise ValueError(f"the answer for '{node}' is no list of URNs: {ends!r}")
+        answers[MediaUrn.from_string(node)] = [MediaUrn.from_string(end) for end in ends]
+    return manifest_sha256, answers
+
+
+def kept_published_ends(cache_dir: Path, manifest_file: Optional[Path]) -> PublishedEnds:
+    """The ends-on answers kept for the manifest file ``manifest_file``, in
+    the cache folder ``cache_dir`` of its version: those kept for its bytes,
+    or none when nothing is kept for them (none kept yet, or kept for a
+    manifest fetched before). Kept answers that cannot be read, or that name
+    what is no media URN, are a CacheError naming their file. A manifest with
+    no file keeps nothing. Mirrors Rust ``kept_published_ends``."""
+    if manifest_file is None:
+        return PublishedEnds(kept=None, answers={})
+    manifest_sha256 = _manifest_file_sha256(manifest_file)
+    kept_file = cache_dir / cache.ENDS_ON_FILE
+    kept = cache.read_entry(kept_file, "ends-on answers", _kept_ends_on)
+    answers: Dict[MediaUrn, Optional[List[MediaUrn]]] = {}
+    if kept is not None and kept[0] == manifest_sha256:
+        answers = kept[1]
+    return PublishedEnds(kept=(kept_file, manifest_sha256), answers=answers)
+
+
+def published_ends_of(
+    cache_dir: Path,
+    manifest_file: Optional[Path],
+    manifest: Manifest,
+    held: Optional[PublishedEnds],
+    nodes: Iterable[MediaUrn],
+) -> Tuple[PublishedEnds, Dict[MediaUrn, List[MediaUrn]]]:
+    """Each of ``nodes`` that ends on the media ``manifest`` publishes, with
+    what the proved ``endsOn`` answers for it, as
+    :meth:`FabricRegistry.nodes_ending_on_published` gives them, and the
+    answers held after. ``held`` is what the registry holds of the answers,
+    ``None`` until they are read from the cache folder ``cache_dir``
+    (:func:`kept_published_ends`); ``manifest_file`` is the cached manifest
+    file ``manifest`` was read from.
+
+    A node with no answer yet (none was asked about before, or a cartridge
+    installed since brings it) is answered by the model against the
+    manifest's published media, parsed once, and every answer is then kept
+    beside the manifest file, replacing the file whole: a reader sees the
+    answers before or after, never part of them. Two commands keeping answers
+    at once may each keep only their own: a node whose answer is lost is
+    worked out again when it is next asked about. Working answers out parses
+    every media URN the manifest names (32,874 in manifest 21) and matches
+    each node's parts against them, which a command that builds a graph would
+    otherwise pay on every run. Mirrors Rust ``published_ends_of``."""
+    if held is None:
+        held = kept_published_ends(cache_dir, manifest_file)
+    nodes = list(nodes)
+    answered_now = False
+    for node in nodes:
+        if node in held.answers:
+            continue
+        if held.published is None:
+            held.published = published_media(manifest)
+        held.answers[node] = node.ends_on(held.published)
+        answered_now = True
+    if answered_now and held.kept is not None:
+        kept_file, manifest_sha256 = held.kept
+        cache.store_entry(
+            kept_file,
+            {
+                "manifest_sha256": manifest_sha256,
+                "ends_on": {
+                    str(node): None if ends is None else [str(end) for end in ends]
+                    for node, ends in sorted(held.answers.items(), key=lambda item: str(item[0]))
+                },
+            },
+            "ends-on answers",
+        )
+    return held, {node: held.answers[node] for node in nodes if held.answers[node] is not None}
 
 
 # =============================================================================
@@ -1344,6 +1498,13 @@ class FabricRegistry:
         #: How many times ``_media_index`` was read from the manifest: what a
         #: test counts to tell that the manifest's media are read once.
         self.media_index_reads = 0
+        #: What the proved ``endsOn`` answered for each graph node asked
+        #: about, against ``manifest``'s published media
+        #: (:class:`PublishedEnds`), once it has been read: kept beside the
+        #: manifest file (:func:`published_ends_of`), and forgotten only when a
+        #: test helper changes that manifest's media. Guarded by
+        #: ``cache_lock``.
+        self._published_ends: Optional[PublishedEnds] = None
 
         self.cache_lock = threading.Lock()
         self._offline = False
@@ -2241,11 +2402,32 @@ class FabricRegistry:
     def _manifest_media_changed_locked(self) -> None:
         """After a test helper changed the pinned manifest's media, with
         ``cache_lock`` held: the manifest is no longer the file it was read
-        from, and what was read from its media (the media index and the file
-        media loaded by it) is no longer its own."""
+        from, and what was read from its media (the media index, the file
+        media loaded by it, and the ends-on answers) is no longer its own."""
         self.manifest_file = None
         self._media_index = None
         self._file_media = None
+        self._published_ends = None
+
+    def nodes_ending_on_published(self, nodes: Iterable[MediaUrn]) -> Dict[MediaUrn, List[MediaUrn]]:
+        """Each of ``nodes`` that ends on the media the pinned manifest
+        publishes, with what the proved model's ``endsOn`` answers for it: for
+        each of its parts, the first published definition the same as it,
+        read complete, in structural order. ``media:`` takes anything and
+        names no definition, so it is not among them.
+
+        The answers are worked out once per node for the manifest this
+        registry is pinned at, and kept beside its manifest file
+        (:func:`published_ends_of`): a node asked about before, by this
+        program or an earlier one, is answered without reading the manifest's
+        media at all. A manifest entry that is no media URN is a ParseError,
+        and kept answers that cannot be read a CacheError, naming them.
+        Mirrors Rust ``FabricRegistry::nodes_ending_on_published``."""
+        with self.cache_lock:
+            self._published_ends, ending = published_ends_of(
+                self.cache_dir, self.manifest_file, self.manifest, self._published_ends, nodes
+            )
+            return ending
 
     async def _file_media_index(self) -> Dict[str, List[StoredMediaDef]]:
         with self.cache_lock:
