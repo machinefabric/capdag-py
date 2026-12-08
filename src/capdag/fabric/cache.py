@@ -59,6 +59,12 @@ MANIFEST_FILE = "manifest.json"
 #: ``live`` marker, with the hash of the manifest file they were worked out from.
 MEDIA_INDEX_FILE = "media_index.json"
 
+#: The file a manifest version's ends-on answers are kept in, in its folder:
+#: for each graph node asked about, what the proved ``endsOn`` answers against
+#: the media its manifest publishes, with the hash of the manifest file they
+#: were worked out from.
+ENDS_ON_FILE = "ends_on.json"
+
 #: The folders the shared layout before this one kept in a registry's folder.
 #: Nothing reads them; clearing the cache removes them.
 LEGACY_FOLDERS = ("caps", "media", "aliases", "dims", "manifests")
@@ -90,7 +96,41 @@ def entry_path(version_folder: Path, kind: str, key: str, defver: int) -> Path:
     """The file the definition ``key`` (a normalized URN, or an alias or dim
     name) of ``kind`` at ``defver`` is kept in, under a manifest version's
     folder."""
-    return version_folder / kind / key_hash(key) / f"{defver}.json"
+    return _hashed_entry_path(version_folder / kind, key_hash(key), defver)
+
+
+def _hashed_entry_path(kind_folder: Path, hash_: str, defver: int) -> Path:
+    """The file of the entry filed under ``hash_`` at ``defver``, in a kind's
+    folder."""
+    return kind_folder / hash_ / f"{defver}.json"
+
+
+class HeldEntries:
+    """The entries of one kind a manifest version's folder holds, from one
+    listing of the kind's folder: the hash folders in it, each an entry's
+    :func:`key_hash`. A manifest pins far more definitions than a cache holds,
+    so a reader asks this before opening an entry instead of trying a file for
+    every pin."""
+
+    def __init__(self, version_folder: Path, kind: str):
+        """List the ``kind`` folder of ``version_folder``. A folder that is
+        not there holds nothing; one that cannot be listed is an error naming
+        it."""
+        self._kind_folder = version_folder / kind
+        try:
+            self._hashes = frozenset(os.listdir(self._kind_folder))
+        except FileNotFoundError:
+            self._hashes = frozenset()
+        except OSError as e:
+            raise _cache_error(f"the cache folder {self._kind_folder} cannot be listed: {e}") from e
+
+    def entry_path(self, key: str, defver: int) -> Optional[Path]:
+        """The file the definition ``key`` at ``defver`` is kept in
+        (:func:`entry_path`), when the folder holds an entry for ``key``."""
+        hash_ = key_hash(key)
+        if hash_ not in self._hashes:
+            return None
+        return _hashed_entry_path(self._kind_folder, hash_, defver)
 
 
 # Tells apart the temporary files one process writes at once.
