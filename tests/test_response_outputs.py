@@ -352,8 +352,8 @@ def test_7370_an_unwritten_required_value_fails_and_a_required_sequence_is_empty
     outputs, frames = _recorded_outputs(cap.urn_string(), manifest)
     with pytest.raises(HandlerError) as failure:
         dispatch_op(_Silent(), _empty_input(), outputs, NoPeerInvoker(), _full_network())
-    code, attribution_class, message, arg_urn = _classify_handler_error(failure.value)
-    assert (code, attribution_class, arg_urn) == ("HANDLER_ERROR", AttributionClass.INTERNAL, None)
+    code, attribution_class, message, arg_urn, hint = _classify_handler_error(failure.value)
+    assert (code, attribution_class, arg_urn, hint) == ("HANDLER_ERROR", AttributionClass.INTERNAL, None, None)
     assert message == f"Regress did not give its output 'fit', which {cap.urn_string()} requires as one value"
     assert frames == [], "nothing is sent for a request that failed"
 
