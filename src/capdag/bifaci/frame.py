@@ -1593,34 +1593,73 @@ class _FlowState:
         self.buffer: dict[int, "Frame"] = {}
 
 
+def reorder_gap_deadline_ns() -> int:
+    """How long, in nanoseconds, a flow waits for a missing frame while frames
+    behind it are held, as the model states it (``gapDeadline``, 30 seconds).
+    A flow held past it ends with a protocol error naming the flow and the
+    missing seq."""
+    from capdag import _formal
+
+    return _formal.gap_deadline() * 1_000_000
+
+
 class ReorderBuffer:
     """Reorder buffer for validating and reordering frames at relay boundaries.
     Keyed by FlowKey (RID + optional XID). Each flow tracks expected seq
     and buffers out-of-order frames until gaps are filled.
 
     What an arriving frame does — delivered with those it releases, held, or
-    refused — is the proved model's decision
-    (``formal/CapDAG/Bifaci/Flow.lean``): frames are handed on in the order
-    they were written, and none is lost.
+    refused — and when a gap has been held too long is the proved model's
+    decision (``formal/CapDAG/Bifaci/Flow.lean``): frames are handed on in the
+    order they were written, none is lost, and no gap is held forever. This
+    keeps the frames and reads the clock: times are monotonic nanoseconds
+    (``time.monotonic_ns()``), read by the model as whole milliseconds since
+    the buffer's origin.
 
     Protocol errors:
     - Stale/duplicate seq (frame.seq < expected_seq)
     - Buffer overflow (buffered frames exceed max_buffer_per_flow)
+    - A gap held past the deadline (``reorder_gap_deadline_ns``): found when a
+      frame arrives, or when the owner calls ``expire`` at the time
+      ``next_due`` names because nothing arrived
 
     (matches Rust ReorderBuffer)
     """
 
-    def __init__(self, max_buffer_per_flow: int):
+    def __init__(self, max_buffer_per_flow: int, origin_ns: int):
         self._flows: dict[FlowKey, _FlowState] = {}
         self._max_buffer_per_flow = max_buffer_per_flow
+        self._origin_ns = origin_ns
 
-    def accept(self, frame: "Frame") -> list["Frame"]:
-        """Accept a frame into the reorder buffer.
+    def _clock(self, now_ns: int) -> int:
+        """``now_ns`` on the model's clock: whole milliseconds since the origin."""
+        return max(0, now_ns - self._origin_ns) // 1_000_000
+
+    @staticmethod
+    def _describe(key: FlowKey) -> str:
+        """The flow's key as an error names it."""
+        if key._xid == "":
+            return f"rid={key._rid}"
+        return f"rid={key._rid} xid={key._xid}"
+
+    def _expired(self, key: FlowKey, state: "_FlowState", missing: int):
+        """The protocol error for a flow held past its deadline."""
+        from capdag.bifaci.io import ProtocolError
+
+        return ProtocolError(
+            f"reorder gap past its deadline: flow {self._describe(key)} is missing "
+            f"seq {missing} after waiting {reorder_gap_deadline_ns() // 1_000_000} ms "
+            f"with {len(state.buffer)} frames held behind it"
+        )
+
+    def accept(self, frame: "Frame", now_ns: int) -> list["Frame"]:
+        """Accept a frame arriving at ``now_ns`` into the reorder buffer.
         Returns a list of frames ready for delivery (in seq order).
         Non-flow frames bypass reordering and are returned immediately.
 
         Raises:
-            ProtocolError: If stale/duplicate seq or buffer overflow.
+            ProtocolError: If stale/duplicate seq, buffer overflow, or a gap
+                held past its deadline.
         """
         from capdag import _formal
         from capdag.bifaci.io import ProtocolError
@@ -1634,7 +1673,9 @@ class ReorderBuffer:
         state = self._flows[key]
 
         expected = state.order.expected
-        accepted = _formal.accept(state.order, frame.seq, self._max_buffer_per_flow)
+        accepted = _formal.accept(
+            state.order, frame.seq, self._max_buffer_per_flow, self._clock(now_ns)
+        )
         if isinstance(accepted, _formal.AcceptedDeliver):
             # In order: this frame, then every held frame it releases.
             state.buffer[frame.seq] = frame
@@ -1661,7 +1702,38 @@ class ReorderBuffer:
                 f"stale/duplicate seq: expected >= {expected} "
                 f"but got {frame.seq}"
             )
+        if isinstance(accepted, _formal.AcceptedExpired):
+            raise self._expired(key, state, accepted.missing)
         raise RuntimeError(f"BUG: unknown answer to an arriving frame: {accepted!r}")
+
+    def next_due(self) -> Optional[int]:
+        """The earliest time (monotonic nanoseconds) a flow's wait for a missing
+        frame runs out, or None if no flow is waiting: the owner calls
+        ``expire`` then if no frame has arrived to find it first."""
+        from capdag import _formal
+
+        dues = [
+            self._origin_ns + due * 1_000_000
+            for due in (_formal.due(state.order) for state in self._flows.values())
+            if due is not None
+        ]
+        return min(dues) if dues else None
+
+    def expire(self, now_ns: int) -> None:
+        """Look at every flow at ``now_ns``, with nothing arriving: a flow whose
+        wait for a missing frame has run out is a protocol error naming the
+        flow and the seq it is missing.
+
+        Raises:
+            ProtocolError: If a flow has held a gap past its deadline.
+        """
+        from capdag import _formal
+
+        clock = self._clock(now_ns)
+        for key, state in self._flows.items():
+            missing = _formal.overdue(state.order, clock)
+            if missing is not None:
+                raise self._expired(key, state, missing)
 
     def cleanup_flow(self, key: FlowKey) -> None:
         """Remove flow state after terminal frame delivery (END/ERR)."""
