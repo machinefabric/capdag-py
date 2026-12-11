@@ -176,6 +176,9 @@ class _FeedShared:
         self.dropped_since_delivery = 0
         self.overruns = 0
         self.runtime_overruns = runtime_overruns
+        # Items the feeder handed to the consumer, and their payload bytes.
+        self.delivered_items = 0
+        self.delivered_bytes = 0
 
     def close(self) -> None:
         with self.cond:
@@ -262,6 +265,9 @@ class LiveFeedHandle:
 
     def __init__(self, shared: _FeedShared):
         self._shared = shared
+        # The reference the feed was opened for, and the device its stream
+        # meta names, once the runtime has bound them: what the tally reports.
+        self._source: Optional[Tuple[str, Optional[str]]] = None
 
     def close(self) -> None:
         self._shared.close()
@@ -269,6 +275,96 @@ class LiveFeedHandle:
     def overruns(self) -> int:
         with self._shared.lock:
             return self._shared.overruns
+
+    def bind_source(self, reference_urn: str, stream_meta: Optional[dict]) -> None:
+        """Bind the handle to the reference it was opened for and the device
+        its stream meta names (``device``, when the family gives one)."""
+        device = (stream_meta or {}).get("device")
+        self._source = (reference_urn, device if isinstance(device, str) else None)
+
+    def tally(self) -> Optional["LiveFeedTally"]:
+        """What the feed has delivered so far, once bound to its source;
+        ``None`` for a handle never bound."""
+        if self._source is None:
+            return None
+        reference_urn, device = self._source
+        with self._shared.lock:
+            return LiveFeedTally(
+                reference_urn=reference_urn,
+                device=device,
+                items=self._shared.delivered_items,
+                bytes=self._shared.delivered_bytes,
+                overruns=self._shared.overruns,
+            )
+
+
+@dataclass(frozen=True)
+class LiveFeedTally:
+    """What a live feed delivered: the run's record of the source it was
+    (13.2 §Reference Media). The runtime that opened the feed reports it to
+    the host before the request's terminal, as an ``info`` LOG whose meta
+    carries it under ``META_KEY``; the host records it on the run's source.
+    (matches Rust live_feed::LiveFeedTally)"""
+
+    reference_urn: str
+    device: Optional[str]
+    items: int
+    bytes: int
+    overruns: int
+
+    #: The LOG meta key the tally rides under.
+    META_KEY = "live_feed"
+
+    def meta_value(self) -> dict:
+        """The tally as the value of ``META_KEY``."""
+        value = {
+            "reference": self.reference_urn,
+            "items": self.items,
+            "bytes": self.bytes,
+            "overruns": self.overruns,
+        }
+        if self.device is not None:
+            value["device"] = self.device
+        return value
+
+    @classmethod
+    def from_meta(cls, meta: dict) -> Optional["LiveFeedTally"]:
+        """The tally a LOG's meta carries, ``None`` when it carries none. A
+        ``live_feed`` entry that is not a whole tally is an error naming
+        what is wrong with it."""
+        if cls.META_KEY not in meta:
+            return None
+        value = meta[cls.META_KEY]
+        if not isinstance(value, dict):
+            raise LiveFeedError(f"LOG meta `{cls.META_KEY}` is not a map: {value!r}")
+
+        def count(name: str) -> int:
+            n = value.get(name)
+            if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+                raise LiveFeedError(f"LOG meta `{cls.META_KEY}.{name}` is not a count: {n!r}")
+            return n
+
+        reference = value.get("reference")
+        if not isinstance(reference, str):
+            raise LiveFeedError(f"LOG meta `{cls.META_KEY}.reference` is not text: {reference!r}")
+        device = value.get("device")
+        if device is not None and not isinstance(device, str):
+            raise LiveFeedError(f"LOG meta `{cls.META_KEY}.device` is not text: {device!r}")
+        return cls(
+            reference_urn=reference,
+            device=device,
+            items=count("items"),
+            bytes=count("bytes"),
+            overruns=count("overruns"),
+        )
+
+    def message(self) -> str:
+        """What the report's LOG says, for a person to read."""
+        source = f" from '{self.device}'" if self.device is not None else ""
+        return (
+            f"live feed {self.reference_urn} ended{source}: {self.items} item(s), "
+            f"{self.bytes} byte(s), {self.overruns} lost to overrun"
+        )
 
 
 #: The content urn the synthetic feed delivers: opaque test frames.
@@ -417,6 +513,9 @@ def bridge_feed(
             # feeder stalls, the ring fills, the capture edge applies the
             # overrun policy. Exactly the chain, in order.
             deliver((item.payload, meta))
+            with shared.lock:
+                shared.delivered_items += 1
+                shared.delivered_bytes += len(item.payload)
 
     threading.Thread(target=_feeder, daemon=True, name="live-feed-feeder").start()
     return OpenedFeed(stream_meta=stream_meta, handle=LiveFeedHandle(shared))

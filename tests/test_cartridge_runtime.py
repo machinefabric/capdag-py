@@ -2165,6 +2165,37 @@ def test_8128_live_feed_reference_resolves_to_unbounded_content_stream():
     assert len(handles) == 1, "the open feed registered its handle"
 
 
+# TEST7447: a request that opened a live feed says what the feed delivered:
+# its handle's tally — the reference, the items and bytes its consumer was
+# given, the items lost to overrun — is the `live_feed` meta of an `info` LOG
+# the runtime sends before the request's terminal, and reads back whole; a
+# `live_feed` entry that is not a whole tally is refused, naming what is
+# wrong, and a LOG with none carries no tally.
+def test_7447_a_request_reports_its_live_feeds_tally_before_its_terminal():
+    from capdag.bifaci.cartridge_runtime import demux_multi_stream
+    from capdag.bifaci.live_feed import LiveFeedError, LiveFeedTally, MEDIA_LIVE_SYNTHETIC
+
+    ctx, _providers, handles = _live_feed_ctx()
+    raw_queue = queue.Queue()
+    _send_live_reference(raw_queue, MessageId.new_uuid(), '{"params":{"items":5,"interval_ms":1,"item_bytes":4}}')
+    stream = demux_multi_stream(raw_queue, live_feed_ctx=ctx).recv()
+    assert not isinstance(stream, Exception), f"resolution must succeed: {stream}"
+    while True:
+        item = stream.recv()
+        if item is None:
+            break
+        assert not isinstance(item, Exception), f"items must deliver cleanly: {item}"
+
+    expected = LiveFeedTally(reference_urn=MEDIA_LIVE_SYNTHETIC, device=None, items=5, bytes=20, overruns=0)
+    assert handles[0].tally() == expected, "the five 4-byte items the consumer was given"
+    assert LiveFeedTally.from_meta({LiveFeedTally.META_KEY: expected.meta_value()}) == expected
+
+    partial = {LiveFeedTally.META_KEY: {"reference": MEDIA_LIVE_SYNTHETIC, "items": "five", "bytes": 20, "overruns": 0}}
+    with pytest.raises(LiveFeedError, match=r"live_feed\.items"):
+        LiveFeedTally.from_meta(partial)
+    assert LiveFeedTally.from_meta({}) is None, "no entry, no tally"
+
+
 # TEST8129: overrun under drop-oldest — a flooding feed with a lagging
 # consumer loses items ONLY at the capture edge, counts every loss, and
 # stamps the next delivered item with a gap marker. delivered + dropped

@@ -2806,6 +2806,7 @@ class LiveFeedContext:
             )
         except Exception as e:
             raise StreamError(str(e))
+        opened.handle.bind_source(reference_urn, opened.stream_meta)
         self._handles.append(opened.handle)
         # A sequence input that streams is fed the feed live. One that does
         # not reads the feed whole (decision 23): its items are spooled as
@@ -5380,6 +5381,25 @@ class CartridgeRuntime:
                                 ),
                                 live_feed_ctx=lf_ctx,
                             )
+                            def report_feeds() -> None:
+                                # What each live feed the request opened
+                                # delivered, said before the terminal, which
+                                # ends what the host reads of the request: the
+                                # run records it as the source the feed was
+                                # (13.2 §Reference Media).
+                                from capdag.bifaci.live_feed import LiveFeedTally
+
+                                with self._lf_handles_lock:
+                                    opened = list(lf_handles)
+                                for handle in opened:
+                                    tally = handle.tally()
+                                    if tally is None:
+                                        continue
+                                    log = Frame.log(request_id, "info", AttributionClass.INTERNAL, tally.message())
+                                    log.meta[LiveFeedTally.META_KEY] = tally.meta_value()
+                                    log.routing_id = routing_id
+                                    sync_writer.write(log)
+
                             try:
                                 # Every output is ended when the op returns —
                                 # a required sequence it never wrote to is sent
@@ -5391,6 +5411,7 @@ class CartridgeRuntime:
                                 # A cancel that claimed the request first ends it
                                 # with its own ERR, sent once this returns.
                                 if terminal.for_handler():
+                                    report_feeds()
                                     # END (seq assigned by SyncFrameWriter) carries
                                     # the handler's declared final progress (L3/L5).
                                     sync_writer.write(emitter.end_frame())
@@ -5406,6 +5427,7 @@ class CartridgeRuntime:
                                 err_frame.routing_id = routing_id  # Propagate XID
                                 if terminal.for_handler():
                                     try:
+                                        report_feeds()
                                         sync_writer.write(err_frame)
                                     except Exception as write_err:
                                         _log.error(f"Failed to write error response: {write_err}")
