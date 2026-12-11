@@ -225,6 +225,10 @@ class LiveFeedSink:
                     s.dropped_since_delivery += 1
                     s.runtime_overruns.add(1)
                 else:  # fail
+                    # The item the full ring refuses is lost to the overrun
+                    # that ends the feed: it is counted like any other.
+                    s.overruns += 1
+                    s.runtime_overruns.add(1)
                     s.failed = (
                         f"FEED_OVERRUN: capture ring full at item seq={seq} — the "
                         f"consumer's window lagged reality and the feed declared "

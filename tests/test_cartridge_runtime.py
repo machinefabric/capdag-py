@@ -2339,6 +2339,39 @@ def test_7432_a_closed_feed_delivers_nothing_its_ring_still_holds():
     assert delivered == list(range(len(delivered))), "in order from the first"
 
 
+# TEST7448: under on_overrun=fail, the item a full ring refuses is lost to the overrun that ends the feed, and is counted as one: the feed's tally and the runtime-wide counter each say one item was lost, and the stream ends with the FEED_OVERRUN error naming it.
+def test_7448_a_feed_that_fails_on_overrun_counts_the_item_it_refused():
+    import queue as _queue
+    from capdag.bifaci.live_feed import LiveFeedError, LiveFeedItem, LiveFeedSelector, _Counter, bridge_feed
+
+    delivered_queue = _queue.Queue()
+    runtime_overruns = _Counter()
+
+    def open_device(_selector, sink):
+        # The feeder starts once the device is open, so nothing drains the
+        # ring yet: two items fill it and the third is refused.
+        assert sink.push(LiveFeedItem(payload=b"\x00", pts_us=0, capture_ts_us=0))
+        assert sink.push(LiveFeedItem(payload=b"\x01", pts_us=1, capture_ts_us=1))
+        assert not sink.push(LiveFeedItem(payload=b"\x02", pts_us=2, capture_ts_us=2)), (
+            "a full ring under fail ends the feed"
+        )
+        return None
+
+    selector = LiveFeedSelector.parse(b'{"on_overrun":"fail","params":{"ring":2}}')
+    opened = bridge_feed(selector, delivered_queue.put, runtime_overruns, open_device)
+
+    ended = delivered_queue.get(timeout=5)
+    assert isinstance(ended, LiveFeedError), f"the overrun ends the feed as an error, got {ended!r}"
+    assert "FEED_OVERRUN" in str(ended) and "seq=2" in str(ended), str(ended)
+    assert delivered_queue.get(timeout=5) is None, "nothing follows the error"
+
+    opened.handle.bind_source("media:live;synthetic", None)
+    tally = opened.handle.tally()
+    assert (tally.items, tally.bytes, tally.overruns) == (0, 0, 1), "the refused item is the one lost"
+    assert opened.handle.overruns() == 1
+    assert runtime_overruns.get() == 1, "the runtime-wide counter counts it too"
+
+
 # TEST8132: stop = close the tap — closing the feed's handle ends the stream
 # cleanly mid-capture: what the feeder took before the close is delivered,
 # nothing more is taken from its ring, and the stream ends without error.
