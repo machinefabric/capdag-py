@@ -23,10 +23,18 @@ starts many builds within milliseconds of each other). Two rules follow.
   definition another wrote under other rules.
 
 - **An entry is replaced whole.** It is written to a temporary file in the
-  folder it belongs in and renamed over the entry, so a reader sees the old
-  entry or the new one, never part of one. A temporary file is named
-  ``.<entry>.<pid>-<n>.tmp``; one a killed writer left behind is never read,
-  and ``capdag cache clear`` removes it.
+  folder it belongs in and renamed over the entry in one step, so a reader
+  finds the old entry or the new one, never part of one and never none. On
+  Unix the rename is ``rename(2)`` (``os.replace``). On Windows it is a rename
+  with POSIX semantics (``SetFileInformationByHandle`` with
+  ``FileRenameInfoEx`` and ``FILE_RENAME_FLAG_POSIX_SEMANTICS |
+  FILE_RENAME_FLAG_REPLACE_IF_EXISTS``), which hands the name to the new file
+  at once; ``os.replace`` there is ``MoveFileExW``, which deletes the old file
+  and then renames, so a reader opening the entry meanwhile is refused with
+  "Access is denied" or finds no entry. A file system with no POSIX rename
+  (FAT, some network shares) is refused with an error naming the file. A
+  temporary file is named ``.<entry>.<pid>-<n>.tmp``; one a killed writer
+  left behind is never read, and ``capdag cache clear`` removes it.
 
 An entry that is there and cannot be read, or does not parse, or is not the
 definition its path names, is corrupt: it is an error naming the file, never
@@ -167,24 +175,126 @@ def write_atomically(path: Path, data: bytes) -> None:
         raise _cache_error(f"failed to put the cache file {path} in place: {e}") from e
 
 
-def _rename_over(source: Path, target: Path) -> None:
-    """Rename ``source`` over ``target``, replacing it.
+# How many times a refused rename is asked again, and how long apart: half a
+# second in all, far longer than any reader holds an entry.
+_RENAME_ATTEMPTS = 50
+_RENAME_PAUSE = 0.01
 
-    Unix replaces the name in one step whatever else has it open. Windows
-    refuses the replacement with "access denied" while another process is
-    replacing the same entry, or reading it, at that moment; that is a peer
-    using the same definition, so the rename is asked again for a short bound,
-    after which the refusal is raised as it stands."""
+
+def _rename_over(source: Path, target: Path) -> None:
+    """Rename ``source`` over ``target``, replacing it in one step
+    (:func:`_replace`).
+
+    On Windows the rename is refused while a reader that does not share the
+    entry for deletion has it open (Python's ``open`` does not); that is a
+    peer reading the same definition, so the rename is asked again for a
+    short bound, after which the refusal is raised as it stands."""
     attempts = 0
     while True:
         try:
-            os.replace(source, target)
+            _replace(source, target)
             return
-        except PermissionError:
-            if sys.platform != "win32" or attempts >= 50:
+        except OSError as e:
+            if not _held_by_another(e) or attempts >= _RENAME_ATTEMPTS:
                 raise
             attempts += 1
-            time.sleep(0.01)
+            time.sleep(_RENAME_PAUSE)
+
+
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _CreateFileW = _kernel32.CreateFileW
+    _CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    _CreateFileW.restype = wintypes.HANDLE
+    _SetFileInformationByHandle = _kernel32.SetFileInformationByHandle
+    _SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    _SetFileInformationByHandle.restype = wintypes.BOOL
+    _CloseHandle = _kernel32.CloseHandle
+    _CloseHandle.argtypes = [wintypes.HANDLE]
+    _CloseHandle.restype = wintypes.BOOL
+
+    _INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+    _DELETE = 0x00010000
+    _FILE_SHARE_ALL = 0x1 | 0x2 | 0x4  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    _OPEN_EXISTING = 3
+    _FILE_RENAME_INFO_EX = 22  # FILE_INFO_BY_HANDLE_CLASS FileRenameInfoEx
+    _RENAME_REPLACE_IF_EXISTS = 0x1
+    _RENAME_POSIX_SEMANTICS = 0x2
+    _ERROR_ACCESS_DENIED = 5
+    _ERROR_SHARING_VIOLATION = 32
+    _ERROR_NOT_SUPPORTED = 50
+    _ERROR_INVALID_PARAMETER = 87
+
+    class _FileRenameInfo(ctypes.Structure):
+        """FILE_RENAME_INFO up to its name: the flags (a union with
+        ReplaceIfExists), the root directory, and the name's length in bytes;
+        the name follows at ``FileName``."""
+
+        _fields_ = [
+            ("Flags", wintypes.DWORD),
+            ("RootDirectory", wintypes.HANDLE),
+            ("FileNameLength", wintypes.DWORD),
+            ("FileName", wintypes.WCHAR * 1),
+        ]
+
+    def _replace(source: Path, target: Path) -> None:
+        """Rename ``source`` over ``target`` in one step: a rename with POSIX
+        semantics on a handle to ``source``, which passes the name ``target``
+        from the file it names to ``source`` at once, while other handles to
+        the replaced file go on reading it."""
+        handle = _CreateFileW(str(source), _DELETE, _FILE_SHARE_ALL, None, _OPEN_EXISTING, 0, None)
+        if handle == _INVALID_HANDLE_VALUE:
+            error = ctypes.get_last_error()
+            raise ctypes.WinError(error, f"{ctypes.FormatError(error)}: {source}")
+        try:
+            name = str(target.absolute()).encode("utf-16-le")
+            name_at = _FileRenameInfo.FileName.offset
+            # The name is followed by a terminating NUL the buffer's zeroes give.
+            size = name_at + len(name) + 2
+            buffer = ctypes.create_string_buffer(size)
+            info = _FileRenameInfo.from_buffer(buffer)
+            info.Flags = _RENAME_REPLACE_IF_EXISTS | _RENAME_POSIX_SEMANTICS
+            info.FileNameLength = len(name)
+            ctypes.memmove(ctypes.addressof(buffer) + name_at, name, len(name))
+            if _SetFileInformationByHandle(handle, _FILE_RENAME_INFO_EX, ctypes.addressof(buffer), size):
+                return
+            error = ctypes.get_last_error()
+        finally:
+            _CloseHandle(handle)
+        if error in (_ERROR_INVALID_PARAMETER, _ERROR_NOT_SUPPORTED):
+            raise OSError(
+                f"the file system holding {target} cannot replace a file in one step "
+                f"(it has no POSIX rename): keep the capdag cache on NTFS ({ctypes.FormatError(error)})"
+            )
+        raise ctypes.WinError(error, f"{ctypes.FormatError(error)}: {target}")
+
+    def _held_by_another(error: OSError) -> bool:
+        """Whether a refused rename is another program holding the entry open
+        without sharing it for deletion: "Access is denied" or a sharing
+        violation."""
+        return getattr(error, "winerror", None) in (_ERROR_ACCESS_DENIED, _ERROR_SHARING_VIOLATION)
+
+else:
+
+    def _replace(source: Path, target: Path) -> None:
+        """Rename ``source`` over ``target`` in one step: ``rename(2)``."""
+        os.replace(source, target)
+
+    def _held_by_another(error: OSError) -> bool:
+        """Never on Unix, where nothing that has a file open holds up its
+        replacement."""
+        return False
 
 
 def store_entry(path: Path, entry: Dict[str, Any], what: str) -> None:

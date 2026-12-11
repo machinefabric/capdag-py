@@ -683,9 +683,10 @@ def _stored_test_charter(registry_dir: Path, anchor: str):
 
 
 # TEST1990: many readers and writers on one cache entry at once: every read
-# finds no entry or one whole entry a writer wrote, never part of one and
-# never an error, and no temporary file is left behind. The readers read for as
-# long as any writer writes, so every write overlaps reads.
+# finds one whole entry a writer wrote, never part of one, never none and never
+# an error, and no temporary file is left behind. The entry is there before the
+# readers start, and they read for as long as any writer writes, so every
+# replacement overlaps reads.
 def test_1990_concurrent_readers_and_writers_never_see_a_torn_entry(tmp_path):
     import threading
     from capdag.fabric.registry import load_pinned_entries
@@ -702,7 +703,7 @@ def test_1990_concurrent_readers_and_writers_never_see_a_torn_entry(tmp_path):
 
     def write(cap: Cap) -> None:
         start.wait()
-        for _ in range(400):
+        for _ in range(1000):
             _store_shared(cache_dir, cap)
 
     def read() -> None:
@@ -716,6 +717,8 @@ def test_1990_concurrent_readers_and_writers_never_see_a_torn_entry(tmp_path):
             except Exception as e:  # every error is a failure this test reports
                 found.append(f"{type(e).__name__}: {e}"[:300])
                 continue
+            if not caps:
+                found.append("found no entry while it was being replaced")
             for cap in caps.values():
                 if (cap.title, cap.documentation) not in written:
                     found.append(f"read a cap no writer wrote: {cap.title[:80]}")
@@ -723,6 +726,7 @@ def test_1990_concurrent_readers_and_writers_never_see_a_torn_entry(tmp_path):
             failures.extend(found)
             reads.append(count)
 
+    _store_shared(cache_dir, variants[0])
     writers = [threading.Thread(target=write, args=(v,)) for v in variants]
     readers = [threading.Thread(target=read) for _ in range(4)]
     for t in writers + readers:
