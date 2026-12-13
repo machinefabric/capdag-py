@@ -5,6 +5,7 @@ Tests use TEST###: comments matching the Rust implementation for cross-tracking.
 """
 
 import json
+import os
 
 from capdag import cli
 
@@ -17,16 +18,25 @@ def run(capsys, *args):
 
 
 # TEST8167: `dev new <path> --lang <language>` makes the project at that path,
-# prints its directory alone on stdout, and says on stderr what to type next;
-# under --json the result is one `project` record.
+# prints its directory alone on stdout, and says on stderr what to type next —
+# into the project, its environment and capdag installed into it, its install
+# and a run of its cap, each as it is run; under --json the result is one
+# `project` record.
 def test_8167_dev_new_makes_the_project_and_says_what_next(tmp_path, capsys):
     status, out, err = run(capsys, "dev", "new", str(tmp_path / "mood"), "--lang", "python")
     assert status == 0
     assert out == f"{tmp_path / 'mood'}\n"
     assert (tmp_path / "mood").is_dir()
     assert "Made the Python cartridge 'mood'" in err
-    assert "  capdag dev install\n" in err
-    assert "capdag run mood" in err
+    unix = os.name != "nt"
+    assert err.endswith(
+        "Next:\n"
+        f"  cd {tmp_path / 'mood'}\n"
+        + ("  python3 -m venv .venv\n" if unix else "  python -m venv .venv\n")
+        + ("  .venv/bin/python -m pip install capdag\n" if unix else "  .venv\\Scripts\\python -m pip install capdag\n")
+        + "  capdag dev install\n"
+        "  echo \"I love this\" | capdag run '[in -> mood -> out]' -\n"
+    ), err
 
     status, out, err = run(capsys, "--json", "dev", "new", str(tmp_path / "tone"), "--lang", "python")
     assert status == 0
@@ -39,7 +49,18 @@ def test_8167_dev_new_makes_the_project_and_says_what_next(tmp_path, capsys):
 # --fabric error says what is wrong and what to give instead.
 def test_8168_usage_mistakes_exit_2(tmp_path, capsys):
     assert run(capsys, "resolve", "disbind-pdf")[0] == 2
-    assert run(capsys, "dev", "new", str(tmp_path / "mood"))[0] == 2
+    # No language: each is named, with the flag that gives it.
+    status, out, err = run(capsys, "dev", "new", str(tmp_path / "mood"))
+    assert status == 2
+    assert out == ""
+    assert err == (
+        "error: 4 options for the language, and nobody to ask\n"
+        "  --lang python  Python\n"
+        "  --lang rust  Rust\n"
+        "  --lang go  Go\n"
+        "  --lang swift  Swift\n"
+        "hint: give one with --lang <value>\n"
+    )
     assert run(capsys, "dev", "new", str(tmp_path / "mood"), "--lang", "cobol")[0] == 2
     assert not (tmp_path / "mood").exists()
 

@@ -13,7 +13,7 @@ and shaped as the reference capdag CLI names them::
 
     info <cap>...        a capability: title, aliases, URN; --json, its definition
     cache refresh|clear  renew or remove the local copy of the fabric
-    dev new <path> --lang <language>
+    dev new <path> [--lang <language>]
                          start a cartridge project in any vendored language
     dev install [<dir>]  install a cartridge project for local runs
     dev hash-dir <dir>   the deterministic content hash of a version directory
@@ -120,7 +120,7 @@ def _parser() -> argparse.ArgumentParser:
     dev_sub = dev_parser.add_subparsers(dest="dev_command", metavar="ACTION", required=True)
     new = dev_sub.add_parser("new", help="start a cartridge project", epilog="Examples:\n  capdag dev new sentiment --lang python", formatter_class=argparse.RawDescriptionHelpFormatter)
     new.add_argument("path", metavar="PATH", help="where to make it; its last part is the cartridge's name")
-    new.add_argument("--lang", required=True, choices=[lang.id for lang in dev.languages()], help="the language to write it in")
+    new.add_argument("--lang", choices=[lang.id for lang in dev.languages()], help="the language to write it in")
     install = dev_sub.add_parser("install", help="install a cartridge project for local runs", epilog="Examples:\n  capdag dev install ./sentiment", formatter_class=argparse.RawDescriptionHelpFormatter)
     install.add_argument("dir", nargs="?", default=".", metavar="DIR", help="the project's directory")
     hash_dir = dev_sub.add_parser("hash-dir")
@@ -163,11 +163,27 @@ def cmd_help(parser: argparse.ArgumentParser, words: List[str]) -> int:
 # ---------------------------------------------------------------------------
 
 
-def cmd_dev_new(path: Path, lang_id: str, as_json: bool) -> int:
-    lang = dev.language(lang_id)
+def cmd_dev_new(path: Path, lang_id: Optional[str], as_json: bool) -> int:
     name = path.name
     if not name:
         raise usage_error(f"'{path}' names no directory to make")
+    if lang_id is None:
+        # This command asks nothing: with no language given, it names each
+        # one and the flag that gives it, as the reference does with nobody
+        # to ask.
+        languages = dev.languages()
+        if as_json:
+            for index, choice in enumerate(languages, start=1):
+                print(json.dumps({
+                    "type": "choice", "of": "the language", "flag": "--lang ", "index": index,
+                    "value": choice.id, "label": choice.id, "detail": choice.display, "urn": None,
+                }))
+        raise usage_error(
+            f"{len(languages)} options for the language, and nobody to ask",
+            "give one with --lang <value>",
+            [f"--lang {choice.id}  {choice.display}" for choice in languages],
+        )
+    lang = dev.language(lang_id)
     parent = path.parent if str(path.parent) else Path(".")
     try:
         project_dir = dev.scaffold_cartridge(name, lang, parent)
@@ -178,11 +194,8 @@ def cmd_dev_new(path: Path, lang_id: str, as_json: bool) -> int:
         return 0
     print(f"Made the {lang.display} cartridge '{name}' at {project_dir}", file=sys.stderr)
     print("Next:", file=sys.stderr)
-    print(f"  cd {project_dir}", file=sys.stderr)
-    for step in lang.build:
-        print(f"  {step.replace(dev.STUB_PLACEHOLDER, name)}", file=sys.stderr)
-    print("  capdag dev install", file=sys.stderr)
-    print(f'  echo "I love this" | capdag run {name}', file=sys.stderr)
+    for step in dev.next_steps(lang, name, project_dir):
+        print(f"  {step}", file=sys.stderr)
     print(project_dir)
     return 0
 

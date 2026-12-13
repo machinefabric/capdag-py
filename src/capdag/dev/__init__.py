@@ -32,6 +32,7 @@ import os
 import shutil
 import stat
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -51,6 +52,7 @@ from capdag.urn.cap_urn import CapUrn
 from .stubs_generated import (
     STUB_CONTRACT_VERSION,
     STUB_LANGUAGES,
+    STUB_NEXT,
     STUB_PLACEHOLDER,
     StubFile,
     StubLanguage,
@@ -61,6 +63,8 @@ __all__ = [
     "InvalidNameError",
     "AlreadyExistsError",
     "NoEntryError",
+    "NoEnvironmentError",
+    "EntryTakenError",
     "AmbiguousEntryError",
     "NotDevError",
     "FabricConflictError",
@@ -74,6 +78,9 @@ __all__ = [
     "languages",
     "language",
     "entry_for",
+    "stub_setup",
+    "next_steps",
+    "ProjectEntry",
     "valid_cartridge_name",
     "scaffold_cartridge",
     "project_entry",
@@ -126,6 +133,30 @@ class NoEntryError(DevError):
             "Create the project with `capdag dev new`."
         )
         self.project = project
+
+
+class NoEnvironmentError(DevError):
+    """A project whose language runs on its own environment, which is not made."""
+
+    def __init__(self, project: Path, interpreter: Path, setup: List[str]):
+        super().__init__(
+            f"'{project}' has no environment to run its cartridge on: {interpreter} is not "
+            f"there. Make it in the project's directory with: {'; '.join(setup)}"
+        )
+        self.project = project
+        self.interpreter = interpreter
+        self.setup = setup
+
+
+class EntryTakenError(DevError):
+    """The place the install's launcher goes is taken by a project file."""
+
+    def __init__(self, path: Path):
+        super().__init__(
+            f"'{path}' is where `capdag dev install` writes the cartridge's entry, and the "
+            "project has a file or directory of that name: rename it"
+        )
+        self.path = path
 
 
 class AmbiguousEntryError(DevError):
@@ -230,6 +261,25 @@ def entry_for(lang: StubLanguage, name: str) -> str:
     return _render(lang.entry, name)
 
 
+def stub_setup(lang: StubLanguage) -> List[str]:
+    """The commands, run in the project before its build, that install a
+    language's runtime, as spelled on this platform."""
+    return list(lang.setup_windows if os.name == "nt" else lang.setup_unix)
+
+
+def next_steps(lang: StubLanguage, name: str, project_dir: Path) -> List[str]:
+    """What ``capdag dev new`` tells a person to run once it has made the project
+    at ``project_dir``, in order: ``cd`` into it, the language's setup for this
+    platform, its build, and the steps every language shares. Every capdag
+    prints these, and each runs as printed."""
+    return (
+        [f"cd {project_dir}"]
+        + [_render(step, name) for step in stub_setup(lang)]
+        + [_render(step, name) for step in lang.build]
+        + [_render(step, name) for step in STUB_NEXT]
+    )
+
+
 def valid_cartridge_name(name: str) -> bool:
     """Whether a name is safe as a directory, a cap alias and a media-URN
     fragment all at once."""
@@ -288,8 +338,16 @@ def _project_name(project_dir: Path) -> str:
     ``capdag dev new <path>`` creates the directory ``<path>``, its last part the
     name, and every rendered path is seeded from that name, so the directory IS
     the name. Reading it back is how ``capdag dev install`` knows what a compiled entry is called without being told.
+
+    The name is read from the directory the path RESOLVES to, not from how the
+    path is spelled: ``capdag dev new`` says ``cd <project>`` and then ``capdag dev
+    install``, whose directory is ``.``, and ``.`` (like ``src/..``) has no last
+    part of its own.
     """
-    return Path(project_dir).resolve().name
+    resolved = Path(project_dir).resolve(strict=True)
+    if not resolved.name:
+        raise NoEntryError(Path(project_dir))
+    return resolved.name
 
 
 def _entry_candidates_description(project_dir: Path) -> str:
@@ -299,25 +357,105 @@ def _entry_candidates_description(project_dir: Path) -> str:
     return ", ".join(f"{entry_for(l, name)} ({l.display})" for l in STUB_LANGUAGES)
 
 
-def project_entry(project_dir: Path) -> Path:
-    """The project's entry, discovered across every scaffoldable language.
+@dataclass(frozen=True)
+class ProjectEntry:
+    """A cartridge entry, and the interpreter it runs on when that is its
+    project's own environment's rather than whichever the platform finds."""
+
+    path: Path
+    #: The interpreter of the project's environment, for a language whose
+    #: runtime is installed into one (:attr:`StubLanguage.venv`).
+    interpreter: Optional[Path] = None
+
+    @classmethod
+    def starting_itself(cls, path: Path) -> "ProjectEntry":
+        """An entry that starts itself, as an installed one does."""
+        return cls(Path(path), None)
+
+    def command(self, *arguments: str) -> List[str]:
+        if self.interpreter is not None:
+            return [str(self.interpreter), str(self.path), *arguments]
+        # Through the launcher: a `.py` entry is run under its interpreter,
+        # since Windows cannot execute one. See `capdag.bifaci.launch`.
+        return launch.command(self.path, *arguments)
+
+
+def _environment_interpreter(venv: Path) -> Path:
+    """The interpreter of a Python environment: where ``python -m venv`` puts it
+    on this platform."""
+    if os.name == "nt":
+        return venv / "Scripts" / "python.exe"
+    return venv / "bin" / "python"
+
+
+def _environment_launcher(name: str, interpreter: Path, script: str) -> Tuple[str, str]:
+    """The entry ``capdag dev install`` writes for a cartridge that runs on its
+    project's environment: a launcher, named after the project, that starts
+    that environment's interpreter, by absolute path, on the installed copy of
+    the cartridge's own entry beside it. Answers its file name and contents.
+
+    The installed cartridge then starts the same way from any shell and from
+    any host, with no environment activated, and its ``cartridge.json`` names an
+    entry like any other.
+    """
+    if os.name == "nt":
+        # `%` starts a variable in a batch file, so a literal one is doubled.
+        interp = str(interpreter).replace("%", "%%")
+        script = script.replace("/", "\\").replace("%", "%%")
+        return (
+            f"{name}.cmd",
+            "@echo off\r\n"
+            "rem Written by `capdag dev install`: the cartridge runs on its project's environment.\r\n"
+            f'"{interp}" "%~dp0{script}" %*\r\n',
+        )
+
+    def quote(text: str) -> str:
+        return "'" + text.replace("'", "'\\''") + "'"
+
+    return (
+        name,
+        "#!/bin/sh\n"
+        "# Written by `capdag dev install`: the cartridge runs on its project's environment.\n"
+        f'exec {quote(str(interpreter))} "${{0%/*}}"/{quote(script)} "$@"\n',
+    )
+
+
+def project_entry(project_dir: Path) -> ProjectEntry:
+    """The project's entry, discovered across every scaffoldable language, with
+    the interpreter of the project's environment for a language that runs on
+    one.
 
     A project is ONE cartridge, so finding two entries is an error rather than a
     silent pick: installing whichever language happened to sort first would be a
     coin flip the developer never sees.
+
+    A language whose runtime is installed into the project's environment
+    (Python) runs on that environment's interpreter, never on whichever the
+    platform finds first: a system Python refuses a package install, and an
+    activated environment only lasts as long as the shell that activated it.
+    A project without the environment is refused, naming the commands that
+    make it.
     """
     project_dir = Path(project_dir)
     name = _project_name(project_dir)
     found = [
-        project_dir / entry_for(l, name)
+        (l, project_dir / entry_for(l, name))
         for l in STUB_LANGUAGES
         if (project_dir / entry_for(l, name)).is_file()
     ]
-    if len(found) == 1:
-        return found[0]
     if not found:
         raise NoEntryError(project_dir)
-    raise AmbiguousEntryError(project_dir, found)
+    if len(found) > 1:
+        raise AmbiguousEntryError(project_dir, [path for _, path in found])
+    lang, path = found[0]
+    if lang.venv is None:
+        return ProjectEntry(path, None)
+    interpreter = _environment_interpreter(project_dir / lang.venv)
+    if not interpreter.is_file():
+        raise NoEnvironmentError(
+            project_dir, interpreter, [_render(step, name) for step in stub_setup(lang)]
+        )
+    return ProjectEntry(path, interpreter)
 
 
 # ---------------------------------------------------------------------------
@@ -325,7 +463,7 @@ def project_entry(project_dir: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def read_entry_manifest(entry: Path) -> CapManifest:
+def read_entry_manifest(project_entry: ProjectEntry) -> CapManifest:
     """Run a cartridge entry's ``manifest`` subcommand and parse the printed
     ``CapManifest`` JSON.
 
@@ -333,12 +471,10 @@ def read_entry_manifest(entry: Path) -> CapManifest:
     lets capdag read a Rust project's manifest from Python without knowing or
     caring which language wrote it.
     """
-    entry = Path(entry)
+    entry = project_entry.path
     try:
-        # Through the launcher: a scaffolded Python cartridge is a `.py`,
-        # and Windows cannot execute one. See `capdag.bifaci.launch`.
         completed = subprocess.run(
-            launch.command(entry, "manifest"), capture_output=True, check=False
+            project_entry.command("manifest"), capture_output=True, check=False
         )
     except OSError as error:
         raise DevError(
@@ -414,6 +550,10 @@ def _copy_project_tree(src: Path, dst: Path) -> None:
             shutil.copy2(entry, target)
 
 
+def _make_executable(path: Path) -> None:
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
 def stage_dev_cartridge(
     project_dir: Path,
     manifest: CapManifest,
@@ -438,7 +578,8 @@ def stage_dev_cartridge(
     # The entry is discovered in the PROJECT, then recorded relative to the
     # install — a compiled cartridge's entry lives under its build directory
     # (target/release/<name>), and the two are the same relative path.
-    entry_path = project_entry(project_dir)
+    found = project_entry(project_dir)
+    entry_path = found.path
     relative_entry = str(entry_path.relative_to(project_dir))
 
     # Update semantics: replace the version directory wholesale so a removed
@@ -457,9 +598,25 @@ def stage_dev_cartridge(
     if not installed_entry.is_file():
         installed_entry.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(entry_path, installed_entry)
-    installed_entry.chmod(
-        installed_entry.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
-    )
+    _make_executable(installed_entry)
+
+    # An entry that runs on the project's environment is started by a launcher
+    # naming that environment's interpreter, and the install records the
+    # launcher as its entry. The interpreter is named by an absolute path, so
+    # the launcher works from any directory, and no link on the way to it is
+    # resolved: an environment is found from where its interpreter is, not
+    # from what it links to.
+    if found.interpreter is not None:
+        interpreter = Path(os.path.abspath(found.interpreter))
+        launcher, contents = _environment_launcher(
+            _project_name(project_dir), interpreter, relative_entry
+        )
+        launcher_path = version_dir / launcher
+        if launcher_path.exists() or launcher_path.is_symlink():
+            raise EntryTakenError(launcher_path)
+        launcher_path.write_bytes(contents.encode("utf-8"))
+        _make_executable(launcher_path)
+        relative_entry = launcher
 
     CartridgeJson(
         name=manifest.name,
@@ -499,7 +656,9 @@ def find_dev_cap_by_alias(
         if not (version_dir / "cartridge.json").is_file():
             continue
         cj = read_cartridge_json_from_dir(version_dir, RegistryFolder())
-        manifest = read_entry_manifest(cj.resolve_entry_point(version_dir))
+        manifest = read_entry_manifest(
+            ProjectEntry.starting_itself(cj.resolve_entry_point(version_dir))
+        )
         for group in manifest.cap_groups:
             for cap in group.caps:
                 if alias in cap.get_aliases():

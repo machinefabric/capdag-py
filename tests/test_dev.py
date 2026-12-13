@@ -7,6 +7,8 @@ import re
 import json
 import os
 import stat
+import subprocess
+import venv
 from pathlib import Path
 
 import pytest
@@ -22,13 +24,16 @@ from capdag.dev import (
     STUB_LANGUAGES,
     STUB_PLACEHOLDER,
     STUB_CONTRACT_VERSION,
+    STUB_NEXT,
     AlreadyExistsError,
     AmbiguousEntryError,
     DevError,
     FabricConflictError,
     InvalidNameError,
     NoEntryError,
+    NoEnvironmentError,
     NotDevError,
+    ProjectEntry,
     UnpublishedMediaError,
     check_media_published,
     check_no_fabric_conflict,
@@ -38,9 +43,14 @@ from capdag.dev import (
     languages,
     project_entry,
     read_entry_manifest,
+    next_steps,
     scaffold_cartridge,
     stage_dev_cartridge,
+    stub_setup,
 )
+from capdag.bifaci.cartridge_json import read_cartridge_json_from_dir
+from capdag.bifaci.charter import RegistryFolder
+from capdag.dev import _environment_interpreter
 from capdag.dev import _render  # noqa: F401 — exercised through the public API
 
 
@@ -163,7 +173,19 @@ def _write_stub_entry_with(directory: Path, name: str, cap_json: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(script, encoding="utf-8")
     path.chmod(0o755)
+    _write_fixture_environment(directory)
     return path
+
+
+def _write_fixture_environment(project: Path) -> Path:
+    """Make the project's own environment, as its setup does, without pip: the
+    stand-in entries import only the standard library. Answers its
+    interpreter."""
+    python = language("python")
+    venv.create(project / python.venv, with_pip=False, symlinks=os.name != "nt")
+    interpreter = _environment_interpreter(project / python.venv)
+    assert interpreter.is_file(), f"the environment has no interpreter at {interpreter}"
+    return interpreter
 
 
 # TEST7156: read_entry_manifest + stage_dev_cartridge + find_dev_cap_by_alias
@@ -185,6 +207,11 @@ def test_7156_dev_install_and_find_by_alias(tmp_path):
     assert str(version_dir).endswith(os.path.join("dev", "v1", "nightly", "greeter", "0.1.0"))
     assert (version_dir / "cartridge.json").is_file()
     assert (version_dir / entry_for(language("python"), "proj")).is_file()
+    # The project's environment is not copied: the installed entry is the
+    # launcher that starts it.
+    assert not (version_dir / ".venv").exists()
+    record = read_cartridge_json_from_dir(version_dir, RegistryFolder())
+    assert record.entry == ("proj.cmd" if os.name == "nt" else "proj")
 
     found = find_dev_cap_by_alias(user_dir, 1, "greet")
     assert found is not None, "the dev cap must be resolvable by its alias"
@@ -212,7 +239,7 @@ def test_12716_an_entry_manifest_with_an_invalid_definition_is_refused(tmp_path)
     with pytest.raises(DevError) as exc_info:
         read_entry_manifest(entry)
     text = str(exc_info.value)
-    for part in ["invalid cap definition", "RULE21", "greet", str(entry)]:
+    for part in ["invalid cap definition", "RULE21", "greet", str(entry.path)]:
         assert part in text, f"the refusal must say {part!r}: {text}"
     assert "cannot parse" not in text, "an invalid definition is not an unparseable manifest"
 
@@ -252,6 +279,72 @@ def test_7157_dev_install_rejects_published_manifest(tmp_path):
     assert "`capdag dev install`" in text
     assert "set registry_url to null" in text
     assert not (tmp_path / "cartridges").exists(), "nothing was staged"
+
+
+# TEST7109: a Python cartridge runs on its project's own environment. A
+# project without one is refused, naming the interpreter it lacks and the
+# commands that make it; with one, its manifest is read on that environment's
+# interpreter, and the install's entry is a launcher, named after the project,
+# that starts the cartridge on it from any directory with nothing on PATH.
+def test_7109_a_python_cartridge_runs_on_its_projects_environment(tmp_path):
+    project = tmp_path / "tagger"
+    project.mkdir()
+    _write_stub_entry(project, "tagger", "tag", 'cap:tag;in="media:enc=utf8";out="media:enc=utf8;tagged"')
+    python = language("python")
+    environment = project / python.venv
+
+    # Without the environment.
+    environment.rename(tmp_path / "aside")
+    with pytest.raises(NoEnvironmentError) as refused:
+        project_entry(project)
+    text = str(refused.value)
+    assert str(_environment_interpreter(environment)) in text, text
+    for step in stub_setup(python):
+        assert step in text, f"{step} is not named: {text}"
+    (tmp_path / "aside").rename(environment)
+
+    # With it.
+    entry = project_entry(project)
+    assert entry.interpreter == _environment_interpreter(environment)
+    manifest = read_entry_manifest(entry)
+    version_dir = stage_dev_cartridge(project, manifest, tmp_path / "cartridges", 1, 7)
+    record = read_cartridge_json_from_dir(version_dir, RegistryFolder())
+    assert record.entry == ("tagger.cmd" if os.name == "nt" else "tagger"), (
+        "the launcher, named after the project, is the entry"
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    installed = ProjectEntry.starting_itself(version_dir / record.entry)
+    env = {key: value for key, value in os.environ.items() if key in ("SYSTEMROOT", "COMSPEC")}
+    env["PATH"] = ""
+    completed = subprocess.run(
+        installed.command("manifest"), cwd=elsewhere, env=env, capture_output=True, check=False
+    )
+    assert completed.returncode == 0, completed.stderr.decode("utf-8", errors="replace")
+    assert CapManifest.from_advertised(completed.stdout).name == "tagger"
+
+
+# TEST7108: a project reached by a path with no name of its own — `.` in the
+# project's directory, as `capdag dev new` says to run `capdag dev install`, or
+# `src/..` — is the project, its name read from the directory the path
+# resolves to.
+def test_7108_a_project_reached_by_a_path_with_no_name_of_its_own_is_found(tmp_path):
+    python = language("python")
+    project = scaffold_cartridge("sentiment", python, tmp_path)
+    _write_fixture_environment(project)
+    (project / "src").mkdir()
+    for spelled in (project / ".", project / "src" / ".."):
+        entry = project_entry(spelled)
+        assert entry.path.resolve() == (project / entry_for(python, "sentiment")).resolve(), (
+            f"{spelled} finds the project's own entry"
+        )
+    here = os.getcwd()
+    os.chdir(project)
+    try:
+        entry = project_entry(Path("."))
+    finally:
+        os.chdir(here)
+    assert entry.path.name == entry_for(python, "sentiment")
 
 
 # TEST7166: a project with no cartridge entry is refused. The error names
@@ -370,6 +463,7 @@ def test_7160_vendored_stub_contract_matches_the_canonical_source():
         "vendored contract version differs from canonical — re-vendor the stubs"
     )
     assert contract["placeholder"] == STUB_PLACEHOLDER
+    assert contract["next"] == STUB_NEXT, "vendored next steps differ from canonical"
     assert len(contract["languages"]) == len(STUB_LANGUAGES), (
         "vendored language count differs from canonical — re-vendor the stubs"
     )
@@ -378,6 +472,9 @@ def test_7160_vendored_stub_contract_matches_the_canonical_source():
         spec = contract["languages"].get(vendored.id)
         assert spec is not None, f"vendored language {vendored.id} is not in the canonical contract"
         assert spec["entry"] == vendored.entry
+        assert spec["venv"] == vendored.venv
+        assert spec["setup"]["unix"] == vendored.setup_unix
+        assert spec["setup"]["windows"] == vendored.setup_windows
         assert len(spec["files"]) == len(vendored.files)
         for declared, got in zip(spec["files"], vendored.files):
             want = (stub_root / declared["source"]).read_text(encoding="utf-8")

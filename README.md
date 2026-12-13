@@ -65,7 +65,9 @@ reference. Language-neutral rules belong to the canonical specification.
 
 ```bash
 capdag dev new sentiment-tagger --lang python
-cd sentiment-tagger
+cd ./sentiment-tagger
+python3 -m venv .venv
+.venv/bin/python -m pip install capdag
 capdag dev install
 echo "I love this" | capdag run '[in -> sentiment-tagger -> out]' -
 ```
