@@ -2165,6 +2165,37 @@ def test_8128_live_feed_reference_resolves_to_unbounded_content_stream():
     assert len(handles) == 1, "the open feed registered its handle"
 
 
+# TEST7447: a request that opened a live feed says what the feed delivered:
+# its handle's tally — the reference, the items and bytes its consumer was
+# given, the items lost to overrun — is the `live_feed` meta of an `info` LOG
+# the runtime sends before the request's terminal, and reads back whole; a
+# `live_feed` entry that is not a whole tally is refused, naming what is
+# wrong, and a LOG with none carries no tally.
+def test_7447_a_request_reports_its_live_feeds_tally_before_its_terminal():
+    from capdag.bifaci.cartridge_runtime import demux_multi_stream
+    from capdag.bifaci.live_feed import LiveFeedError, LiveFeedTally, MEDIA_LIVE_SYNTHETIC
+
+    ctx, _providers, handles = _live_feed_ctx()
+    raw_queue = queue.Queue()
+    _send_live_reference(raw_queue, MessageId.new_uuid(), '{"params":{"items":5,"interval_ms":1,"item_bytes":4}}')
+    stream = demux_multi_stream(raw_queue, live_feed_ctx=ctx).recv()
+    assert not isinstance(stream, Exception), f"resolution must succeed: {stream}"
+    while True:
+        item = stream.recv()
+        if item is None:
+            break
+        assert not isinstance(item, Exception), f"items must deliver cleanly: {item}"
+
+    expected = LiveFeedTally(reference_urn=MEDIA_LIVE_SYNTHETIC, device=None, items=5, bytes=20, overruns=0)
+    assert handles[0].tally() == expected, "the five 4-byte items the consumer was given"
+    assert LiveFeedTally.from_meta({LiveFeedTally.META_KEY: expected.meta_value()}) == expected
+
+    partial = {LiveFeedTally.META_KEY: {"reference": MEDIA_LIVE_SYNTHETIC, "items": "five", "bytes": 20, "overruns": 0}}
+    with pytest.raises(LiveFeedError, match=r"live_feed\.items"):
+        LiveFeedTally.from_meta(partial)
+    assert LiveFeedTally.from_meta({}) is None, "no entry, no tally"
+
+
 # TEST8129: overrun under drop-oldest — a flooding feed with a lagging
 # consumer loses items ONLY at the capture edge, counts every loss, and
 # stamps the next delivered item with a gap marker. delivered + dropped
@@ -2306,6 +2337,39 @@ def test_7432_a_closed_feed_delivers_nothing_its_ring_still_holds():
         f"only what the feeder took before the close is delivered, got {len(delivered)} of {captured}"
     )
     assert delivered == list(range(len(delivered))), "in order from the first"
+
+
+# TEST7448: under on_overrun=fail, the item a full ring refuses is lost to the overrun that ends the feed, and is counted as one: the feed's tally and the runtime-wide counter each say one item was lost, and the stream ends with the FEED_OVERRUN error naming it.
+def test_7448_a_feed_that_fails_on_overrun_counts_the_item_it_refused():
+    import queue as _queue
+    from capdag.bifaci.live_feed import LiveFeedError, LiveFeedItem, LiveFeedSelector, _Counter, bridge_feed
+
+    delivered_queue = _queue.Queue()
+    runtime_overruns = _Counter()
+
+    def open_device(_selector, sink):
+        # The feeder starts once the device is open, so nothing drains the
+        # ring yet: two items fill it and the third is refused.
+        assert sink.push(LiveFeedItem(payload=b"\x00", pts_us=0, capture_ts_us=0))
+        assert sink.push(LiveFeedItem(payload=b"\x01", pts_us=1, capture_ts_us=1))
+        assert not sink.push(LiveFeedItem(payload=b"\x02", pts_us=2, capture_ts_us=2)), (
+            "a full ring under fail ends the feed"
+        )
+        return None
+
+    selector = LiveFeedSelector.parse(b'{"on_overrun":"fail","params":{"ring":2}}')
+    opened = bridge_feed(selector, delivered_queue.put, runtime_overruns, open_device)
+
+    ended = delivered_queue.get(timeout=5)
+    assert isinstance(ended, LiveFeedError), f"the overrun ends the feed as an error, got {ended!r}"
+    assert "FEED_OVERRUN" in str(ended) and "seq=2" in str(ended), str(ended)
+    assert delivered_queue.get(timeout=5) is None, "nothing follows the error"
+
+    opened.handle.bind_source("media:live;synthetic", None)
+    tally = opened.handle.tally()
+    assert (tally.items, tally.bytes, tally.overruns) == (0, 0, 1), "the refused item is the one lost"
+    assert opened.handle.overruns() == 1
+    assert runtime_overruns.get() == 1, "the runtime-wide counter counts it too"
 
 
 # TEST8132: stop = close the tap — closing the feed's handle ends the stream
