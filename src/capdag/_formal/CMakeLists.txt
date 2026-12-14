@@ -25,6 +25,7 @@ add_library(capdagFormal_lean SHARED
   program/modules/CapDAG-Meet.c
   program/modules/CapDAG-Query.c
   program/modules/CapDAG-Ranking.c
+  program/modules/CapDAG-Registry-Install.c
   program/modules/CapDAG-Route.c
   program/modules/CapDAG-RouteOrder.c
   program/modules/CapDAG-Run-Control.c

@@ -49,10 +49,10 @@ def _null_as_empty_string(value) -> str:
 
 
 # The schema revision of the cartridge registry this build reads
-# (schemas/cartridge-registry/v9.json): its cap groups carry each cartridge's
+# (schemas/cartridge-registry/v10.json): its cap groups carry each cartridge's
 # cap definitions exactly as its manifest declares them, including the dims
 # each was built from.
-CARTRIDGE_REGISTRY_SCHEMA_VERSION = "9.0"
+CARTRIDGE_REGISTRY_SCHEMA_VERSION = "10.0"
 
 
 @dataclass
@@ -119,31 +119,39 @@ def host_platform() -> str:
 
 class CompatStatus(str, Enum):
     """Host-compatibility status of a registry cartridge, resolved against
-    a specific host platform string. Mirrors capdag's `CompatStatus` and
-    the proto `CartridgeCompatibilityStatus`."""
+    a host's platform and the fabric manifest version it is built against.
+    Mirrors capdag's `CompatStatus` and the proto
+    `CartridgeCompatibilityStatus`."""
 
-    # The latest version has a build for this host platform — install as-is.
+    # The latest version has an installable build for this host's platform
+    # and fabric manifest — install it.
     COMPATIBLE = "compatible"
-    # The latest version has no host build, but an older version does;
+    # The latest version has no such build, but an older version does;
     # `resolved_version` names that older version. Install it, mark outdated.
     COMPATIBLE_OUTDATED = "compatible_outdated"
-    # No version has a build for this host platform. Nothing to install.
+    # No version has such a build. Nothing to install; the reason says
+    # whether the platform has no build at all or only builds for other
+    # fabric manifests, naming them.
     INCOMPATIBLE = "incompatible"
 
 
 @dataclass
 class CartridgeCompatibilityResolution:
-    """The resolved verdict the engine attaches to an available cartridge:
-    which version/package the host should install (if any) and a human
-    reason when it is not the latest-and-greatest."""
+    """The resolved verdict a host attaches to an available cartridge:
+    which version and build it installs (if any) and a human reason when it
+    is not the latest."""
 
     status: CompatStatus
     host_platform: str
-    # Newest version that has a build for this host (None when Incompatible).
-    resolved_version: Optional[str]
-    # Host-preferred installer package within `resolved_version` (None when
+    # The fabric manifest version the host is built against, which the
+    # resolved build records.
+    host_fabric_manifest_version: int
+    # Newest version that has an installable build for this host (None when
     # Incompatible).
-    resolved_package: Optional["CartridgeDistributionInfo"]
+    resolved_version: Optional[str]
+    # That version's build for this host (None when Incompatible); its
+    # primary package is what the host installs.
+    resolved_build: Optional["CartridgeBuild"]
     # Explanation, set whenever status is not Compatible.
     reason: Optional[str]
 
@@ -152,7 +160,8 @@ class CartridgeCompatibilityResolution:
 class CartridgeBuild:
     """A platform-specific build of a cartridge version.
 
-    `packages[]` lists every installer format the build ships, and is the
+    `fabric_manifest_version` is the fabric manifest version it was built
+    against. `packages[]` lists every installer format the build ships, and is the
     only field read for what installs it. ``None`` when the manifest does
     not declare it; validation refuses that by name, and an empty list too.
     The singular `package` a registry writes beside it for installed macOS
@@ -160,12 +169,19 @@ class CartridgeBuild:
 
     platform: str
     packages: Optional[List[CartridgeDistributionInfo]] = None
+    # The fabric manifest version this build was built against. A host
+    # admits a cartridge only at its own fabric manifest version, so it
+    # installs only a build recorded at that version (`resolve_for_host`).
+    # ``None`` when the manifest does not declare it; validation refuses
+    # that, and 0, naming the build.
+    fabric_manifest_version: Optional[int] = None
 
     @classmethod
     def from_dict(cls, raw: dict) -> "CartridgeBuild":
         packages_raw = raw.get("packages")
         return cls(
             platform=raw["platform"],
+            fabric_manifest_version=raw.get("fabricManifestVersion"),
             packages=(
                 None
                 if packages_raw is None
@@ -289,82 +305,111 @@ class CartridgeInfo:
     def is_signed(self) -> bool:
         return bool(self.team_id and self.signed_at)
 
-    def build_for_platform(self, platform: str) -> Optional[CartridgeBuild]:
-        version = self.versions.get(self.version)
-        if version is None:
-            return None
-        for build in version.builds:
-            if build.platform == platform:
-                return build
-        return None
-
-    def _build_for_host(self, version: str, host_platform: str) -> Optional[CartridgeBuild]:
-        """Find this cartridge's build for `host_platform` within a
-        given version, if any."""
+    def _build_for_host(
+        self, version: str, host_platform: str, host_fabric_manifest_version: int
+    ) -> Optional[CartridgeBuild]:
+        """The build of `version` a host on `host_platform` at fabric
+        manifest `host_fabric_manifest_version` installs, if that version
+        holds one: for the platform, recorded at the host's manifest, with
+        an installer package."""
         version_data = self.versions.get(version)
         if version_data is None:
             return None
         for build in version_data.builds:
-            if build.platform == host_platform:
+            if (
+                build.platform == host_platform
+                and build.fabric_manifest_version == host_fabric_manifest_version
+                and build.primary_package() is not None
+            ):
                 return build
         return None
 
-    def resolve_for_host(self, host_platform: str) -> "CartridgeCompatibilityResolution":
-        """Resolve which version/package this host should install,
-        scanning versions newest-first (`available_versions` is the
-        authoritative newest-first ordering). The newest version with a
-        host build wins:
+    def resolve_for_host(
+        self, host_platform: str, host_fabric_manifest_version: int
+    ) -> "CartridgeCompatibilityResolution":
+        """Resolve which version and build a host installs: of the versions,
+        newest first (`available_versions` is the authoritative newest-first
+        ordering), the newest holding a build for `host_platform`, recorded at
+        the host's own fabric manifest version, that carries an installer
+        package. A host admits a cartridge only at its own fabric manifest
+        version, so it never installs a build for another one. The decision
+        is the proved model's (`CapDAG.Registry.Install.resolve`):
 
-          * it IS the latest version → Compatible
+          * the version found IS the latest → Compatible
           * it is older than the latest → CompatibleOutdated
-          * no version has a host build → Incompatible
+          * none holds one → Incompatible, saying whether the platform has
+            no installable build at all or only builds for other manifests,
+            and naming those
 
-        "Latest" is `self.version`, not `available_versions[0]`. They
-        must agree; if they do not, that is a registry transformer bug,
-        and the host build found at `self.version` still classifies as
-        Compatible while any other found version classifies as
-        CompatibleOutdated. We do not paper over a `self.version` with
-        no host build by silently calling it latest.
+        "Latest" is `self.version`, not `available_versions[0]`. A build
+        that records no fabric manifest is read as built for 0, a version no
+        host is built against: validation refuses such a build in a
+        manifest, so it reaches no host.
         """
-        latest = self.version
+        from capdag import _formal
 
-        for ver in self.available_versions:
-            build = self._build_for_host(ver, host_platform)
+        listed = [
+            _formal.Listed(
+                ver,
+                [
+                    _formal.Build(
+                        build.platform,
+                        build.fabric_manifest_version or 0,
+                        build.primary_package() is not None,
+                    )
+                    for build in self.versions[ver].builds
+                ],
+            )
+            for ver in self.available_versions
+            if ver in self.versions
+        ]
+        latest = self.version
+        choice = _formal.resolve(latest, listed, host_platform, host_fabric_manifest_version)
+
+        def resolved(status: CompatStatus, version: str, reason: Optional[str]):
+            build = self._build_for_host(version, host_platform, host_fabric_manifest_version)
             if build is None:
-                continue
-            # primary_package() returns None only when the build declares no
-            # packages or an empty list. That is a malformed registry build;
-            # skip it rather than resolve to a version the host cannot
-            # actually download, and keep scanning older versions.
-            pkg = build.primary_package()
-            if pkg is None:
-                continue
-            if ver == latest:
-                return CartridgeCompatibilityResolution(
-                    status=CompatStatus.COMPATIBLE,
-                    host_platform=host_platform,
-                    resolved_version=ver,
-                    resolved_package=pkg,
-                    reason=None,
+                raise AssertionError(
+                    f"the install model chose {self.id} v{version}, which holds no installable "
+                    f"{host_platform} build for fabric manifest {host_fabric_manifest_version}"
                 )
             return CartridgeCompatibilityResolution(
-                status=CompatStatus.COMPATIBLE_OUTDATED,
+                status=status,
                 host_platform=host_platform,
-                resolved_version=ver,
-                resolved_package=pkg,
-                reason=(
-                    f"Latest {latest} has no {host_platform} build; "
-                    f"newest compatible is {ver}"
-                ),
+                host_fabric_manifest_version=host_fabric_manifest_version,
+                resolved_version=version,
+                resolved_build=build,
+                reason=reason,
             )
 
-        return CartridgeCompatibilityResolution(
-            status=CompatStatus.INCOMPATIBLE,
-            host_platform=host_platform,
-            resolved_version=None,
-            resolved_package=None,
-            reason=f"No installable {host_platform} build available in any version",
-        )
+        def nothing(reason: str):
+            return CartridgeCompatibilityResolution(
+                status=CompatStatus.INCOMPATIBLE,
+                host_platform=host_platform,
+                host_fabric_manifest_version=host_fabric_manifest_version,
+                resolved_version=None,
+                resolved_build=None,
+                reason=reason,
+            )
+
+        if isinstance(choice, _formal.ChoiceCurrent):
+            return resolved(CompatStatus.COMPATIBLE, choice.version, None)
+        if isinstance(choice, _formal.ChoiceOutdated):
+            return resolved(
+                CompatStatus.COMPATIBLE_OUTDATED,
+                choice.version,
+                f"Latest {latest} has no {host_platform} build for fabric manifest "
+                f"{host_fabric_manifest_version}; newest for it is {choice.version}",
+            )
+        if isinstance(choice, _formal.ChoiceNoPlatform):
+            return nothing(f"No installable {host_platform} build of {self.id} in any version")
+        if isinstance(choice, _formal.ChoiceOtherManifests):
+            manifests = ", ".join(str(m) for m in choice.manifests)
+            return nothing(
+                f"No installable {host_platform} build of {self.id} for fabric manifest "
+                f"{host_fabric_manifest_version}; its builds are for manifest {manifests}"
+            )
+        raise AssertionError(f"the model's Choice has four constructors, not {choice!r}")
 
     def available_platforms(self) -> List[str]:
         platforms = sorted(
@@ -486,7 +531,7 @@ class CartridgeRegistryChannels:
 # Cartridge registry regime version this implementation speaks: the
 # {registry_version} its charter's manifest location is filled with. Any other
 # registryVersion is rejected.
-CARTRIDGE_REGISTRY_VERSION = 5
+CARTRIDGE_REGISTRY_VERSION = 6
 
 
 @dataclass
@@ -609,6 +654,22 @@ class CartridgeRepoServer:
                     f"Cartridge {cartridge_id} ({channel.value}) v{version}: build[{index}] missing platform"
                 )
             where = f"Cartridge {cartridge_id} ({channel.value}) v{version}: build[{index}] ({build.platform})"
+            if build.fabric_manifest_version is None:
+                raise CartridgeRepoError(f"{where} declares no `fabricManifestVersion`")
+            if (
+                not isinstance(build.fabric_manifest_version, int)
+                or isinstance(build.fabric_manifest_version, bool)
+                or build.fabric_manifest_version < 0
+            ):
+                raise CartridgeRepoError(
+                    f"{where} declares `fabricManifestVersion` {build.fabric_manifest_version!r}, "
+                    "which is not a manifest version"
+                )
+            if build.fabric_manifest_version == 0:
+                raise CartridgeRepoError(
+                    f"{where} records fabric manifest 0, which names no manifest; a build is "
+                    "built against manifest 1 or later"
+                )
             if build.packages is None:
                 raise CartridgeRepoError(f"{where} declares no `packages`")
             if not build.packages:

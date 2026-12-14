@@ -43,6 +43,7 @@ def _make_version_data(pkg_name: str = "test-1.0.0.pkg") -> CartridgeVersionData
         builds=[
             CartridgeBuild(
                 platform="darwin-arm64",
+                fabric_manifest_version=23,
                 packages=[
                     CartridgeDistributionInfo(
                         name=pkg_name,
@@ -186,16 +187,6 @@ def test_321_cartridge_info_is_signed():
     cartridge.team_id = "TEAM123"
     cartridge.signed_at = ""
     assert not cartridge.is_signed()
-
-
-# TEST322: build_for_platform returns the matching build for the latest
-# version, None for an unknown platform.
-def test_322_cartridge_info_build_for_platform():
-    cartridge = _make_cartridge_info()
-    build = cartridge.build_for_platform("darwin-arm64")
-    assert build is not None
-    assert build.primary_package().name == "testcartridge-1.0.0.pkg"
-    assert cartridge.build_for_platform("linux-amd64") is None
 
 
 # ---------------------------------------------------------------------------
@@ -810,6 +801,7 @@ def test_7400_a_build_without_packages_is_refused_whatever_package_it_carries():
     only_package = _version_with_build(
         {
             "platform": "linux-x86_64",
+            "fabricManifestVersion": 23,
             "package": {"name": "c-1.2.3.deb", "url": "https://x/c-1.2.3.deb", "sha256": "aa", "size": 1},
         }
     )
@@ -825,6 +817,7 @@ def test_7401_a_build_with_empty_packages_is_refused():
     empty = _version_with_build(
         {
             "platform": "darwin-arm64",
+            "fabricManifestVersion": 23,
             "packages": [],
             "package": {"name": "c-1.2.3.pkg", "url": "https://x/c-1.2.3.pkg", "sha256": "aa", "size": 1},
         }
@@ -840,6 +833,7 @@ def test_7402_a_build_with_packages_and_package_uses_packages():
     both = _version_with_build(
         {
             "platform": "linux-x86_64",
+            "fabricManifestVersion": 23,
             "package": {"name": "legacy.deb", "url": "https://x/legacy.deb", "sha256": "dead", "size": 1},
             "packages": [
                 {"name": "c.rpm", "url": "https://x/c.rpm", "sha256": "a", "size": 2, "format": "rpm"},
@@ -856,6 +850,7 @@ def test_7403_a_package_without_format_is_refused():
     no_format = _version_with_build(
         {
             "platform": "linux-x86_64",
+            "fabricManifestVersion": 23,
             "packages": [{"name": "c.deb", "url": "https://x/c.deb", "sha256": "a", "size": 1}],
         }
     )
@@ -865,11 +860,13 @@ def test_7403_a_package_without_format_is_refused():
     assert str(refused.value) == "Cartridge pdfcartridge (release) v1.2.3: build[0] (linux-x86_64) package[0] declares no `format`"
 
 
-def _build_for_platform_with_format(platform: str, fmt: str, pkg_name: str) -> CartridgeBuild:
-    """One platform build carrying a single native-format package, so a
-    resolution test can assert exactly which package the host gets."""
+def _build_for_platform_with_format(platform: str, fmt: str, pkg_name: str, manifest: int) -> CartridgeBuild:
+    """One platform build for fabric manifest `manifest` carrying a single
+    native-format package, so a resolution test can assert exactly which
+    package the host gets."""
     return CartridgeBuild(
         platform=platform,
+        fabric_manifest_version=manifest,
         packages=[
             CartridgeDistributionInfo(
                 name=pkg_name,
@@ -886,7 +883,7 @@ def _cartridge_with_versions(id, versions):
     """Construct a cartridge whose versions/platform-builds are fully
     specified by the caller. `versions` is given newest-first; `version`
     (the latest field) is set to the first entry. Each version lists the
-    (platform, format, pkg_name) builds it ships."""
+    (platform, format, pkg_name, fabric manifest) builds it ships."""
     version_map = {}
     available = []
     for ver, builds in versions:
@@ -895,7 +892,7 @@ def _cartridge_with_versions(id, versions):
             release_date="2026-02-07",
             changelog=[],
             min_app_version="",
-            builds=[_build_for_platform_with_format(p, f, n) for (p, f, n) in builds],
+            builds=[_build_for_platform_with_format(p, f, n, m) for (p, f, n, m) in builds],
         )
     latest = versions[0][0] if versions else ""
     return CartridgeInfo(
@@ -915,15 +912,15 @@ def test_1849_resolve_for_host_compatible_latest():
     cartridge = _cartridge_with_versions(
         "c",
         [
-            ("1.2.0", [("darwin-arm64", "pkg", "c-1.2.0.pkg"), ("linux-x86_64", "deb", "c-1.2.0.deb")]),
-            ("1.1.0", [("darwin-arm64", "pkg", "c-1.1.0.pkg")]),
+            ("1.2.0", [("darwin-arm64", "pkg", "c-1.2.0.pkg", 23), ("linux-x86_64", "deb", "c-1.2.0.deb", 23)]),
+            ("1.1.0", [("darwin-arm64", "pkg", "c-1.1.0.pkg", 23)]),
         ],
     )
-    r = cartridge.resolve_for_host("linux-x86_64")
+    r = cartridge.resolve_for_host("linux-x86_64", 23)
     assert r.status == CompatStatus.COMPATIBLE
     assert r.resolved_version == "1.2.0"
-    assert r.resolved_package.name == "c-1.2.0.deb"
-    assert r.resolved_package.format == "deb"
+    assert r.resolved_build.primary_package().name == "c-1.2.0.deb"
+    assert r.resolved_build.primary_package().format == "deb"
     assert r.reason is None, "Compatible carries no reason"
     assert r.host_platform == "linux-x86_64"
 
@@ -933,16 +930,16 @@ def test_1850_resolve_for_host_compatible_outdated():
     cartridge = _cartridge_with_versions(
         "c",
         [
-            ("1.3.0", [("darwin-arm64", "pkg", "c-1.3.0.pkg")]),
-            ("1.2.0", [("darwin-arm64", "pkg", "c-1.2.0.pkg"), ("linux-x86_64", "deb", "c-1.2.0.deb")]),
-            ("1.1.0", [("linux-x86_64", "deb", "c-1.1.0.deb")]),
+            ("1.3.0", [("darwin-arm64", "pkg", "c-1.3.0.pkg", 23)]),
+            ("1.2.0", [("darwin-arm64", "pkg", "c-1.2.0.pkg", 23), ("linux-x86_64", "deb", "c-1.2.0.deb", 23)]),
+            ("1.1.0", [("linux-x86_64", "deb", "c-1.1.0.deb", 23)]),
         ],
     )
-    r = cartridge.resolve_for_host("linux-x86_64")
+    r = cartridge.resolve_for_host("linux-x86_64", 23)
     assert r.status == CompatStatus.COMPATIBLE_OUTDATED
     # Newest-with-host-build is 1.2.0, NOT the oldest 1.1.0 that also has it.
     assert r.resolved_version == "1.2.0"
-    assert r.resolved_package.name == "c-1.2.0.deb"
+    assert r.resolved_build.primary_package().name == "c-1.2.0.deb"
     assert r.reason is not None
     assert "1.3.0" in r.reason, f"reason names the latest: {r.reason}"
     assert "1.2.0" in r.reason, f"reason names the resolved: {r.reason}"
@@ -953,35 +950,116 @@ def test_1851_resolve_for_host_incompatible():
     cartridge = _cartridge_with_versions(
         "c",
         [
-            ("1.2.0", [("darwin-arm64", "pkg", "c-1.2.0.pkg")]),
-            ("1.1.0", [("darwin-arm64", "pkg", "c-1.1.0.pkg")]),
+            ("1.2.0", [("darwin-arm64", "pkg", "c-1.2.0.pkg", 23)]),
+            ("1.1.0", [("darwin-arm64", "pkg", "c-1.1.0.pkg", 23)]),
         ],
     )
-    r = cartridge.resolve_for_host("windows-x86_64")
+    r = cartridge.resolve_for_host("windows-x86_64", 23)
     assert r.status == CompatStatus.INCOMPATIBLE
     assert r.resolved_version is None
-    assert r.resolved_package is None
+    assert r.resolved_build is None
     assert "windows-x86_64" in r.reason
 
 
-# TEST1852: a host build whose packages[] is empty AND has no legacy `package` ships no installer; resolution must SKIP it (not resolve to an un-downloadable version) and fall through to an older usable version.
+# TEST1852: a host build whose packages[] is empty ships no installer; resolution must SKIP it (not resolve to an un-downloadable version) and fall through to an older usable version.
 def test_1852_resolve_for_host_skips_build_with_no_installer():
     cartridge = _cartridge_with_versions(
         "c",
         [
-            ("2.0.0", [("linux-x86_64", "deb", "c-2.0.0.deb")]),
-            ("1.0.0", [("linux-x86_64", "deb", "c-1.0.0.deb")]),
+            ("2.0.0", [("linux-x86_64", "deb", "c-2.0.0.deb", 23)]),
+            ("1.0.0", [("linux-x86_64", "deb", "c-1.0.0.deb", 23)]),
         ],
     )
     # Make 2.0.0's linux build ship nothing installable.
     v2 = cartridge.versions["2.0.0"]
     v2.builds[0].packages = []
 
-    r = cartridge.resolve_for_host("linux-x86_64")
+    r = cartridge.resolve_for_host("linux-x86_64", 23)
     # 2.0.0 is skipped (no installer); newest USABLE host build is 1.0.0.
     assert r.status == CompatStatus.COMPATIBLE_OUTDATED
     assert r.resolved_version == "1.0.0"
-    assert r.resolved_package.name == "c-1.0.0.deb"
+    assert r.resolved_build.primary_package().name == "c-1.0.0.deb"
+
+
+# TEST7406: a host installs only a build for its own fabric manifest: the newest version built for another manifest is passed over for an older one built for the host's, and a host at the newer manifest takes the newest. A host never installs what it would refuse to attach.
+def test_7406_resolve_for_host_passes_over_a_build_for_another_fabric_manifest():
+    cartridge = _cartridge_with_versions(
+        "pdfcartridge",
+        [
+            (
+                "1.406.0",
+                [
+                    ("linux-x86_64", "deb", "pdfcartridge-1.406.0.deb", 23),
+                    ("darwin-arm64", "pkg", "pdfcartridge-1.406.0.pkg", 23),
+                ],
+            ),
+            (
+                "1.405.1007",
+                [
+                    ("linux-x86_64", "deb", "pdfcartridge-1.405.1007.deb", 21),
+                    ("darwin-arm64", "pkg", "pdfcartridge-1.405.1007.pkg", 21),
+                ],
+            ),
+        ],
+    )
+    old_host = cartridge.resolve_for_host("linux-x86_64", 21)
+    assert old_host.status == CompatStatus.COMPATIBLE_OUTDATED
+    assert old_host.resolved_version == "1.405.1007"
+    assert old_host.resolved_build.fabric_manifest_version == 21
+    assert old_host.resolved_build.primary_package().name == "pdfcartridge-1.405.1007.deb"
+    assert old_host.reason == (
+        "Latest 1.406.0 has no linux-x86_64 build for fabric manifest 21; newest for it is 1.405.1007"
+    )
+
+    new_host = cartridge.resolve_for_host("linux-x86_64", 23)
+    assert new_host.status == CompatStatus.COMPATIBLE
+    assert new_host.resolved_version == "1.406.0"
+    assert new_host.resolved_build.fabric_manifest_version == 23
+
+
+# TEST7407: when the platform's builds are all for other fabric manifests, nothing is installed and the reason names the host's manifest and the ones there are, each once, in the order the versions list them; a platform with no build says so.
+def test_7407_resolve_for_host_installs_nothing_built_for_another_manifest():
+    cartridge = _cartridge_with_versions(
+        "pdfcartridge",
+        [
+            ("1.406.0", [("linux-x86_64", "deb", "pdfcartridge-1.406.0.deb", 23)]),
+            ("1.405.1007", [("linux-x86_64", "deb", "pdfcartridge-1.405.1007.deb", 21)]),
+            ("1.404.1005", [("linux-x86_64", "deb", "pdfcartridge-1.404.1005.deb", 21)]),
+        ],
+    )
+    r = cartridge.resolve_for_host("linux-x86_64", 22)
+    assert r.status == CompatStatus.INCOMPATIBLE
+    assert r.resolved_version is None
+    assert r.resolved_build is None
+    assert r.reason == (
+        "No installable linux-x86_64 build of pdfcartridge for fabric manifest 22; "
+        "its builds are for manifest 23, 21"
+    )
+
+    none = cartridge.resolve_for_host("windows-x86_64", 23)
+    assert none.status == CompatStatus.INCOMPATIBLE
+    assert none.reason == "No installable windows-x86_64 build of pdfcartridge in any version"
+
+
+# TEST7408: a build that records no fabric manifest, or manifest 0, is refused, naming the cartridge, the version, the build and its platform.
+def test_7408_a_build_without_a_fabric_manifest_is_refused():
+    package = {"name": "c-1.2.3.deb", "url": "https://x/c-1.2.3.deb", "sha256": "aa", "size": 1, "format": "deb"}
+    absent = _version_with_build({"platform": "linux-x86_64", "packages": [package]})
+    assert absent.builds[0].fabric_manifest_version is None, "an absent fabricManifestVersion is read as absent"
+    with pytest.raises(CartridgeRepoError) as refused:
+        CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", absent)
+    assert str(refused.value) == (
+        "Cartridge pdfcartridge (release) v1.2.3: build[0] (linux-x86_64) declares no `fabricManifestVersion`"
+    )
+
+    zero = _version_with_build({"platform": "linux-x86_64", "fabricManifestVersion": 0, "packages": [package]})
+    with pytest.raises(CartridgeRepoError) as refused:
+        CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", zero)
+    assert "build[0] (linux-x86_64) records fabric manifest 0" in str(refused.value)
+
+    recorded = _version_with_build({"platform": "linux-x86_64", "fabricManifestVersion": 23, "packages": [package]})
+    assert recorded.builds[0].fabric_manifest_version == 23
+    CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", recorded)
 
 
 # TEST1853: host_platform() returns a normalized {os}-{arch} string with arch aarch64 mapped to arm64 — the exact form the registry uses.
