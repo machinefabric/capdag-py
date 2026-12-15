@@ -1278,9 +1278,18 @@ def test_352_file_permission_denied_clear_error(tmp_path):
 
     cli_args = [str(test_file)]
     from capdag.bifaci.cartridge_runtime import RuntimeError as _Rt
+    from tests.file_modes import with_file_modes_enforced
     try:
+        # Root reads past a file's mode, so the read runs where the mode binds
+        # whoever the suite runs as.
         with pytest.raises(_Rt) as exc_info:
-            cli_extract_value(runtime, cap, cli_args)
+            with_file_modes_enforced(
+                lambda: cli_extract_value(runtime, cap, cli_args)
+            )
+        assert isinstance(exc_info.value.__context__, PermissionError), (
+            f"Error should be the read's permission denial: "
+            f"{exc_info.value!r} from {exc_info.value.__context__!r}"
+        )
         err = str(exc_info.value)
         assert "test352_noperm.txt" in err, "Error should mention the file"
     finally:
