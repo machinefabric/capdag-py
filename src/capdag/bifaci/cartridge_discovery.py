@@ -237,6 +237,9 @@ class DiscoveredCartridgeDirectory:
     dispatch."""
 
     entry_point: Path
+    #: The interpreter its dev install recorded for a script entry
+    #: (``CartridgeJson.interpreter``); ``None`` for none.
+    interpreter: Optional[Path]
     version_dir: Path
     id: str
     channel: CartridgeChannel
@@ -325,13 +328,15 @@ def _with_stderr(message: str, tail: _StderrTail) -> str:
     )
 
 
-def probe_cartridge_cap_groups(path: Path) -> List[Any]:
+def probe_cartridge_cap_groups(path: Path, interpreter: Optional[Path]) -> List[Any]:
     """Probe a cartridge binary for its capability surface.
 
     Spawns the binary, performs the bifaci HELLO handshake, parses the
     manifest, returns its full ``cap_groups``, then kills the process. A
     binary that fails to spawn, fails HELLO, or returns an unparseable
     manifest raises — the caller surfaces it as ``HANDSHAKE_FAILED``.
+    ``interpreter`` is the one its install recorded for a script entry, so the
+    probe starts the cartridge as its host will.
     """
     try:
         # Through the launcher, because a dev cartridge's entry may be a
@@ -340,7 +345,7 @@ def probe_cartridge_cap_groups(path: Path) -> List[Any]:
         # stream. It is drained, and its end quoted if the probe fails
         # (mirrors the reference's `launch::drain_stderr_tail`).
         child = subprocess.Popen(
-            launch.command(path),
+            launch.command(path, interpreter),
             env=cartridge_log.child_env(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -614,6 +619,7 @@ def _scan_channel_root(
             discovered.append(
                 DiscoveredCartridgeDirectory(
                     entry_point=cj.resolve_entry_point(version_dir),
+                    interpreter=cj.interpreter_path(),
                     version_dir=version_dir,
                     id=cj.name,
                     channel=cj_channel,
@@ -629,7 +635,7 @@ def _scan_channel_root(
 
         entry_point = cj.resolve_entry_point(version_dir)
         try:
-            cap_groups = probe_cartridge_cap_groups(entry_point)
+            cap_groups = probe_cartridge_cap_groups(entry_point, cj.interpreter_path())
         except Exception as e:
             logger.error(
                 "Failed to probe cartridge entry point (%s) — surfacing as incompatible: %s",
@@ -655,6 +661,7 @@ def _scan_channel_root(
         discovered.append(
             DiscoveredCartridgeDirectory(
                 entry_point=entry_point,
+                interpreter=cj.interpreter_path(),
                 version_dir=version_dir,
                 id=cj.name,
                 channel=cj_channel,

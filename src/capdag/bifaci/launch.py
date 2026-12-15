@@ -44,17 +44,29 @@ def executable_suffix() -> str:
     return ".exe" if os.name == "nt" else ""
 
 
-def launcher(entry: str | Path) -> list[str]:
+def script_interpreter(entry: str | Path) -> str | None:
+    """The interpreter a SCRIPT entry's extension names (``python3`` for a
+    ``.py``), or ``None`` for an entry that is a program itself."""
+    return INTERPRETERS.get(Path(entry).suffix.lower())
+
+
+def launcher(entry: str | Path, interpreter: str | Path | None) -> list[str]:
     """The command that runs ``entry``, without the entry's own arguments.
 
     A compiled entry runs itself, so the command is one word. A script entry
-    runs under the interpreter its extension names, so it is two.
+    runs under ``interpreter`` when one is given: the absolute path its install
+    recorded (``CartridgeJson.interpreter``), which is how a Python cartridge
+    whose runtime is in its project's venv runs from any shell and under any
+    host. With none, it runs under the interpreter its extension names, found
+    on PATH.
     """
     entry = Path(entry)
-    interpreter = INTERPRETERS.get(entry.suffix.lower())
-    if interpreter is None:
+    named = script_interpreter(entry)
+    if named is None:
         return [str(entry)]
-    if os.name == "nt" and interpreter == "python3":
+    if interpreter is not None:
+        return [str(interpreter), str(entry)]
+    if os.name == "nt" and named == "python3":
         # `python3` is the name everywhere except a Windows install, which
         # ships `python.exe` and no `python3.exe`. This interpreter is the last
         # answer rather than the first: a cartridge is a separate process on
@@ -64,9 +76,22 @@ def launcher(entry: str | Path) -> list[str]:
             if shutil.which(candidate):
                 return [candidate, str(entry)]
         return [sys.executable, str(entry)]
-    return [interpreter, str(entry)]
+    return [named, str(entry)]
 
 
-def command(entry: str | Path, *arguments: str) -> list[str]:
-    """The full argument list that runs a cartridge entry."""
-    return [*launcher(entry), *arguments]
+def path_interpreter(entry: str | Path) -> Path | None:
+    """The absolute path of the interpreter a script entry runs under when its
+    install recorded none, as PATH resolves it. ``None`` for a compiled entry,
+    and for a script whose interpreter no PATH directory holds."""
+    argv = launcher(entry, None)
+    if len(argv) == 1:
+        return None
+    found = shutil.which(argv[0])
+    return Path(found).absolute() if found else None
+
+
+def command(entry: str | Path, interpreter: str | Path | None, *arguments: str) -> list[str]:
+    """The full argument list that runs a cartridge entry, under the
+    interpreter its install recorded when it is a script (see
+    :func:`launcher`)."""
+    return [*launcher(entry, interpreter), *arguments]

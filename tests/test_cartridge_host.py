@@ -1363,7 +1363,7 @@ def test_7425_two_artifacts_of_one_identity_on_a_host_are_both_left_unattached(t
 
     def register(directory, name):
         host.register_cartridge_dir(
-            str(directory / name), str(directory), name, CartridgeChannel.RELEASE, None, "1.0.0", caps, None,
+            str(directory / name), None, str(directory), name, CartridgeChannel.RELEASE, None, "1.0.0", caps, None,
         )
 
     def inventory():
@@ -1748,6 +1748,7 @@ def test_1871_sync_roster_adds_and_removes_registered_dir_live(tmp_path):
         handle.sync_roster([
             RegisteredDirSpec(
                 entry_point=str(entry),
+                interpreter=None,
                 version_dir=str(tmp_path),
                 id="latejoiner",
                 channel=CartridgeChannel.RELEASE,
@@ -1815,6 +1816,7 @@ def test_7089_hello_failed_stays_in_inventory_with_error(tmp_path):
     host = _policed_host()
     host.register_cartridge_dir(
         str(entry),
+        None,
         str(tmp_path),
         "stalecart",
         CartridgeChannel.RELEASE,
@@ -1975,6 +1977,7 @@ def _start_bundled(directory, recorded):
     host = _policed_host()
     host.register_cartridge_dir(
         str(entry),
+        None,
         str(directory),
         "cart",
         CartridgeChannel.RELEASE,
@@ -2069,6 +2072,7 @@ def _retire_fixture(tmp_path):
     host = _policed_host()
     host.register_cartridge_dir(
         str(entry),
+        None,
         str(tmp_path),
         "retiring",
         CartridgeChannel.RELEASE,
@@ -2140,6 +2144,7 @@ def test_1947_roster_flap_cancels_retirement_instead_of_respawning(tmp_path):
     host, entry = _retire_fixture(tmp_path)
     spec = RegisteredDirSpec(
         entry_point=str(entry),
+        interpreter=None,
         version_dir=str(tmp_path),
         id="retiring",
         channel=CartridgeChannel.RELEASE,

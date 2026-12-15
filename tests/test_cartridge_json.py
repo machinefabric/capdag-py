@@ -3,6 +3,8 @@
 Tests use TEST###: comments matching the Rust implementation for cross-tracking.
 """
 
+import pytest
+
 from capdag.bifaci.cartridge_json import format_rfc3339_utc, install_timestamp_now
 
 
@@ -66,3 +68,53 @@ def test_1514_install_source_vocabulary_tolerance():
     assert unknown.installed_from == "quantum_courier"
     assert unknown.installed_from != CartridgeInstallSource.BUNDLE
     assert unknown.to_dict()["installed_from"] == "quantum_courier"
+
+
+# TEST7452: the interpreter a dev install records is held to what it is: an
+# absolute path to an interpreter that is there, in a dev install. One that is
+# gone says to install again; a relative one, or one in a registry's install
+# (whose entry is the program its registry signed), is refused, naming the
+# field.
+def test_7452_a_recorded_interpreter_is_held_to_a_dev_install_and_an_absolute_path_that_is_there(tmp_path):
+    from capdag.bifaci.cartridge_json import (
+        CartridgeInstallSource,
+        CartridgeJson,
+        CartridgeJsonInterpreterMissing,
+        CartridgeJsonInterpreterNotAbsolute,
+        CartridgeJsonInterpreterNotDev,
+        read_cartridge_json_from_dir,
+    )
+    from capdag.bifaci.charter import Charter, RegistryFolder, RegistryKind
+
+    entry = tmp_path / "cartridge.py"
+    entry.write_text("print('manifest')\n", encoding="utf-8")
+    entry.chmod(0o755)
+    interpreter = tmp_path / "python"
+    interpreter.write_text("#!/bin/sh\n", encoding="utf-8")
+    anchor = "https://cartridges.machinefabric.com"
+    registry = RegistryFolder(charter=Charter(
+        format="charter-1", anchor=anchor, kind=RegistryKind.CARTRIDGES, slug="machinefabric",
+        environment="prod", locations={}, issued_at=0, not_after=None,
+    ))
+
+    def write(recorded, registry_url=None):
+        CartridgeJson(
+            name="tagger", version="0.1.0", channel="nightly", registry_url=registry_url,
+            entry="cartridge.py", installed_at="2026-12-15T00:00:00Z",
+            installed_from=CartridgeInstallSource.DEV, interpreter=recorded,
+        ).write_to_dir(tmp_path)
+
+    write(str(interpreter))
+    assert read_cartridge_json_from_dir(tmp_path, RegistryFolder()).interpreter_path() == interpreter
+
+    write("python3")
+    with pytest.raises(CartridgeJsonInterpreterNotAbsolute):
+        read_cartridge_json_from_dir(tmp_path, RegistryFolder())
+
+    write(str(tmp_path / "gone" / "python"))
+    with pytest.raises(CartridgeJsonInterpreterMissing, match="capdag dev install"):
+        read_cartridge_json_from_dir(tmp_path, RegistryFolder())
+
+    write(str(interpreter), registry_url=anchor)
+    with pytest.raises(CartridgeJsonInterpreterNotDev):
+        read_cartridge_json_from_dir(tmp_path, registry)

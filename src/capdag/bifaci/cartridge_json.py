@@ -110,6 +110,15 @@ class CartridgeJson:
     #: 0 (absent on wire) means the cartridge predates the fabric registry's
     #: versioning protocol. >= 1 means built against manifest version N.
     fabric_manifest_version: int = field(default=0)
+    #: The interpreter that runs a script entry, as an absolute path.
+    #: ``capdag dev install`` records it for a script cartridge: the
+    #: interpreter of the project's own venv (``.venv``), else the one PATH
+    #: held when it read the cartridge's manifest. It is the interpreter that
+    #: has the cartridge's runtime installed, so every host starts the entry
+    #: under it (:func:`capdag.bifaci.launch.launcher`), from any shell and
+    #: under any app. Only a dev install records one; ``None`` means the entry
+    #: is a program itself.
+    interpreter: Optional[str] = field(default=None)
 
     def __post_init__(self) -> None:
         if self.channel not in ("release", "nightly"):
@@ -147,6 +156,8 @@ class CartridgeJson:
             d["package_size"] = self.package_size
         if self.fabric_manifest_version:
             d["fabric_manifest_version"] = self.fabric_manifest_version
+        if self.interpreter is not None:
+            d["interpreter"] = self.interpreter
         return d
 
     @classmethod
@@ -188,11 +199,16 @@ class CartridgeJson:
             package_sha256=d.get("package_sha256", ""),
             package_size=d.get("package_size", 0),
             fabric_manifest_version=d.get("fabric_manifest_version", 0),
+            interpreter=d.get("interpreter"),
         )
 
     def resolve_entry_point(self, version_dir: Path) -> Path:
         """Resolve the absolute path to the entry point binary."""
         return version_dir / self.entry
+
+    def interpreter_path(self) -> Optional[Path]:
+        """The interpreter the entry runs under, when the install recorded one."""
+        return Path(self.interpreter) if self.interpreter is not None else None
 
     def write_to_dir(self, version_dir: Path) -> None:
         """Write this ``cartridge.json`` to a version directory.
@@ -261,6 +277,35 @@ class CartridgeJsonWriteError(CartridgeJsonError):
         self.cause = cause
 
 
+class CartridgeJsonInterpreterNotDev(CartridgeJsonError):
+    """An interpreter is recorded by a dev install alone: a published
+    cartridge's entry is what its registry signed, and runs as itself."""
+    def __init__(self, path: Path, interpreter: str, registry_url: str):
+        super().__init__(
+            f"cartridge.json at {path}: interpreter '{interpreter}' is recorded, but only a dev "
+            f"install records one, and this one names the registry {registry_url}"
+        )
+        self.path = path
+        self.interpreter = interpreter
+
+
+class CartridgeJsonInterpreterNotAbsolute(CartridgeJsonError):
+    def __init__(self, path: Path, interpreter: str):
+        super().__init__(f"cartridge.json at {path}: interpreter '{interpreter}' is not an absolute path")
+        self.path = path
+        self.interpreter = interpreter
+
+
+class CartridgeJsonInterpreterMissing(CartridgeJsonError):
+    def __init__(self, path: Path, interpreter: str):
+        super().__init__(
+            f"cartridge.json at {path}: interpreter '{interpreter}' does not exist; run "
+            "`capdag dev install` in the project again"
+        )
+        self.path = path
+        self.interpreter = interpreter
+
+
 class CartridgeJsonRegistryFolderMismatch(CartridgeJsonError):
     """The charter rule, broken: the cartridge records another registry than
     the one its folder's charter names (or a registry in dev, or none in a
@@ -290,6 +335,7 @@ def read_cartridge_json_from_dir(version_dir: Path, folder: "RegistryFolder") ->
     - cartridge.json includes required ``registry_url`` field
     - ``registry_url`` is the folder's anchor, or None in dev
     - Entry point path does not escape the version directory
+    - a recorded interpreter is a dev install's, absolute, and there
     - Entry point binary exists and is executable
 
     Args:
@@ -342,6 +388,14 @@ def read_cartridge_json_from_dir(version_dir: Path, folder: "RegistryFolder") ->
         entry_path.relative_to(canonical_dir)
     except ValueError:
         raise CartridgeJsonEntryPathEscape(json_path, cj.entry)
+
+    if cj.interpreter is not None:
+        if cj.registry_url is not None:
+            raise CartridgeJsonInterpreterNotDev(json_path, cj.interpreter, cj.registry_url)
+        if not Path(cj.interpreter).is_absolute():
+            raise CartridgeJsonInterpreterNotAbsolute(json_path, cj.interpreter)
+        if not Path(cj.interpreter).is_file():
+            raise CartridgeJsonInterpreterMissing(json_path, cj.interpreter)
 
     # Validate entry point exists
     raw_entry = version_dir / cj.entry
