@@ -120,7 +120,10 @@ def _parser() -> argparse.ArgumentParser:
     dev_sub = dev_parser.add_subparsers(dest="dev_command", metavar="ACTION", required=True)
     new = dev_sub.add_parser("new", help="start a cartridge project", epilog="Examples:\n  capdag dev new sentiment --lang python", formatter_class=argparse.RawDescriptionHelpFormatter)
     new.add_argument("path", metavar="PATH", help="where to make it; its last part is the cartridge's name")
-    new.add_argument("--lang", required=True, choices=[lang.id for lang in dev.languages()], help="the language to write it in")
+    # Not required to the parser: a line without it is refused by `dev new`
+    # itself, naming the languages there are, which argparse's own refusal
+    # of a missing option does not.
+    new.add_argument("--lang", choices=[lang.id for lang in dev.languages()], help="the language to write it in")
     install = dev_sub.add_parser("install", help="install a cartridge project for local runs", epilog="Examples:\n  capdag dev install ./sentiment", formatter_class=argparse.RawDescriptionHelpFormatter)
     install.add_argument("dir", nargs="?", default=".", metavar="DIR", help="the project's directory")
     hash_dir = dev_sub.add_parser("hash-dir")
@@ -163,7 +166,14 @@ def cmd_help(parser: argparse.ArgumentParser, words: List[str]) -> int:
 # ---------------------------------------------------------------------------
 
 
-def cmd_dev_new(path: Path, lang_id: str, as_json: bool) -> int:
+def cmd_dev_new(path: Path, lang_id: Optional[str], as_json: bool) -> int:
+    if lang_id is None:
+        ids = [lang.id for lang in dev.languages()]
+        raise usage_error(
+            f"dev new needs the language to write {path} in: --lang <LANGUAGE> "
+            f"[possible values: {', '.join(ids)}]",
+            f"capdag dev new {path} --lang {ids[0]}",
+        )
     lang = dev.language(lang_id)
     name = path.name
     if not name:
@@ -179,10 +189,10 @@ def cmd_dev_new(path: Path, lang_id: str, as_json: bool) -> int:
     print(f"Made the {lang.display} cartridge '{name}' at {project_dir}", file=sys.stderr)
     print("Next:", file=sys.stderr)
     print(f"  cd {project_dir}", file=sys.stderr)
-    for step in lang.build:
+    for step in (*dev.stub_setup(lang), *lang.build):
         print(f"  {step.replace(dev.STUB_PLACEHOLDER, name)}", file=sys.stderr)
     print("  capdag dev install", file=sys.stderr)
-    print(f'  echo "I love this" | capdag run {name}', file=sys.stderr)
+    print(f"  echo \"I love this\" | capdag run '[in -> {name} -> out]' -", file=sys.stderr)
     print(project_dir)
     return 0
 
@@ -211,10 +221,17 @@ def _check_dev_media_published(registry: FabricRegistry, caps: List[Cap]) -> Non
 async def cmd_dev_install(project_dir: Path, as_json: bool) -> int:
     try:
         entry = dev.project_entry(project_dir)
-        manifest = dev.read_entry_manifest(entry)
     except dev.DevError as e:
         raise CliError(f"{project_dir} is not a cartridge project that is built", [str(e)],
                        "build it first, as `capdag dev new` said; then run this again")
+    try:
+        interpreter = dev.project_interpreter(project_dir, entry)
+    except dev.DevError as e:
+        raise CliError("the cartridge's interpreter could not be found", [str(e)])
+    try:
+        manifest = dev.read_entry_manifest(entry, interpreter)
+    except dev.DevError as e:
+        raise CliError("the cartridge's manifest could not be read", [str(e)])
 
     # A dev cartridge may declare caps the fabric does not know, but its aliases
     # must not collide with the fabric, and the types its caps name are the

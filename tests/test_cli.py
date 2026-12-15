@@ -26,7 +26,7 @@ def test_8167_dev_new_makes_the_project_and_says_what_next(tmp_path, capsys):
     assert (tmp_path / "mood").is_dir()
     assert "Made the Python cartridge 'mood'" in err
     assert "  capdag dev install\n" in err
-    assert "capdag run mood" in err
+    assert "  echo \"I love this\" | capdag run '[in -> mood -> out]' -\n" in err
 
     status, out, err = run(capsys, "--json", "dev", "new", str(tmp_path / "tone"), "--lang", "python")
     assert status == 0
@@ -79,6 +79,17 @@ def test_8170_dev_install_of_an_unbuilt_project_says_to_build_it(tmp_path, capsy
     assert out == ""
     assert err.startswith(f"error: {tmp_path} is not a cartridge project that is built\n")
     assert err.endswith("hint: build it first, as `capdag dev new` said; then run this again\n")
+
+
+# TEST8171: `dev new` with no language is refused, exit 2, naming the
+# languages there are and the line that would make the project.
+def test_8171_dev_new_with_no_language_names_the_languages(tmp_path, capsys):
+    status, out, err = run(capsys, "dev", "new", str(tmp_path / "mood"))
+    assert status == 2
+    assert out == ""
+    assert f"dev new needs the language to write {tmp_path / 'mood'} in: --lang <LANGUAGE> [possible values: python, rust, go, swift]" in err
+    assert f"capdag dev new {tmp_path / 'mood'} --lang python" in err
+    assert not (tmp_path / "mood").exists()
 
 
 # TEST8525: `capdag help [<command> [<subcommand>]]` prints that command's help

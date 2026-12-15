@@ -29,6 +29,8 @@ from capdag.dev import (
     InvalidNameError,
     NoEntryError,
     NotDevError,
+    PROJECT_VENV,
+    VenvWithoutInterpreterError,
     UnpublishedMediaError,
     check_media_published,
     check_no_fabric_conflict,
@@ -37,6 +39,7 @@ from capdag.dev import (
     language,
     languages,
     project_entry,
+    project_interpreter,
     read_entry_manifest,
     scaffold_cartridge,
     stage_dev_cartridge,
@@ -80,7 +83,7 @@ def test_7154_scaffold_writes_a_runnable_project_in_every_language(tmp_path):
             # platform with no shebang.
             if file.executable:
                 if os.name == "nt":
-                    argv = launch.launcher(dest)
+                    argv = launch.launcher(dest, None)
                     assert len(argv) == 2 and argv[0] != str(dest), (
                         f"{lang.id}: {dest} is declared executable and Windows cannot "
                         f"start it: no interpreter is resolved for {dest.suffix!r}"
@@ -177,7 +180,7 @@ def test_7156_dev_install_and_find_by_alias(tmp_path):
 
     user_dir = tmp_path / "cartridges"
     entry = project_entry(project)
-    manifest = read_entry_manifest(entry)
+    manifest = read_entry_manifest(entry, None)
     assert manifest.name == "greeter"
     assert manifest.registry_url is None
 
@@ -210,7 +213,7 @@ def test_12716_an_entry_manifest_with_an_invalid_definition_is_refused(tmp_path)
 
     entry = project_entry(project)
     with pytest.raises(DevError) as exc_info:
-        read_entry_manifest(entry)
+        read_entry_manifest(entry, None)
     text = str(exc_info.value)
     for part in ["invalid cap definition", "RULE21", "greet", str(entry)]:
         assert part in text, f"the refusal must say {part!r}: {text}"
@@ -222,10 +225,101 @@ def test_12716_an_entry_manifest_with_an_invalid_definition_is_refused(tmp_path)
     garbled.mkdir()
     _write_stub_entry_with(garbled, "greeter", '{"urn":')
     with pytest.raises(DevError) as exc_info:
-        read_entry_manifest(project_entry(garbled))
+        read_entry_manifest(project_entry(garbled), None)
     text = str(exc_info.value)
     assert "cannot parse" in text
     assert "invalid cap definition" not in text
+
+
+def _installed_record(version_dir: Path) -> dict:
+    """The cartridge.json a dev install wrote into ``version_dir``."""
+    return json.loads((version_dir / "cartridge.json").read_text(encoding="utf-8"))
+
+
+# TEST7450: a project is found, and installs, by a path with no last part.
+# `capdag dev new` tells you to run `capdag dev install` in the project's own
+# folder, where the path is `.`. A compiled entry is named for the project and
+# is run by its path: from `.` it was the bare name, which is looked up on PATH
+# rather than run, so the built project could not be read.
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in compiled entry is a script with a shebang, which Windows does not start; the reference runs this on Unix alone")
+def test_7450_a_project_is_found_by_a_path_with_no_last_part(tmp_path, monkeypatch):
+    project = tmp_path / "greeter"
+    project.mkdir()
+    script = _write_stub_entry(project, "greeter", "greet", 'cap:greet;in="media:enc=utf8";out="media:enc=utf8;greeting"')
+    golang = language("go")
+    assert golang is not None, "the contract must cover go"
+    compiled = project / entry_for(golang, "greeter")
+    script.rename(compiled)
+
+    monkeypatch.chdir(project)
+    entry = project_entry(Path("."))
+    assert entry.name == "greeter", entry
+    manifest = read_entry_manifest(entry, None)
+    version_dir = stage_dev_cartridge(Path("."), manifest, tmp_path / "cartridges", 1, 7)
+    assert (version_dir / "greeter").is_file()
+
+
+# TEST7451: `dev install` records the interpreter that has the cartridge's
+# runtime: the project venv's, by the venv's own path (not the base interpreter
+# it links to), else the one PATH holds. The venv is not copied into the
+# install. A venv with no interpreter is refused, and a compiled entry records
+# none.
+@pytest.mark.skipif(os.name == "nt", reason="a venv is made here by linking its interpreter, which Windows grants only to an elevated process; the reference runs this on Unix alone")
+def test_7451_dev_install_records_the_interpreter_that_has_the_runtime(tmp_path):
+    user_dir = tmp_path / "cartridges"
+    urn = lambda tag: f'cap:{tag};in="media:enc=utf8";out="media:enc=utf8;greeting"'
+    on_path = launch.path_interpreter("cartridge.py")
+    assert on_path is not None, "the test needs the interpreter PATH holds for a .py"
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    entry = _write_stub_entry(plain, "plain", "plain-greet", urn("plain-greet"))
+    installed = stage_dev_cartridge(plain, read_entry_manifest(entry, None), user_dir, 1, 7)
+    assert _installed_record(installed)["interpreter"] == str(on_path)
+
+    with_venv = tmp_path / "venvd"
+    bin_dir = with_venv / PROJECT_VENV / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "python").symlink_to(on_path)
+    entry = _write_stub_entry(with_venv, "venvd", "venvd-greet", urn("venvd-greet"))
+    interpreter = project_interpreter(with_venv, entry)
+    assert interpreter == bin_dir / "python", "the venv's own path, not the base interpreter"
+    installed = stage_dev_cartridge(with_venv, read_entry_manifest(entry, interpreter), user_dir, 1, 7)
+    assert _installed_record(installed)["interpreter"] == str(bin_dir / "python")
+    assert not (installed / PROJECT_VENV).exists(), "the venv is the project's, not the install's"
+
+    broken = tmp_path / "broken"
+    (broken / PROJECT_VENV).mkdir(parents=True)
+    entry = _write_stub_entry(broken, "broken", "broken-greet", urn("broken-greet"))
+    with pytest.raises(VenvWithoutInterpreterError, match="python3 -m venv .venv"):
+        project_interpreter(broken, entry)
+
+    assert project_interpreter(plain, Path("target") / "release" / "tagger") is None
+
+
+# TEST7453: a script's manifest is read under the interpreter it is given, and
+# not the one PATH holds: the given one is the one with the runtime. Here it is
+# a stand-in that answers with a manifest of its own, which the entry itself
+# would never print.
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in interpreter is a shell script, which Windows does not start; the reference runs this on Unix alone")
+def test_7453_a_scripts_manifest_is_read_under_the_interpreter_it_is_given(tmp_path):
+    urn = 'cap:tag;in="media:enc=utf8";out="media:enc=utf8;greeting"'
+    project = tmp_path / "tagger"
+    other = tmp_path / "other"
+    project.mkdir()
+    other.mkdir()
+    entry = _write_stub_entry(project, "tagger", "tag", urn)
+    answer = _write_stub_entry(other, "from-the-interpreter", "other-tag", urn)
+    interpreter = tmp_path / "venv-python"
+    interpreter.write_text(
+        "#!/bin/sh\n# Run as `<interpreter> <entry> manifest`: answers for the other entry.\n"
+        f'exec python3 {answer} "$2"\n',
+        encoding="utf-8",
+    )
+    interpreter.chmod(0o755)
+
+    assert read_entry_manifest(entry, None).name == "tagger"
+    assert read_entry_manifest(entry, interpreter).name == "from-the-interpreter"
 
 
 # TEST7157: `dev install` refuses a PUBLISHED manifest. `registry_url` non-null

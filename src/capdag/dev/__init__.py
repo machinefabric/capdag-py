@@ -66,6 +66,9 @@ __all__ = [
     "FabricConflictError",
     "UnpublishedMediaError",
     "MediaUncheckedError",
+    "VenvWithoutInterpreterError",
+    "NoInterpreterError",
+    "PROJECT_VENV",
     "STUB_CONTRACT_VERSION",
     "STUB_LANGUAGES",
     "STUB_PLACEHOLDER",
@@ -77,6 +80,8 @@ __all__ = [
     "valid_cartridge_name",
     "scaffold_cartridge",
     "project_entry",
+    "project_interpreter",
+    "stub_setup",
     "read_entry_manifest",
     "dev_version_dir",
     "stage_dev_cartridge",
@@ -126,6 +131,32 @@ class NoEntryError(DevError):
             "Create the project with `capdag dev new`."
         )
         self.project = project
+
+
+class VenvWithoutInterpreterError(DevError):
+    """A project venv with no interpreter in it."""
+
+    def __init__(self, venv: Path, interpreter: Path):
+        super().__init__(
+            f"the project's venv '{venv}' has no interpreter at '{interpreter}': make it "
+            f"again with `{_venv_creation_command()}`"
+        )
+        self.venv = venv
+        self.interpreter = interpreter
+
+
+class NoInterpreterError(DevError):
+    """A script entry in a project with no venv, whose interpreter no PATH
+    directory holds."""
+
+    def __init__(self, entry: Path, interpreter: str):
+        super().__init__(
+            f"the cartridge entry '{entry}' is run by {interpreter}, and the project has no "
+            f"venv ({PROJECT_VENV}) and no PATH directory holds {interpreter}: make the venv "
+            f"with `{_venv_creation_command()}` and install capdag in it"
+        )
+        self.entry = entry
+        self.interpreter = interpreter
 
 
 class AmbiguousEntryError(DevError):
@@ -287,7 +318,10 @@ def _project_name(project_dir: Path) -> str:
 
     ``capdag dev new <path>`` creates the directory ``<path>``, its last part the
     name, and every rendered path is seeded from that name, so the directory IS
-    the name. Reading it back is how ``capdag dev install`` knows what a compiled entry is called without being told.
+    the name. Reading it back is how ``capdag dev install`` knows what a compiled
+    entry is called without being told. The name is the CANONICAL directory's:
+    ``capdag dev new`` tells you to run ``capdag dev install`` in the project's
+    own folder, where the path given is ``.``.
     """
     return Path(project_dir).resolve().name
 
@@ -305,13 +339,18 @@ def project_entry(project_dir: Path) -> Path:
     A project is ONE cartridge, so finding two entries is an error rather than a
     silent pick: installing whichever language happened to sort first would be a
     coin flip the developer never sees.
+
+    The entry is returned as an absolute path: from the project's own folder a
+    compiled entry is ``./<name>``, which a path join spells as the bare name,
+    and a bare name is looked up on PATH rather than run.
     """
     project_dir = Path(project_dir)
     name = _project_name(project_dir)
+    absolute = project_dir.absolute()
     found = [
-        project_dir / entry_for(l, name)
+        absolute / entry_for(l, name)
         for l in STUB_LANGUAGES
-        if (project_dir / entry_for(l, name)).is_file()
+        if (absolute / entry_for(l, name)).is_file()
     ]
     if len(found) == 1:
         return found[0]
@@ -320,14 +359,71 @@ def project_entry(project_dir: Path) -> Path:
     raise AmbiguousEntryError(project_dir, found)
 
 
+#: The folder of a project's own venv: where ``capdag dev new``'s next steps
+#: make it, and where ``capdag dev install`` looks for the interpreter that has
+#: the cartridge's runtime.
+PROJECT_VENV = ".venv"
+
+
+def _venv_interpreter(venv: Path) -> Path:
+    """Where a venv keeps its interpreter on this platform."""
+    if os.name == "nt":
+        return venv / "Scripts" / "python.exe"
+    return venv / "bin" / "python"
+
+
+def _venv_creation_command() -> str:
+    """The command that makes a project's venv on this platform, as
+    ``capdag dev new`` prints it."""
+    interpreter = "python" if os.name == "nt" else "python3"
+    return f"{interpreter} -m venv {PROJECT_VENV}"
+
+
+def stub_setup(lang: StubLanguage) -> Tuple[str, ...]:
+    """The commands a project of ``lang`` runs before its build on this
+    platform: what installs the runtime it imports, where the build does not."""
+    return tuple(lang.setup_windows if os.name == "nt" else lang.setup_unix)
+
+
+def project_interpreter(project_dir: Path, entry: Path) -> Optional[Path]:
+    """The interpreter a project's ``entry`` runs under, as an absolute path,
+    when the entry is a script: the one in the project's venv
+    (:data:`PROJECT_VENV`) when it has one, else the one PATH holds. ``None``
+    for a compiled entry, which runs itself.
+
+    This is the interpreter that has the cartridge's runtime installed, so
+    ``capdag dev install`` reads the manifest with it and records it
+    (``CartridgeJson.interpreter``): every host then starts the cartridge under
+    it, whatever shell or app starts it. A venv is never activated for this —
+    activated, its own ``capdag`` script would come before the reference one on
+    PATH.
+    """
+    named = launch.script_interpreter(entry)
+    if named is None:
+        return None
+    # Not resolved: a venv's interpreter is a link to the base interpreter, and
+    # it is the venv's path that makes it the venv's.
+    venv = (Path(project_dir) / PROJECT_VENV).absolute()
+    if venv.exists():
+        interpreter = _venv_interpreter(venv)
+        if not interpreter.is_file():
+            raise VenvWithoutInterpreterError(venv, interpreter)
+        return interpreter
+    found = launch.path_interpreter(entry)
+    if found is None:
+        raise NoInterpreterError(Path(entry), named)
+    return found
+
+
 # ---------------------------------------------------------------------------
 # Reading a project's manifest.
 # ---------------------------------------------------------------------------
 
 
-def read_entry_manifest(entry: Path) -> CapManifest:
+def read_entry_manifest(entry: Path, interpreter: Optional[Path]) -> CapManifest:
     """Run a cartridge entry's ``manifest`` subcommand and parse the printed
-    ``CapManifest`` JSON.
+    ``CapManifest`` JSON. A script entry runs under ``interpreter`` when one is
+    given (:func:`project_interpreter`), the one with its runtime.
 
     Every cartridge in every language prints the same wire shape, which is what
     lets capdag read a Rust project's manifest from Python without knowing or
@@ -338,7 +434,7 @@ def read_entry_manifest(entry: Path) -> CapManifest:
         # Through the launcher: a scaffolded Python cartridge is a `.py`,
         # and Windows cannot execute one. See `capdag.bifaci.launch`.
         completed = subprocess.run(
-            launch.command(entry, "manifest"), capture_output=True, check=False
+            launch.command(entry, interpreter, "manifest"), capture_output=True, check=False
         )
     except OSError as error:
         raise DevError(
@@ -439,7 +535,8 @@ def stage_dev_cartridge(
     # install — a compiled cartridge's entry lives under its build directory
     # (target/release/<name>), and the two are the same relative path.
     entry_path = project_entry(project_dir)
-    relative_entry = str(entry_path.relative_to(project_dir))
+    interpreter = project_interpreter(project_dir, entry_path)
+    relative_entry = str(entry_path.relative_to(project_dir.absolute()))
 
     # Update semantics: replace the version directory wholesale so a removed
     # file in the project does not linger in a stale install.
@@ -470,6 +567,7 @@ def stage_dev_cartridge(
         installed_at=install_timestamp_now(),
         installed_from=CartridgeInstallSource.DEV,
         fabric_manifest_version=fabric_manifest_version,
+        interpreter=str(interpreter) if interpreter is not None else None,
     ).write_to_dir(version_dir)
 
     return version_dir
@@ -499,7 +597,7 @@ def find_dev_cap_by_alias(
         if not (version_dir / "cartridge.json").is_file():
             continue
         cj = read_cartridge_json_from_dir(version_dir, RegistryFolder())
-        manifest = read_entry_manifest(cj.resolve_entry_point(version_dir))
+        manifest = read_entry_manifest(cj.resolve_entry_point(version_dir), cj.interpreter_path())
         for group in manifest.cap_groups:
             for cap in group.caps:
                 if alias in cap.get_aliases():

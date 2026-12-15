@@ -426,6 +426,9 @@ class RegisteredDirSpec:
     describe the full desired registered-dir set without reaching into
     runtime internals."""
     entry_point: str
+    #: The interpreter its install recorded for a script entry
+    #: (``DiscoveredCartridgeDirectory.interpreter``); ``None`` for none.
+    interpreter: Optional[str]
     version_dir: str
     id: str
     channel: CartridgeChannel
@@ -534,6 +537,10 @@ class _ManagedCartridge:
 
     def __init__(self, path: str = "", cap_groups: Optional[List[Any]] = None):
         self.path = path
+        #: The interpreter a dev install recorded for its script entry; the
+        #: entry is started under it. ``None`` for an entry that runs itself
+        #: or runs under the interpreter PATH holds.
+        self.interpreter: Optional[str] = None
         # Version directory for directory-based cartridges. When set,
         # identity hashing uses the full directory tree and the cartridge
         # is part of a registered-dir roster sync. None for attached /
@@ -857,6 +864,7 @@ class CartridgeHost:
     def register_cartridge_dir(
         self,
         entry_point: str,
+        interpreter: Optional[str],
         version_dir: str,
         cartridge_id: str,
         channel: CartridgeChannel,
@@ -871,7 +879,8 @@ class CartridgeHost:
         an entry point. Identity is computed from the directory tree hash,
         or, for a bundled cartridge, is ``bundle_sha256``: the hash its
         build's signed bundle manifest records, which the directory is held
-        to each time the cartridge is started. ``channel`` and
+        to each time the cartridge is started. A script entry is started
+        under ``interpreter`` when its install recorded one. ``channel`` and
         ``registry_url`` come from ``cartridge.json`` (the host has already
         validated the charter rule); they propagate
         through ``InstalledCartridgeRecord`` to the engine's RelayNotify
@@ -884,6 +893,7 @@ class CartridgeHost:
         with self._lock:
             cartridge_idx = len(self._cartridges)
             cartridge = _ManagedCartridge(path=entry_point, cap_groups=cap_groups)
+            cartridge.interpreter = interpreter
             cartridge.cartridge_dir = version_dir
             cartridge.bundle_sha256 = bundle_sha256
             try:
@@ -1535,7 +1545,7 @@ class CartridgeHost:
             # The level this host listens at is the level the cartridge
             # sends its log at, as LOG frames (cartridge_log).
             proc = subprocess.Popen(
-                launch.command(cartridge.path),
+                launch.command(cartridge.path, cartridge.interpreter),
                 env=cartridge_log.child_env(),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -1904,6 +1914,7 @@ class CartridgeHost:
         for spec in new_specs:
             self.register_cartridge_dir(
                 spec.entry_point,
+                spec.interpreter,
                 spec.version_dir,
                 spec.id,
                 spec.channel,
