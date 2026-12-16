@@ -267,3 +267,19 @@ def test_12713_built_in_definitions_pass_the_definition_rules():
         Cap(identity.urn, "Identity", "identity")
     with pytest.raises(TypeError):
         Cap(identity.urn, "Identity", ["identity", 7])
+
+
+# TEST7460: every capdag library reads the standard cap URNs capdag-go
+# writes: each one its fixture holds parses as a cap URN
+def test_7460_every_library_reads_the_standard_cap_urns_go_writes():
+    import json
+    from pathlib import Path
+
+    fixture = Path(__file__).parent / "fixtures" / "standard_caps" / "go.json"
+    held = json.loads(fixture.read_text(encoding="utf-8"))
+    assert held, "the fixture holds the standard caps capdag-go writes"
+    for name, written in held.items():
+        try:
+            CapUrn.from_string(written)
+        except Exception as error:
+            pytest.fail(f"the standard cap {name} parses: {written}: {error}")
