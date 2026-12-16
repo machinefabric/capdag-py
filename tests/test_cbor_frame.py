@@ -3,6 +3,8 @@
 Tests use // TEST###: comments matching the Rust implementation for cross-tracking.
 """
 
+import time
+
 import pytest
 from capdag.bifaci.frame import (
     FrameType,
@@ -13,6 +15,7 @@ from capdag.bifaci.frame import (
     FlowKey,
     SeqAssigner,
     ReorderBuffer,
+    reorder_gap_deadline_ns,
     CreditDirection,
     PROTOCOL_VERSION,
     DEFAULT_MAX_FRAME,
@@ -765,6 +768,70 @@ def test_450_flow_key_hash_lookup():
 
 
 # Helper: create a flow frame with given type, rid, and seq
+# The clock every test that does not care about time reads: one fixed moment,
+# so nothing such a test does crosses a deadline.
+_T0 = time.monotonic_ns()
+
+
+# TEST7471: A gap held past its deadline ends its flow with a protocol error
+# naming the flow and the missing seq — when the owner looks with nothing
+# arriving, and when the missing frame arrives too late. Frames held behind the
+# gap do not put the deadline off, a delivery that leaves frames held starts
+# the next gap's clock, and before the deadline the gap still fills.
+def test_7471_reorder_gap_past_deadline_is_protocol_error():
+    deadline = reorder_gap_deadline_ns()
+    assert deadline == 30 * 1_000_000_000, "the model's deadline"
+    origin = _T0
+    ms = 1_000_000
+    rid = MessageId(7)
+    xid = MessageId(9)
+
+    def frame(seq):
+        f = Frame.new(FrameType.CHUNK, rid)
+        f.seq = seq
+        f.routing_id = xid
+        return f
+
+    def seqs(frames):
+        return [f.seq for f in frames]
+
+    # Before the deadline the gap fills, and nothing is due after.
+    buf = ReorderBuffer(64, origin)
+    assert buf.accept(frame(1), origin) == []
+    assert buf.next_due() == origin + deadline
+    just_before = origin + deadline - ms
+    buf.expire(just_before)
+    assert seqs(buf.accept(frame(0), just_before)) == [0, 1]
+    assert buf.next_due() is None, "nothing held, nothing due"
+
+    # Nothing arrives: looking at the deadline ends the flow. A frame held
+    # later behind the same gap does not put the deadline off.
+    buf = ReorderBuffer(64, origin)
+    assert buf.accept(frame(1), origin) == []
+    assert buf.accept(frame(2), origin + deadline // 2) == []
+    assert buf.next_due() == origin + deadline, "the gap's clock runs from its first held frame"
+    with pytest.raises(ProtocolError) as ended:
+        buf.expire(origin + deadline)
+    message = str(ended.value)
+    assert "reorder gap past its deadline" in message
+    assert "flow rid=7 xid=9" in message, "names the flow"
+    assert "missing seq 0" in message, "names the missing seq"
+
+    # The missing frame arriving at the deadline is too late: the flow is over.
+    with pytest.raises(ProtocolError, match="missing seq 0"):
+        buf.accept(frame(0), origin + deadline)
+
+    # A delivery that leaves frames held starts the clock for the next gap.
+    buf = ReorderBuffer(64, origin)
+    assert buf.accept(frame(2), origin) == []
+    delivered_at = origin + 20_000 * ms
+    assert seqs(buf.accept(frame(0), delivered_at)) == [0]
+    assert buf.next_due() == delivered_at + deadline
+    buf.expire(origin + deadline)
+    with pytest.raises(ProtocolError, match="missing seq 1"):
+        buf.expire(delivered_at + deadline)
+
+
 def _flow_frame(frame_type, rid, seq):
     f = Frame.new(frame_type, rid)
     f.seq = seq
@@ -773,30 +840,30 @@ def _flow_frame(frame_type, rid, seq):
 
 # TEST451: ReorderBuffer in-order delivery: seq 0,1,2 delivered immediately
 def test_451_reorder_buffer_in_order():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
     rid = MessageId.random()
 
-    r0 = rb.accept(_flow_frame(FrameType.REQ, rid, 0))
+    r0 = rb.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
     assert len(r0) == 1
 
-    r1 = rb.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    r1 = rb.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
     assert len(r1) == 1
 
-    r2 = rb.accept(_flow_frame(FrameType.END, rid, 2))
+    r2 = rb.accept(_flow_frame(FrameType.END, rid, 2), _T0)
     assert len(r2) == 1
 
 
 # TEST452: ReorderBuffer out-of-order: seq 1 then 0 delivers both in order
 def test_452_reorder_buffer_out_of_order():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
     rid = MessageId.random()
 
     # Submit seq=1 before seq=0
-    r1 = rb.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    r1 = rb.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
     assert len(r1) == 0, "seq=1 before seq=0 should be buffered"
 
     # Submit seq=0 — should release both
-    r0 = rb.accept(_flow_frame(FrameType.REQ, rid, 0))
+    r0 = rb.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
     assert len(r0) == 2, "seq=0 should release seq=0 and seq=1"
     assert r0[0].seq == 0
     assert r0[1].seq == 1
@@ -804,16 +871,16 @@ def test_452_reorder_buffer_out_of_order():
 
 # TEST453: ReorderBuffer gap fill: seq 0,2,1 delivers 0, buffers 2, then delivers 1+2
 def test_453_reorder_buffer_gap_fill():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
     rid = MessageId.random()
 
-    r0 = rb.accept(_flow_frame(FrameType.REQ, rid, 0))
+    r0 = rb.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
     assert len(r0) == 1, "seq=0 delivers immediately"
 
-    r2 = rb.accept(_flow_frame(FrameType.END, rid, 2))
+    r2 = rb.accept(_flow_frame(FrameType.END, rid, 2), _T0)
     assert len(r2) == 0, "seq=2 buffered (gap at seq=1)"
 
-    r1 = rb.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    r1 = rb.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
     assert len(r1) == 2, "seq=1 fills gap, releases seq=1 and seq=2"
     assert r1[0].seq == 1
     assert r1[1].seq == 2
@@ -821,70 +888,70 @@ def test_453_reorder_buffer_gap_fill():
 
 # TEST454: ReorderBuffer stale seq is hard error
 def test_454_reorder_buffer_stale_seq():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
     rid = MessageId.random()
 
-    rb.accept(_flow_frame(FrameType.REQ, rid, 0))
-    rb.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    rb.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
+    rb.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
 
     # Submit stale seq=0 again
     with pytest.raises(ProtocolError, match="stale"):
-        rb.accept(_flow_frame(FrameType.CHUNK, rid, 0))
+        rb.accept(_flow_frame(FrameType.CHUNK, rid, 0), _T0)
 
 
 # TEST455: ReorderBuffer overflow triggers protocol error
 def test_455_reorder_buffer_overflow():
-    rb = ReorderBuffer(max_buffer_per_flow=3)
+    rb = ReorderBuffer(max_buffer_per_flow=3, origin_ns=_T0)
     rid = MessageId.random()
 
     # Submit seq 1,2,3,4 (never seq 0) — 4th should overflow
     for i in range(1, 4):
-        rb.accept(_flow_frame(FrameType.CHUNK, rid, i))
+        rb.accept(_flow_frame(FrameType.CHUNK, rid, i), _T0)
 
     with pytest.raises(ProtocolError, match="overflow"):
-        rb.accept(_flow_frame(FrameType.CHUNK, rid, 4))
+        rb.accept(_flow_frame(FrameType.CHUNK, rid, 4), _T0)
 
 
 # TEST456: Multiple concurrent flows reorder independently
 def test_456_reorder_buffer_independent_flows():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
     rid_a = MessageId.random()
     rid_b = MessageId.random()
 
     # Flow A: submit seq=1 (out of order)
-    ra1 = rb.accept(_flow_frame(FrameType.CHUNK, rid_a, 1))
+    ra1 = rb.accept(_flow_frame(FrameType.CHUNK, rid_a, 1), _T0)
     assert len(ra1) == 0, "A seq=1 buffered"
 
     # Flow B: submit seq=0 (in order) — independent of A
-    rb0 = rb.accept(_flow_frame(FrameType.REQ, rid_b, 0))
+    rb0 = rb.accept(_flow_frame(FrameType.REQ, rid_b, 0), _T0)
     assert len(rb0) == 1, "B seq=0 delivers immediately regardless of A's gap"
 
     # Flow A: submit seq=0 — releases both A frames
-    ra0 = rb.accept(_flow_frame(FrameType.REQ, rid_a, 0))
+    ra0 = rb.accept(_flow_frame(FrameType.REQ, rid_a, 0), _T0)
     assert len(ra0) == 2, "A seq=0 releases seq=0 and seq=1"
 
 
 # TEST457: cleanup_flow removes state; new frames start at seq 0
 def test_457_reorder_buffer_cleanup():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
     rid = MessageId.random()
 
     f0 = _flow_frame(FrameType.REQ, rid, 0)
-    rb.accept(f0)
-    rb.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    rb.accept(f0, _T0)
+    rb.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
 
     # Cleanup the flow
     key = FlowKey.from_frame(f0)
     rb.cleanup_flow(key)
 
     # Same RID can start over at seq=0 without stale error
-    r = rb.accept(_flow_frame(FrameType.REQ, rid, 0))
+    r = rb.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
     assert len(r) == 1
 
 
 # TEST458: Non-flow frames bypass reorder entirely
 def test_458_reorder_buffer_non_flow_bypass():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
 
     hello = Frame.hello(DEFAULT_MAX_FRAME, DEFAULT_MAX_CHUNK, DEFAULT_MAX_REORDER_BUFFER)
     hb = Frame.heartbeat(MessageId.random())
@@ -892,19 +959,19 @@ def test_458_reorder_buffer_non_flow_bypass():
     rs = Frame.relay_state(b"")
 
     for frame in [hello, hb, rn, rs]:
-        r = rb.accept(frame)
+        r = rb.accept(frame, _T0)
         assert len(r) == 1, f"Non-flow frame {frame.frame_type} should bypass reorder buffer"
 
 
 # TEST459: Terminal END frame flows through correctly
 def test_459_reorder_buffer_end_frame():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
     rid = MessageId.random()
 
-    rb.accept(_flow_frame(FrameType.REQ, rid, 0))
+    rb.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
 
     end = _flow_frame(FrameType.END, rid, 1)
-    r = rb.accept(end)
+    r = rb.accept(end, _T0)
     assert len(r) == 1
     assert r[0].frame_type == FrameType.END
     assert r[0].seq == 1
@@ -912,13 +979,13 @@ def test_459_reorder_buffer_end_frame():
 
 # TEST460: Terminal ERR frame flows through correctly
 def test_460_reorder_buffer_err_frame():
-    rb = ReorderBuffer(max_buffer_per_flow=10)
+    rb = ReorderBuffer(max_buffer_per_flow=10, origin_ns=_T0)
     rid = MessageId.random()
 
-    rb.accept(_flow_frame(FrameType.REQ, rid, 0))
+    rb.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
 
     err = _flow_frame(FrameType.ERR, rid, 1)
-    r = rb.accept(err)
+    r = rb.accept(err, _T0)
     assert len(r) == 1
     assert r[0].frame_type == FrameType.ERR
     assert r[0].seq == 1
@@ -1140,7 +1207,7 @@ def test_506_compute_checksum_different_data_different_hash():
 
 # TEST507: ReorderBuffer isolates flows by XID (routing_id) - same RID different XIDs
 def test_507_reorder_buffer_xid_isolation():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
     xid_a = MessageId.random()
     xid_b = MessageId.random()
@@ -1152,15 +1219,15 @@ def test_507_reorder_buffer_xid_isolation():
         return f
 
     # Flow A: receive seq 1 first
-    ready_a1 = buf.accept(make_xid_frame(rid, xid_a, 1))
+    ready_a1 = buf.accept(make_xid_frame(rid, xid_a, 1), _T0)
     assert len(ready_a1) == 0, "xid_a seq 1 buffered"
 
     # Flow B: receive seq 0 (different flow, should deliver immediately)
-    ready_b0 = buf.accept(make_xid_frame(rid, xid_b, 0))
+    ready_b0 = buf.accept(make_xid_frame(rid, xid_b, 0), _T0)
     assert len(ready_b0) == 1, "xid_b seq 0 delivers immediately"
 
     # Flow A: receive seq 0, should deliver 0+1
-    ready_a0 = buf.accept(make_xid_frame(rid, xid_a, 0))
+    ready_a0 = buf.accept(make_xid_frame(rid, xid_a, 0), _T0)
     assert len(ready_a0) == 2, "xid_a delivers 0 and buffered 1"
     assert ready_a0[0].seq == 0
     assert ready_a0[1].seq == 1
@@ -1168,60 +1235,60 @@ def test_507_reorder_buffer_xid_isolation():
 
 # TEST508: ReorderBuffer rejects duplicate seq already in buffer
 def test_508_reorder_buffer_duplicate_buffered_seq():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
     # Buffer seq 1 (waiting for seq 0)
-    buf.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    buf.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
 
     # Try to buffer seq 1 again - this is a duplicate
     with pytest.raises(Exception, match="stale|duplicate"):
-        buf.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+        buf.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
 
 
 # TEST509: ReorderBuffer handles large seq gaps without DOS
 def test_509_reorder_buffer_large_gap_rejected():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
-    buf.accept(_flow_frame(FrameType.REQ, rid, 0))
+    buf.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
 
     # Buffer frames until we hit the limit
     for seq in range(2, 66):
-        buf.accept(_flow_frame(FrameType.CHUNK, rid, seq))
+        buf.accept(_flow_frame(FrameType.CHUNK, rid, seq), _T0)
 
     # This should overflow the buffer
     with pytest.raises(Exception, match="overflow"):
-        buf.accept(_flow_frame(FrameType.CHUNK, rid, 66))
+        buf.accept(_flow_frame(FrameType.CHUNK, rid, 66), _T0)
 
 
 # TEST510: ReorderBuffer with multiple interleaved gaps fills correctly
 def test_510_reorder_buffer_multiple_gaps():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
     # Send: 0, 3, 5, then fill the gaps
-    ready0 = buf.accept(_flow_frame(FrameType.REQ, rid, 0))
+    ready0 = buf.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
     assert len(ready0) == 1
 
-    ready3 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 3))
+    ready3 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 3), _T0)
     assert len(ready3) == 0, "seq 3 buffered"
 
-    ready5 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 5))
+    ready5 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 5), _T0)
     assert len(ready5) == 0, "seq 5 buffered"
 
     # Fill gap with seq 1
-    ready1 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    ready1 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
     assert len(ready1) == 1, "only seq 1 delivered, still missing 2"
 
     # Fill gap with seq 2 - should deliver 2, 3
-    ready2 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 2))
+    ready2 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 2), _T0)
     assert len(ready2) == 2, "delivers 2 and 3"
     assert ready2[0].seq == 2
     assert ready2[1].seq == 3
 
     # Fill final gap with seq 4 - should deliver 4, 5
-    ready4 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 4))
+    ready4 = buf.accept(_flow_frame(FrameType.CHUNK, rid, 4), _T0)
     assert len(ready4) == 2, "delivers 4 and 5"
     assert ready4[0].seq == 4
     assert ready4[1].seq == 5
@@ -1229,34 +1296,34 @@ def test_510_reorder_buffer_multiple_gaps():
 
 # TEST511: ReorderBuffer cleanup with buffered frames discards them
 def test_511_reorder_buffer_cleanup_with_buffered_frames():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
-    buf.accept(_flow_frame(FrameType.REQ, rid, 0))
-    buf.accept(_flow_frame(FrameType.CHUNK, rid, 2))  # buffered
-    buf.accept(_flow_frame(FrameType.CHUNK, rid, 3))  # buffered
+    buf.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
+    buf.accept(_flow_frame(FrameType.CHUNK, rid, 2), _T0)  # buffered
+    buf.accept(_flow_frame(FrameType.CHUNK, rid, 3), _T0)  # buffered
 
     key = FlowKey(rid.to_string(), "")
     buf.cleanup_flow(key)
 
     # After cleanup, seq 0 should work again (flow reset)
-    ready = buf.accept(_flow_frame(FrameType.REQ, rid, 0))
+    ready = buf.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
     assert len(ready) == 1
     assert ready[0].seq == 0
 
 
 # TEST512: ReorderBuffer delivers burst of consecutive buffered frames
 def test_512_reorder_buffer_burst_delivery():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
     # Buffer seq 1-10 (all waiting for seq 0)
     for seq in range(1, 11):
-        ready = buf.accept(_flow_frame(FrameType.CHUNK, rid, seq))
+        ready = buf.accept(_flow_frame(FrameType.CHUNK, rid, seq), _T0)
         assert len(ready) == 0, f"seq {seq} buffered"
 
     # Now send seq 0 - should deliver all 11 frames at once
-    ready = buf.accept(_flow_frame(FrameType.REQ, rid, 0))
+    ready = buf.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
     assert len(ready) == 11, "delivers seq 0 plus 10 buffered frames"
     for i, frame in enumerate(ready):
         assert frame.seq == i, f"frame {i} has correct seq"
@@ -1264,7 +1331,7 @@ def test_512_reorder_buffer_burst_delivery():
 
 # TEST513: ReorderBuffer different frame types in same flow maintain order
 def test_513_reorder_buffer_mixed_types_same_flow():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
     req = Frame.new(FrameType.REQ, rid)
@@ -1275,10 +1342,10 @@ def test_513_reorder_buffer_mixed_types_same_flow():
     chunk.seq = 0
 
     # Send out of order: REQ(1), LOG(2), then CHUNK(0)
-    buf.accept(req)  # buffered
-    buf.accept(log)  # buffered
+    buf.accept(req, _T0)  # buffered
+    buf.accept(log, _T0)  # buffered
 
-    ready = buf.accept(chunk)
+    ready = buf.accept(chunk, _T0)
     assert len(ready) == 3, "all three frames delivered in order"
     assert ready[0].frame_type == FrameType.CHUNK
     assert ready[1].frame_type == FrameType.REQ
@@ -1287,7 +1354,7 @@ def test_513_reorder_buffer_mixed_types_same_flow():
 
 # TEST514: ReorderBuffer with XID cleanup doesn't affect different XID
 def test_514_reorder_buffer_xid_cleanup_isolation():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
     xid_a = MessageId.random()
     xid_b = MessageId.random()
@@ -1298,36 +1365,36 @@ def test_514_reorder_buffer_xid_cleanup_isolation():
         f.routing_id = xid
         return f
 
-    buf.accept(make_xid_frame(rid, xid_a, 0))
-    buf.accept(make_xid_frame(rid, xid_b, 0))
+    buf.accept(make_xid_frame(rid, xid_a, 0), _T0)
+    buf.accept(make_xid_frame(rid, xid_b, 0), _T0)
 
     # Cleanup flow A
     key_a = FlowKey(rid.to_string(), xid_a.to_string())
     buf.cleanup_flow(key_a)
 
     # Flow B should still expect seq 1
-    ready = buf.accept(make_xid_frame(rid, xid_b, 1))
+    ready = buf.accept(make_xid_frame(rid, xid_b, 1), _T0)
     assert len(ready) == 1
     assert ready[0].seq == 1
 
     # Flow A was reset, seq 0 works again
-    ready_a = buf.accept(make_xid_frame(rid, xid_a, 0))
+    ready_a = buf.accept(make_xid_frame(rid, xid_a, 0), _T0)
     assert len(ready_a) == 1
 
 
 # TEST515: ReorderBuffer overflow error includes diagnostic information
 def test_515_reorder_buffer_overflow_error_details():
     max_buffer = 3
-    buf = ReorderBuffer(max_buffer_per_flow=max_buffer)
+    buf = ReorderBuffer(max_buffer_per_flow=max_buffer, origin_ns=_T0)
     rid = MessageId.random()
 
     # Fill buffer to capacity
     for seq in range(1, 4):
-        buf.accept(_flow_frame(FrameType.CHUNK, rid, seq))
+        buf.accept(_flow_frame(FrameType.CHUNK, rid, seq), _T0)
 
     # Overflow
     with pytest.raises(Exception, match="overflow") as exc_info:
-        buf.accept(_flow_frame(FrameType.CHUNK, rid, 4))
+        buf.accept(_flow_frame(FrameType.CHUNK, rid, 4), _T0)
 
     err = str(exc_info.value)
     assert "overflow" in err.lower()
@@ -1335,16 +1402,16 @@ def test_515_reorder_buffer_overflow_error_details():
 
 # TEST516: ReorderBuffer stale error includes diagnostic information
 def test_516_reorder_buffer_stale_error_details():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
-    buf.accept(_flow_frame(FrameType.REQ, rid, 0))
-    buf.accept(_flow_frame(FrameType.CHUNK, rid, 1))
-    buf.accept(_flow_frame(FrameType.CHUNK, rid, 2))
+    buf.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
+    buf.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
+    buf.accept(_flow_frame(FrameType.CHUNK, rid, 2), _T0)
 
     # Send stale seq 1
     with pytest.raises(Exception, match="stale|duplicate"):
-        buf.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+        buf.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
 
 
 # TEST517: FlowKey with None XID differs from Some(xid)
@@ -1361,52 +1428,52 @@ def test_517_flow_key_none_vs_some_xid():
 
 # TEST518: ReorderBuffer handles zero-length ready vec correctly
 def test_518_reorder_buffer_empty_ready_vec():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
     # Send seq 1 first - should return empty list (buffered)
-    ready = buf.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    ready = buf.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
     assert len(ready) == 0, "buffered frame returns empty list"
 
 
 # TEST519: ReorderBuffer state persists across accept calls
 def test_519_reorder_buffer_state_persistence():
-    buf = ReorderBuffer(max_buffer_per_flow=64)
+    buf = ReorderBuffer(max_buffer_per_flow=64, origin_ns=_T0)
     rid = MessageId.random()
 
     # First call: buffer seq 2
-    buf.accept(_flow_frame(FrameType.CHUNK, rid, 2))
+    buf.accept(_flow_frame(FrameType.CHUNK, rid, 2), _T0)
 
     # Second call: send seq 1, should still be buffered (missing 0)
-    ready = buf.accept(_flow_frame(FrameType.CHUNK, rid, 1))
+    ready = buf.accept(_flow_frame(FrameType.CHUNK, rid, 1), _T0)
     assert len(ready) == 0, "seq 1 buffered, still waiting for seq 0"
 
     # Third call: send seq 0, should deliver 0, 1, 2
-    ready = buf.accept(_flow_frame(FrameType.REQ, rid, 0))
+    ready = buf.accept(_flow_frame(FrameType.REQ, rid, 0), _T0)
     assert len(ready) == 3, "state persisted correctly"
 
 
 # TEST520: ReorderBuffer max_buffer_per_flow is per-flow not global
 def test_520_reorder_buffer_per_flow_limit():
-    buf = ReorderBuffer(max_buffer_per_flow=2)
+    buf = ReorderBuffer(max_buffer_per_flow=2, origin_ns=_T0)
     rid_a = MessageId.random()
     rid_b = MessageId.random()
 
     # Flow A: buffer 2 frames (at limit)
-    buf.accept(_flow_frame(FrameType.CHUNK, rid_a, 1))
-    buf.accept(_flow_frame(FrameType.CHUNK, rid_a, 2))
+    buf.accept(_flow_frame(FrameType.CHUNK, rid_a, 1), _T0)
+    buf.accept(_flow_frame(FrameType.CHUNK, rid_a, 2), _T0)
 
     # Flow B: can still buffer 2 frames (separate limit)
-    buf.accept(_flow_frame(FrameType.CHUNK, rid_b, 1))
-    buf.accept(_flow_frame(FrameType.CHUNK, rid_b, 2))
+    buf.accept(_flow_frame(FrameType.CHUNK, rid_b, 1), _T0)
+    buf.accept(_flow_frame(FrameType.CHUNK, rid_b, 2), _T0)
 
     # Flow A: overflow
     with pytest.raises(Exception, match="overflow"):
-        buf.accept(_flow_frame(FrameType.CHUNK, rid_a, 3))
+        buf.accept(_flow_frame(FrameType.CHUNK, rid_a, 3), _T0)
 
     # Flow B: also overflow
     with pytest.raises(Exception, match="overflow"):
-        buf.accept(_flow_frame(FrameType.CHUNK, rid_b, 3))
+        buf.accept(_flow_frame(FrameType.CHUNK, rid_b, 3), _T0)
 
 
 # TEST7198: relay_notify_limits refuses a RelayNotify whose limits are not all present and positive integers, naming the key: initial_credit missing, max_chunk zero, max_frame text. relay_notify_manifest refuses a RelayNotify with no manifest.
@@ -1610,12 +1677,12 @@ def test_7011_credit_is_non_flow():
     assert chunk2.seq == 1, "flow seq must be contiguous across a Credit"
 
     # ReorderBuffer returns Credit immediately even while the flow is gapped
-    buffer = ReorderBuffer(8)
+    buffer = ReorderBuffer(8, _T0)
     gapped = Frame.chunk(rid, "s1", 5, b"\x03", 5, 1)
     gapped.seq = 5
-    assert buffer.accept(gapped) == [], "out-of-order flow frame must be buffered"
+    assert buffer.accept(gapped, _T0) == [], "out-of-order flow frame must be buffered"
     credit = Frame.credit(rid, "s1", 4, CreditDirection.RESPONSE)
-    delivered = buffer.accept(credit)
+    delivered = buffer.accept(credit, _T0)
     assert len(delivered) == 1, "Credit must bypass the reorder buffer and deliver immediately"
     assert delivered[0].frame_type == FrameType.CREDIT
 
@@ -1651,7 +1718,7 @@ def test_7013_cbor_rejects_credit_without_count():
 # TEST7026: An out-of-order terminal is buffered until the gap fills; buffered pre-terminal frames flush ahead of it in seq order, and only then may the flow be cleaned up
 def test_7026_reorder_flushes_pre_terminal_before_cleanup():
     rid = MessageId.random()
-    buffer = ReorderBuffer(8)
+    buffer = ReorderBuffer(8, _T0)
 
     def mk(seq, ftype):
         f = Frame.new(ftype, rid)
@@ -1659,17 +1726,17 @@ def test_7026_reorder_flushes_pre_terminal_before_cleanup():
         return f
 
     # seq 0 delivers immediately.
-    delivered = buffer.accept(mk(0, FrameType.CHUNK))
+    delivered = buffer.accept(mk(0, FrameType.CHUNK), _T0)
     assert len(delivered) == 1
 
     # seq 2 (chunk) and seq 3 (END) arrive out of order — both buffered,
     # nothing delivered, no premature cleanup possible.
-    assert buffer.accept(mk(2, FrameType.CHUNK)) == []
-    assert buffer.accept(mk(3, FrameType.END)) == []
+    assert buffer.accept(mk(2, FrameType.CHUNK), _T0) == []
+    assert buffer.accept(mk(3, FrameType.END), _T0) == []
 
     # The gap fills: seq 1 arrives -> 1, 2, 3(END) all deliver in order.
     # The terminal is DELIVERED strictly after every pre-terminal frame.
-    delivered = buffer.accept(mk(1, FrameType.CHUNK))
+    delivered = buffer.accept(mk(1, FrameType.CHUNK), _T0)
     seqs = [f.seq for f in delivered]
     assert seqs == [1, 2, 3]
     assert delivered[-1].frame_type == FrameType.END
@@ -1678,7 +1745,7 @@ def test_7026_reorder_flushes_pre_terminal_before_cleanup():
     # the flow state resets and a fresh flow under the same key starts
     # cleanly at seq 0.
     buffer.cleanup_flow(FlowKey.from_frame(delivered[2]))
-    fresh = buffer.accept(mk(0, FrameType.CHUNK))
+    fresh = buffer.accept(mk(0, FrameType.CHUNK), _T0)
     assert len(fresh) == 1, "cleaned flow accepts a fresh seq 0"
 
 

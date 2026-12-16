@@ -171,6 +171,8 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_ddeliver_delim(lungo_ob
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_ddeliver_delim_d__redArg(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_dduplicate_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_dduplicate_delim_d__redArg(lungo_obj x_1, lungo_obj x_2);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_dexpired_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_dexpired_delim_d__redArg(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_dhold_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_dhold_delim_d__redArg(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dAccepted_doverflow_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
@@ -268,10 +270,16 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dFrameType_dstreamStart_delim(lun
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dFrameType_dstreamStart_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dFrameType_dstreamStart_delim_d__redArg(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dFrameType_dstreamStart_delim_d__redArg_d__boxed(lungo_obj x_1);
-lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_daccept(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
-lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_daccept_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_daccept(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_daccept_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_darrive(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_darrive_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_ddue(lungo_obj x_1);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_doverdue(lungo_obj x_1, lungo_obj x_2);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_doverdue_d__boxed(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_dstart(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dReorder_dstart_d__closed__0(void);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dgapDeadline(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinsertAscending(lungo_obj x_1, lungo_obj x_2);
 uint8_t capdagFormal__l_CapDAG_dBifaci_dFlow_dinstDecidableEqAccepted(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstDecidableEqAccepted_d__boxed(lungo_obj x_1, lungo_obj x_2);
@@ -291,6 +299,9 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__1(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__10(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__11(void);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__12(void);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__13(void);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__14(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__2(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__3(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprAccepted_drepr_d__closed__4(void);
@@ -348,6 +359,9 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__13(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__14(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__15(void);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__16(void);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__17(void);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__18(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__2(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__3(void);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dFlow_dinstReprReorder_drepr_d__redArg_d__closed__4(void);
@@ -2503,7 +2517,10 @@ int32_t capdagFormal__call_l_CapDAG_dBifaci_dFlow_dFrameType_disFlow(const uint8
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dFlow_dFrameType_disTerminal(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dFlow_dFrameType_dofCode(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dFlow_dReorder_daccept(const uint8_t *input, size_t len, lungo_buffer *out);
+int32_t capdagFormal__call_l_CapDAG_dBifaci_dFlow_dReorder_ddue(const uint8_t *input, size_t len, lungo_buffer *out);
+int32_t capdagFormal__call_l_CapDAG_dBifaci_dFlow_dReorder_doverdue(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dFlow_dReorder_dstart(const uint8_t *input, size_t len, lungo_buffer *out);
+int32_t capdagFormal__call_l_CapDAG_dBifaci_dFlow_dgapDeadline(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dHold_dHeld_dinitial(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dHold_darrive(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dHold_dfateOf(const uint8_t *input, size_t len, lungo_buffer *out);

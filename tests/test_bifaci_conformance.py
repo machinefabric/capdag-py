@@ -246,32 +246,54 @@ def test_12379_a_grant_reaches_the_stream_it_is_for():
 # TEST12380: frames arriving out of order are handed on in the order they were
 # written — each arrival delivers exactly what the model says, holds what it
 # says, and is refused when it says: a number already handed on, one already
-# held, or one more than the buffer may hold.
+# held, one more than the buffer may hold, or any arrival once a gap has been
+# held past its deadline. Looking at the buffer with nothing arriving finds the
+# flow overdue exactly when the model says, and the buffer names the time its
+# next deadline comes exactly as the model does.
 def test_12380_reorder_buffer_follows_the_model():
     refusals = {
-        "stale": "stale/duplicate seq: expected",
-        "duplicate": "already buffered",
-        "overflow": "reorder buffer overflow",
+        "stale": lambda step: "stale/duplicate seq: expected",
+        "duplicate": lambda step: "already buffered",
+        "overflow": lambda step: "reorder buffer overflow",
+        "expired": lambda step: (
+            "reorder gap past its deadline: flow rid=1 is missing seq "
+            f"{step['missing']}"
+        ),
     }
     scripts = _rows("reorder")
+    origin = time.monotonic_ns()
+
+    def at(op):
+        return origin + op["at"] * 1_000_000
+
+    def due_of(step):
+        return None if step["due"] is None else origin + step["due"] * 1_000_000
+
     wrong = []
     for index, script in enumerate(scripts):
-        buffer = ReorderBuffer(script["limit"])
-        for at, (seq, step) in enumerate(zip(script["arrivals"], script["steps"])):
-            frame = Frame(FrameType.LOG, MessageId(1))
-            frame.seq = seq
+        buffer = ReorderBuffer(script["limit"], origin)
+        for n, (op, step) in enumerate(zip(script["ops"], script["steps"])):
             try:
-                outcome = [delivered.seq for delivered in buffer.accept(frame)]
+                if op["op"] == "arrive":
+                    frame = Frame(FrameType.LOG, MessageId(1))
+                    frame.seq = op["seq"]
+                    outcome = [delivered.seq for delivered in buffer.accept(frame, at(op))]
+                elif op["op"] == "look":
+                    buffer.expire(at(op))
+                    outcome = []
+                else:
+                    raise AssertionError(f"unknown reorder operation {op['op']!r}")
             except ProtocolError as refused:
                 outcome = str(refused)
             if "deliver" in step:
-                agrees = outcome == step["deliver"]
-            elif "hold" in step:
-                agrees = outcome == []
+                agrees = outcome == step["deliver"] and buffer.next_due() == due_of(step)
+            elif "error" in step:
+                agrees = isinstance(outcome, str) and refusals[step["error"]](step) in outcome
             else:
-                agrees = isinstance(outcome, str) and refusals[step["error"]] in outcome
+                # A frame held, or a look that found nothing overdue.
+                agrees = outcome == [] and buffer.next_due() == due_of(step)
             if not agrees:
-                wrong.append(f"step {at} of script {index} ({script['arrivals']}): {outcome}")
+                wrong.append(f"step {n} of script {index} ({script['ops']}): {outcome}")
                 break
     _conclude("reorder", len(scripts), wrong)
 
