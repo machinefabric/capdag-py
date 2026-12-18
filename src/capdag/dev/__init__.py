@@ -434,7 +434,10 @@ def read_entry_manifest(entry: Path, interpreter: Optional[Path]) -> CapManifest
         # Through the launcher: a scaffolded Python cartridge is a `.py`,
         # and Windows cannot execute one. See `capdag.bifaci.launch`.
         completed = subprocess.run(
-            launch.command(entry, interpreter, "manifest"), capture_output=True, check=False
+            launch.command(entry, interpreter, "manifest"),
+            capture_output=True,
+            check=False,
+            **launch.own_group(),
         )
     except OSError as error:
         raise DevError(

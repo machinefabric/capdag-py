@@ -60,7 +60,7 @@ import cbor2
 
 from ops import Op, OpMetadata, DryContext, WetContext, ExecutionFailedError
 
-from capdag.bifaci import cartridge_log
+from capdag.bifaci import cartridge_log, host_watch
 from capdag.bifaci.frame import (
     Frame, FrameType, Limits, MessageId, DEFAULT_MAX_FRAME, DEFAULT_MAX_CHUNK,
     DEFAULT_INITIAL_CREDIT, CreditDirection, DropReason, AttributionClass,
@@ -88,6 +88,11 @@ from capdag.urn.media_urn import MediaUrn, MediaUrnError, MEDIA_FILE_PATH, MEDIA
 # The runtime's own log: a LOG frame of the request it is made for, and
 # nowhere outside one (cartridge_log).
 _log = logging.getLogger(__name__)
+
+#: How long a cartridge whose host has gone (its stdin closed, or the host's
+#: process ended) waits for its cancelled handlers to return before it exits
+#: (docs 13.1, "When the host goes"). (matches the reference's HOST_GONE_GRACE)
+HOST_GONE_GRACE = 2.0
 
 
 class RuntimeError(Exception):
@@ -4439,6 +4444,11 @@ class FrameFeed:
         answering nothing more."""
         self._stopped.set()
 
+    def host_gone(self) -> None:
+        """The host's process has ended: the main loop takes it as the end
+        of input, as it takes stdin's."""
+        self._items.put(None)
+
 
 def spawn_frame_reader(
     reader: FrameReader,
@@ -4872,7 +4882,10 @@ class CartridgeRuntime:
            - HEARTBEAT frames: already answered; admit whoever can now go
            - RES/CHUNK/END frames: route to pending peer requests
            - Other frames: ignore
-        5. Exit when stdin closes, wait for active handlers to complete
+        5. When stdin closes, or the host's process ends: close every live
+           feed, cancel every running handler, wait at most
+           :data:`HOST_GONE_GRACE` for them, and exit the process with
+           status 0
 
         **Multiplexing** (CBOR mode): Handlers run in separate threads,
         allowing concurrent processing of multiple requests. Heartbeats are
@@ -5010,6 +5023,21 @@ class CartridgeRuntime:
 
     def run_cbor_mode(self) -> None:
         """Run in Cartridge CBOR mode - binary frame protocol via stdin/stdout."""
+        # The host this cartridge was started by, when one says so: its end
+        # is this cartridge's end, as its closing stdin is (docs 13.1). Until
+        # the main loop serves (during the handshake) no handler runs, and
+        # the process exits at once.
+        serving: List[Optional[FrameFeed]] = [None]
+        host_pid = host_watch.host_pid_from_env()
+        if host_pid is not None:
+            def _host_ended() -> None:
+                feed_now = serving[0]
+                if feed_now is None:
+                    os._exit(0)
+                feed_now.host_gone()
+
+            host_watch.watch(host_pid, _host_ended)
+
         # Lock stdin for reading (single reader)
         reader = FrameReader(sys.stdin.buffer)
         # SyncFrameWriter: thread-safe writer with centralized SeqAssigner.
@@ -5195,7 +5223,10 @@ class CartridgeRuntime:
             sync_writer,
         )
 
+        serving[0] = feed
+
         # Process requests - main loop stays responsive
+        input_ended = False
         try:
             while True:
                 # Clean up finished handlers periodically
@@ -5208,7 +5239,8 @@ class CartridgeRuntime:
                     break
 
                 if frame is None:
-                    # EOF - stdin closed, exit cleanly
+                    # EOF - stdin closed, or the host's process ended
+                    input_ended = True
                     break
 
                 if frame.frame_type == FrameType.REQ:
@@ -5693,6 +5725,45 @@ class CartridgeRuntime:
             # A loop that ends, however it ends, stops the reader too:
             # nothing is left answering for a runtime that has stopped.
             feed.stop()
+
+        if input_ended:
+            # The host has closed stdin, or its process has ended (docs 13.1,
+            # "When the host goes"): nothing more will ask this cartridge for
+            # anything, and nothing it writes will be read. Every live feed is
+            # closed, as a CloseStream with no stream id closes them, and every
+            # running handler is cancelled as a Cancel does, writing no frame:
+            # its input ends, a writer waiting for credit is released, and its
+            # peer calls go unanswered. A handler that reads a feed whole ends
+            # with the feed; one that does not end within the grace is not
+            # waited for, and the process exits.
+            grace = time.monotonic() + HOST_GONE_GRACE
+            with self._lf_handles_lock:
+                feeds = [handle for handles in self._live_feed_handles_by_rid.values() for handle in handles]
+            for handle in feeds:
+                handle.close()
+            with active_requests_lock:
+                ending = list(active_requests.items())
+                active_requests.clear()
+            for key, ar in ending:
+                ar.raw_queue.put(None)
+            credit_router.close_all("CANCELLED")
+            with pending_lock:
+                peers = list(pending_peer_requests.values())
+                pending_peer_requests.clear()
+            for pending in peers:
+                pending.queue.put(None)
+            for thread in active_handlers:
+                thread.join(timeout=max(0.0, grace - time.monotonic()))
+            # What the handlers wrote before they ended goes out, when the
+            # host still reads it.
+            try:
+                sys.stdout.buffer.flush()
+            except Exception:
+                pass
+            # Exits here rather than returning: a handler still running past
+            # the grace, or a thread a provider started, would keep the
+            # interpreter alive.
+            os._exit(0)
 
         # Wait for all active handlers to complete before exiting
         for thread in active_handlers:

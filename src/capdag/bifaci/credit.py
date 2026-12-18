@@ -238,6 +238,15 @@ class CreditRouter:
                 if gate is not None:
                     gate.close(reason)
 
+    def close_all(self, reason: str) -> None:
+        """Remove and close every gate: nothing more will grant credit (the
+        host has gone). Every waiter is released with `CreditClosed`."""
+        with self._lock:
+            gates = list(self._gates.values())
+            self._gates.clear()
+        for gate in gates:
+            gate.close(reason)
+
     def grant(self, frame: Frame) -> bool:
         """Deliver a CREDIT frame's grant to the matching gate.
 
