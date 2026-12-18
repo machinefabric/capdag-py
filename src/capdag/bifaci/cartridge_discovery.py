@@ -344,7 +344,7 @@ def probe_cartridge_cap_groups(path: Path, interpreter: Optional[Path]) -> List[
         # Its stderr is never this process's: whoever ran it owns that
         # stream. It is drained, and its end quoted if the probe fails
         # (mirrors the reference's `launch::drain_stderr_tail`).
-        child = subprocess.Popen(
+        child = launch.spawn(
             launch.command(path, interpreter),
             env=cartridge_log.child_env(),
             stdin=subprocess.PIPE,

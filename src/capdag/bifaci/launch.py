@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 #: How an entry that is a SCRIPT is run, by extension.
@@ -95,3 +97,137 @@ def command(entry: str | Path, interpreter: str | Path | None, *arguments: str) 
     interpreter its install recorded when it is a script (see
     :func:`launcher`)."""
     return [*launcher(entry, interpreter), *arguments]
+
+
+#: The variable a host names its own process id in, for each cartridge it
+#: starts. The cartridge's runtime watches that process and, when it ends,
+#: stops as it does when its stdin closes (docs 13.1). A cartridge run from a
+#: command line, with no host, has no such variable and watches nothing.
+HOST_PID_ENV = "CAPDAG_HOST_PID"
+
+
+def spawn(argv: list[str], env: dict, **popen_args) -> subprocess.Popen:
+    """Start a cartridge from ``argv`` (one :func:`command` made) so that a
+    terminal's signals reach only its host and it does not outlive its host.
+
+    - It runs in a process group of its own (on Windows, with
+      ``CREATE_NEW_PROCESS_GROUP``): a terminal's Ctrl-C, Ctrl-\\\\ and hangup go
+      to the terminal's foreground group, which is its host's. The host turns
+      a Ctrl-C into the run's stop, which reaches the cartridge through the
+      protocol. Its stdio are pipes to the host, never the terminal.
+    - It is told this process's id in :data:`HOST_PID_ENV`, which its runtime
+      watches. No parent-death signal is set on Linux: that needs code run
+      between fork and exec, which is not safe in a threaded process.
+    - On Windows it is put in one job object this process holds, made to end
+      every process in it when its last handle closes: when this process
+      ends, however it ends, Windows ends the cartridge.
+    """
+    env = {**env, HOST_PID_ENV: str(os.getpid())}
+    proc = subprocess.Popen(argv, env=env, **own_group(), **popen_args)
+    if os.name == "nt":
+        try:
+            _assign_to_host_job(proc)
+        except OSError:
+            proc.kill()
+            proc.wait()
+            raise
+    return proc
+
+
+def own_group() -> dict:
+    """The ``subprocess`` arguments that start a cartridge in a process group
+    of its own: ``process_group=0`` on Unix, ``CREATE_NEW_PROCESS_GROUP`` on
+    Windows."""
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"process_group": 0}
+
+
+_HOST_JOB = None
+_HOST_JOB_LOCK = threading.Lock()
+
+
+def _host_job():
+    """The job object every cartridge of this process is in: made on first
+    use with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``, never closed by this
+    process."""
+    global _HOST_JOB
+    import ctypes
+    from ctypes import wintypes
+
+    with _HOST_JOB_LOCK:
+        if _HOST_JOB is not None:
+            return _HOST_JOB
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        kernel32.SetInformationJobObject.restype = wintypes.BOOL
+        kernel32.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+        ]
+
+        class _BasicLimits(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_int64),
+                ("PerJobUserTimeLimit", ctypes.c_int64),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class _IoCounters(ctypes.Structure):
+            _fields_ = [(name, ctypes.c_uint64) for name in (
+                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+            )]
+
+        class _ExtendedLimits(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", _BasicLimits),
+                ("IoInfo", _IoCounters),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError(
+                "the host's job object, which ends its cartridges with it, could not be made: "
+                f"{ctypes.WinError(ctypes.get_last_error())}"
+            )
+        limits = _ExtendedLimits()
+        limits.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel32.SetInformationJobObject(
+            job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(limits), ctypes.sizeof(limits),
+        ):
+            raise OSError(
+                "the host's job object could not be made to end its cartridges with it: "
+                f"{ctypes.WinError(ctypes.get_last_error())}"
+            )
+        _HOST_JOB = job
+        return job
+
+
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+
+
+def _assign_to_host_job(proc: subprocess.Popen) -> None:
+    """Put ``proc`` in the job object every cartridge of this process is in."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    if not kernel32.AssignProcessToJobObject(_host_job(), int(proc._handle)):
+        raise OSError(
+            "the cartridge could not be put in the host's job object, which ends it with the host: "
+            f"{ctypes.WinError(ctypes.get_last_error())}"
+        )
