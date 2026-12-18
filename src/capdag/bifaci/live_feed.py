@@ -2,11 +2,15 @@
 
 A live feed is an input that arrives BY REFERENCE: the wire value is a
 small selector record, and the runtime — never the op — resolves it by
-opening the feed: through a live family the cartridge registered
-(``LiveFamilies`` below), else through the built-in device dispatch
-(``capture_open`` — the device analog of file-path reading), and
-delivering an UNBOUNDED SEQUENCE stream of items labeled with the arg's
-stdin content URN. The op is transport-blind.
+opening the feed through a live family the cartridge registered
+(``LiveFamilies`` below), delivering an UNBOUNDED SEQUENCE stream of items
+labeled with the arg's stdin content URN. The op is transport-blind.
+
+A DEVICE feed (the families in ``DEVICE_FAMILIES``) is never a cartridge's
+to open: the host that runs the plan opens it and streams its items to the
+cap that consumes them as that cap's ordinary input stream (13.2 §Live
+feeds). A cartridge runtime given a device reference refuses it, naming
+that rule.
 
 Backpressure is end-to-end with a defined full-state behavior at every
 stage (12.5 §Overrun): a lagging consumer fills the BOUNDED delivery
@@ -15,13 +19,12 @@ applies the feed's declared overrun policy at the capture edge — the only
 place loss can occur, always counted, with an in-band ``gap`` marker on
 the next delivered item.
 
-The DEVICE backends are a closed dispatch. This runtime ships the
-deterministic synthetic clock (``media:live;synthetic``) used by the shared
-test range; the hardware families (microphone, webcam) are named so their
-absence is a hard, named error. A live family that is not a device (a
-source a cartridge reaches or makes itself) is the cartridge's own: it
-registers the family and its opener with its runtime, and its feeds are
-bridged and stopped exactly as a device's.
+A live family that is not a device (a source a cartridge reaches or makes
+itself) is the cartridge's own: it registers the family and its opener with
+its runtime, and its feeds are bridged and stopped exactly as a host bridges
+a device's. ``synthetic_open`` is the deterministic synthetic clock
+(``media:live;synthetic``'s backend), an opener the shared test range
+registers as a family of its own.
 
 (matches Rust src/bifaci/live_feed.rs)
 """
@@ -376,9 +379,8 @@ MEDIA_FEED_FRAMES = "media:feed-frames"
 
 
 #: Known device families and their content pairings — CLOSED, compile-time
-#: knowledge, the device analog of "how a file path is read". The python
-#: runtime implements only the synthetic backend; the hardware families are
-#: named so their absence is a HARD, named error, never a silent empty feed.
+#: knowledge, the device analog of "how a file path is read". A host opens
+#: them; a cartridge runtime knows them only to refuse them.
 MICROPHONE_REFERENCE = "media:audio;live;microphone"
 MICROPHONE_CONTENT = "media:audio;audio-frames;pcm"
 WEBCAM_REFERENCE = "media:image;live;webcam"
@@ -412,36 +414,14 @@ class OpenedFeed:
     handle: LiveFeedHandle
 
 
-def capture_open(
-    reference_urn: str,
-    selector: LiveFeedSelector,
-    deliver: Callable[[object], None],
-    overruns_counter: "_Counter",
-) -> OpenedFeed:
-    """Open the device a live reference names: dispatch to the family's
-    backend (closed compile-time set) and bridge capture → delivery
-    through the ring + feeder thread.
-
-    ``deliver`` is called with ``(value_bytes, meta_dict)`` tuples, an
-    Exception on failure, and ``None`` at feed end — the py InputStream
-    item contract. It MUST block when the consumer lags (a bounded
-    ``queue.Queue.put``): that blocking IS the op-side backpressure stage.
-    """
-    reference = MediaUrn.from_string(reference_urn)
-    if MediaUrn.from_string(MEDIA_LIVE_SYNTHETIC).accepts(reference):
-        open_device = synthetic_open
-    elif content_urn_for(reference) is not None:
-        raise LiveFeedError(
-            f"the python runtime has no device capture backends — live "
-            f"reference '{reference_urn}' must be resolved by a "
-            f"capture-capable host or cartridge (Rust)"
-        )
-    else:
-        raise LiveFeedError(
-            f"no capture backend exists for live reference '{reference_urn}' — "
-            f"it is not a known device family (microphone, webcam, synthetic)"
-        )
-    return bridge_feed(selector, deliver, overruns_counter, open_device)
+def device_feed_refused(reference_urn: str) -> str:
+    """Why a cartridge refuses a device reference: the rule that only the
+    host that runs the plan opens a device feed (13.2 §Live feeds).
+    (matches Rust live_feed::device_feed_refused)"""
+    return (
+        f"a device feed ('{reference_urn}') is opened by the host that runs the plan, "
+        f"never by a cartridge (13.2 §Live feeds)"
+    )
 
 
 def bridge_feed(
@@ -555,10 +535,11 @@ class _LiveOutputFamily:
 
 
 class LiveFamilies:
-    """The live families a runtime resolves (13.2 §Reference Media): the
-    families a cartridge registered, then the built-in device families; and
-    the live outputs a cartridge opens (13.2 §Live outputs). A reference none
-    covers is a hard, named error.
+    """The live families a cartridge's runtime resolves (13.2 §Reference
+    Media): the families the cartridge registered, and the live outputs it
+    opens (13.2 §Live outputs). A device reference is the host's to open,
+    never a cartridge's, and is refused naming that rule; any other reference
+    no family covers is a hard, named error.
     (matches Rust live_feed::LiveFamilies)"""
 
     def __init__(self) -> None:
@@ -645,12 +626,13 @@ class LiveFamilies:
         return next((f for f in self._families if f.pattern.accepts(reference)), None)
 
     def content_urn_for(self, reference: MediaUrn) -> Optional[str]:
-        """The content a reference's feed delivers: a registered family's,
-        else a built-in device family's. None when no family covers it."""
+        """The content a reference's feed delivers: the registered family's
+        that covers it. None when no registered family covers the reference —
+        a device reference among them, which only the host opens."""
         family = self._find(reference)
         if family is not None:
             return family.content_urn
-        return content_urn_for(reference)
+        return None
 
     def open(
         self,
@@ -659,25 +641,29 @@ class LiveFamilies:
         deliver: Callable[[object], None],
         overruns_counter: "_Counter",
     ) -> OpenedFeed:
-        """Open the feed a reference names: through the registered family
-        that covers it, else through the built-in device dispatch, which
-        names a reference no family covers. A live output is never opened as
-        a source, and never given to a device backend."""
+        """Open the feed a reference names, through the registered family
+        that covers it. A device reference is refused (``device_feed_refused``):
+        the host that runs the plan opens it. A live output is never opened as
+        a source, and a reference no family covers is refused, naming it."""
         try:
             reference = MediaUrn.from_string(reference_urn)
         except Exception as e:
             raise LiveFeedError(
                 f"live-feed reference URN '{reference_urn}' is not a valid media URN: {e}"
             )
+        if content_urn_for(reference) is not None:
+            raise LiveFeedError(device_feed_refused(reference_urn))
         if self.is_output(reference):
             raise LiveFeedError(
                 f"live reference '{reference_urn}' is a live output: a run writes to it, and "
                 f"it is never opened as a source"
             )
         family = self._find(reference)
-        if family is not None:
-            return bridge_feed(selector, deliver, overruns_counter, family.opener)
-        return capture_open(reference_urn, selector, deliver, overruns_counter)
+        if family is None:
+            raise LiveFeedError(
+                f"live reference '{reference_urn}' is in no live family this cartridge registered"
+            )
+        return bridge_feed(selector, deliver, overruns_counter, family.opener)
 
 
 def synthetic_open(selector: LiveFeedSelector, sink: LiveFeedSink) -> Optional[dict]:
