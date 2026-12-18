@@ -111,7 +111,7 @@ def spawn(argv: list[str], env: dict, **popen_args) -> subprocess.Popen:
     terminal's signals reach only its host and it does not outlive its host.
 
     - It runs in a process group of its own (on Windows, with
-      ``CREATE_NEW_PROCESS_GROUP``): a terminal's Ctrl-C, Ctrl-\\\\ and hangup go
+      ``CREATE_NEW_PROCESS_GROUP``): a terminal's Ctrl-C, Ctrl-\\ and hangup go
       to the terminal's foreground group, which is its host's. The host turns
       a Ctrl-C into the run's stop, which reaches the cartridge through the
       protocol. Its stdio are pipes to the host, never the terminal.
