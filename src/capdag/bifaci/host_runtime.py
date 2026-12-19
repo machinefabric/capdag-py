@@ -59,6 +59,7 @@ from capdag.bifaci.io import (
     CborError,
     UnexpectedEofError,
 )
+from capdag.bifaci.cartridge_start import CARTRIDGE_START_TIMEOUT
 from capdag.bifaci.relay_switch import (
     InstalledCartridgeRecord,
     CartridgeLifecycle,
@@ -1220,10 +1221,21 @@ class CartridgeHost:
                         # A bundled cartridge the host will not start is
                         # refused by name, with why — Environment.
                         err_frame = Frame.err(frame.id, "CARTRIDGE_REFUSED", AttributionClass.ENVIRONMENT, str(refusal))
+                        err_frame.routing_id = frame.routing_id
                         relay_writer.write(err_frame)
                         return
                     if err is not None:
-                        err_frame = Frame.err(frame.id, "SPAWN_FAILED", AttributionClass.ENVIRONMENT, str(err))
+                        # A cartridge that could not be started is told why:
+                        # CARTRIDGE_UNAVAILABLE, with the failure recorded
+                        # against it when there is one, which the next
+                        # RelayNotify carries. The host and its other
+                        # cartridges go on. Mirrors the reference host.
+                        record = cartridge.installed_cartridge_record()
+                        if record is not None and record.attachment_error is not None:
+                            err = record.attachment_error.message
+                        self._rebuild_capabilities(emit=True)
+                        err_frame = Frame.err(frame.id, "CARTRIDGE_UNAVAILABLE", AttributionClass.ENVIRONMENT, str(err))
+                        err_frame.routing_id = frame.routing_id
                         relay_writer.write(err_frame)
                         return
 
@@ -1552,9 +1564,10 @@ class CartridgeHost:
                 stderr=subprocess.PIPE,
             )
         except Exception as e:
-            cartridge.hello_failed = True
-            cartridge.last_death_message = f"failed to start cartridge: {e}"
-            return f"failed to start cartridge: {e}"
+            message = f"failed to start cartridge: {e}"
+            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING, message)
+            cartridge.last_death_message = message
+            return message
 
         cartridge.process = proc
         cartridge.take_stderr_tail()
@@ -1563,14 +1576,44 @@ class CartridgeHost:
         reader = FrameReader(proc.stdout)
         writer = FrameWriter(proc.stdin)
 
-        try:
-            result = handshake(reader, writer)
-            verify_identity(reader, writer)
-        except Exception as e:
-            cartridge.hello_failed = True
-            message = _stopped_with_stderr(cartridge, proc, f"handshake failed: {e}")
+        # The start — HELLO, then the identity check — has one deadline from
+        # the spawn. A process that ends before it greets ends its output,
+        # which ends the handshake at once.
+        started: dict = {}
+
+        def start() -> None:
+            try:
+                started["result"] = handshake(reader, writer)
+                verify_identity(reader, writer)
+            except Exception as e:  # the start's failure, said below
+                started["error"] = e
+
+        starter = threading.Thread(target=start, daemon=True)
+        starter.start()
+        starter.join(timeout=CARTRIDGE_START_TIMEOUT)
+        if starter.is_alive():
+            said = _stopped_stderr(cartridge, proc)
+            starter.join()  # the process is stopped, so its output ends
+            message = (
+                f"Cartridge '{cartridge.path}' was started but did not greet its host "
+                f"within {int(CARTRIDGE_START_TIMEOUT)} s, so it was stopped"
+                + (f". stderr:\n{said}" if said else "")
+            )
+            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, message)
             cartridge.last_death_message = message
             return message
+        if "error" in started:
+            try:
+                ended = f"ended while starting ({describe_exit(proc.wait(timeout=EXIT_WAIT_LIMIT))})"
+            except subprocess.TimeoutExpired:
+                ended = "did not start"
+            message = _stopped_with_stderr(
+                cartridge, proc, f"Cartridge '{cartridge.path}' {ended}: HELLO failed: {started['error']}"
+            )
+            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, message)
+            cartridge.last_death_message = message
+            return message
+        result = started["result"]
 
         try:
             cap_groups = _parse_cap_groups_from_manifest(result.manifest)

@@ -1721,7 +1721,7 @@ def test_132_add_master_dynamic():
 DEFERRED_TEST_CAP = 'cap:in="media:void";test;out="media:void"'
 
 
-def _deferred_identity_slave(slave_read, slave_write, caps, succeed: bool):
+def _deferred_identity_slave(slave_read, slave_write, caps, succeed: bool, starting: float = 0.0):
     """Mirror of the Rust ``slave_deferred_identity`` helper.
 
     Sends an EMPTY initial RelayNotify (so construction skips the synchronous
@@ -1783,7 +1783,9 @@ def _deferred_identity_slave(slave_read, slave_write, caps, succeed: bool):
             if frame.payload is not None:
                 nonce.extend(frame.payload)
         elif frame.frame_type == FrameType.END:
-            # Echo the nonce back on the probe's flow → probe passes.
+            # Echo the nonce back on the probe's flow → probe passes, once
+            # the cartridge has taken ``starting`` seconds to start.
+            time.sleep(starting)
             stream_id = "identity-echo"
             ss = Frame.stream_start(probe_rid, stream_id, "media:")
             ss.routing_id = probe_xid
@@ -1807,15 +1809,17 @@ def _deferred_identity_slave(slave_read, slave_write, caps, succeed: bool):
             return
 
 
-def _build_deferred_switch(succeed: bool):
+def _build_deferred_switch(succeed: bool, starting: float = 0.0):
     """Construct a single-master switch whose master defers identity to a
-    runtime RelayNotify, and start the background pump so probe echoes route."""
+    runtime RelayNotify, and start the background pump so probe echoes route.
+    Its echo comes ``starting`` seconds after the probe, as from a host whose
+    cartridge takes that long to start."""
     engine_read, slave_write = socket.socketpair()
     slave_read, engine_write = socket.socketpair()
 
     threading.Thread(
         target=_deferred_identity_slave,
-        args=(slave_read, slave_write, [CAP_IDENTITY, DEFERRED_TEST_CAP], succeed),
+        args=(slave_read, slave_write, [CAP_IDENTITY, DEFERRED_TEST_CAP], succeed, starting),
         daemon=True,
     ).start()
 
@@ -1875,6 +1879,27 @@ def test_0135_runtime_identity_probe_success_makes_caps_routable():
         assert switch._masters[0].healthy is True, (
             "master must be healthy after a successful runtime identity probe"
         )
+
+
+# TEST1715: a runtime identity probe whose answer comes after longer than the
+# probe's answer alone is given, as when its host starts the cartridge to
+# answer it, passes: the probe waits as long as a host gives a start, and the
+# master's caps become routable.
+def test_1715_an_identity_probe_waits_for_its_cartridge_to_start():
+    starting = 12.0
+    switch = _build_deferred_switch(succeed=True, starting=starting)
+
+    deadline = time.monotonic() + starting + 15
+    while time.monotonic() < deadline:
+        if _master_for(switch, DEFERRED_TEST_CAP) == 0:
+            return
+        with switch._lock:
+            last_error = switch._masters[0].last_error if switch._masters else None
+        assert last_error is None or "pending" in last_error, (
+            f"the probe gave up on a cartridge that was starting: {last_error}"
+        )
+        time.sleep(0.05)
+    raise AssertionError("the master's caps never became routable")
 
 
 # TEST1897: the installed-cartridge INVENTORY is NOT health-filtered. A

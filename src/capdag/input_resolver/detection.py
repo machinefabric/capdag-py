@@ -56,7 +56,9 @@ from capdag.input_resolver.types import (
     FabricUnavailableError,
     InputResolverError,
     InspectionFailedError,
+    InspectionFailure,
     IoError,
+    NotInspectedError,
     NamesNoSourceError,
     NoExtensionError,
     NotFoundError,
@@ -411,10 +413,14 @@ async def _consult(
     invoker: CartridgeAdapterInvoker,
 ) -> AdapterVerdict:
     """Ask every cartridge whose adapter covers a candidate what the file is.
-    A cartridge that declines, or fails, claims nothing; its domain stays
-    covered, so its candidates fall."""
+    A cartridge that has nothing to claim gives no answer, and claims
+    nothing. One that fails — its answer an error, or it could not be asked
+    at all — judged nothing, so the file is not inspected: once every owner
+    has been asked, the failures end detection as :class:`NotInspectedError`,
+    in the order the cartridges were asked, and no candidate is decided."""
     pairs = adapters.adapters_for([c.urn for c in candidates])
     verdict = AdapterVerdict()
+    failures: List[InspectionFailure] = []
     asked: set[str] = set()
     for cartridge_id, adapter_urn in pairs:
         verdict.owners.append(adapter_urn)
@@ -424,13 +430,8 @@ async def _consult(
         try:
             claims = await invoker.invoke_adapter_selection(cartridge_id, path)
         except InputResolverError as e:
-            _log.error(
-                "a cartridge's content inspection failed: cartridge %s, adapter %s, file %s: %s",
-                cartridge_id,
-                adapter_urn,
-                path,
-                e,
-            )
+            reason = e.reason if isinstance(e, InspectionFailedError) else str(e)
+            failures.append(InspectionFailure(cartridge=cartridge_id, reason=reason))
             continue
         if claims is None:
             continue
@@ -444,6 +445,8 @@ async def _consult(
                     claim,
                     e,
                 )
+    if failures:
+        raise NotInspectedError(path, failures)
     return verdict
 
 

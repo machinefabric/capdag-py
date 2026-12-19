@@ -35,7 +35,7 @@ from capdag.input_resolver import (
     detect_file_media,
     extension_media,
 )
-from capdag.input_resolver.types import TwoKindsError
+from capdag.input_resolver.types import InspectionFailedError, InspectionFailure, NotInspectedError, TwoKindsError
 from capdag.urn.media_urn import MediaUrn
 from tests.stub_registry import Answer, StubRegistry
 
@@ -413,3 +413,55 @@ async def test_7184_validation_rules_prove_or_disprove_a_refinement(tmp_path):
     with pytest.raises(InputResolverError) as exc_info:
         await detect_file_media(path, broken, NoAdapters(), NoInvoker(), ValueAdapterRegistry())
     assert "media:broken;enc=utf8;ext=txt;text=prose" in str(exc_info.value), str(exc_info.value)
+
+
+class TxtInspectors:
+    """Cartridges asked what a .txt is: prosecartridge claims prose, and
+    brokencartridge fails, as a cartridge that could not be started or whose
+    answer was an error does."""
+
+    async def invoke_adapter_selection(self, cartridge_id: str, file_path: Path) -> Optional[List[str]]:
+        if cartridge_id == "prosecartridge":
+            return ["media:enc=utf8;ext=txt;text=prose"]
+        if cartridge_id == "brokencartridge":
+            raise InspectionFailedError(file_path, "it ended while starting")
+        raise AssertionError(f"{cartridge_id} was not expected to be asked")
+
+
+# TEST1716: a file whose owning cartridge fails is not inspected: a .txt whose
+# lines match pip requirements' pattern, owned by a cartridge that fails, is
+# refused naming the cartridge and why, and is neither prose nor pip
+# requirements
+@pytest.mark.asyncio
+async def test_1716_a_file_whose_inspector_fails_is_not_inspected(tmp_path):
+    async with FixtureRegistry() as fixture:
+        fabric = warm_machine_registry(fixture.anchor)
+        adapters = MediaAdapterRegistry(fabric)
+        adapters.register_cap_group("txt", ["media:enc=utf8;ext=txt"], "brokencartridge")
+        path = write(tmp_path, "requirements.txt", "numpy>=1.26\n")
+        with pytest.raises(NotInspectedError) as exc_info:
+            await detect_file_media(path, fabric, adapters, TxtInspectors(), ValueAdapterRegistry())
+        assert exc_info.value.failures == [
+            InspectionFailure(cartridge="brokencartridge", reason="it ended while starting")
+        ]
+        assert str(exc_info.value) == (
+            f"{path} could not be inspected: the cartridge 'brokencartridge' failed: it ended while starting"
+        )
+
+
+# TEST1717: of two cartridges owning a file's candidates, one failing leaves the
+# file not inspected, naming that one only, and the other's claim decides
+# nothing
+@pytest.mark.asyncio
+async def test_1717_one_failing_owner_of_two_leaves_the_file_not_inspected(tmp_path):
+    async with FixtureRegistry() as fixture:
+        fabric = warm_machine_registry(fixture.anchor)
+        adapters = MediaAdapterRegistry(fabric)
+        adapters.register_cap_group("prose", ["media:enc=utf8;ext=txt;text=prose"], "prosecartridge")
+        adapters.register_cap_group("pip", ["media:enc=utf8;ext=txt;text=pip-requirements"], "brokencartridge")
+        path = write(tmp_path, "notes.txt", "A line of text.\n")
+        with pytest.raises(NotInspectedError) as exc_info:
+            await detect_file_media(path, fabric, adapters, TxtInspectors(), ValueAdapterRegistry())
+        assert [f.cartridge for f in exc_info.value.failures] == ["brokencartridge"], (
+            "only the cartridge that failed is named"
+        )

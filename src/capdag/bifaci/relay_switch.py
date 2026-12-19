@@ -68,6 +68,7 @@ from capdag.bifaci.cartridge_address import (
     TARGET_CARTRIDGE_META,
     identity_probe_target,
 )
+from capdag.bifaci.cartridge_start import IDENTITY_PROBE_TIMEOUT
 from capdag.standard.caps import CAP_IDENTITY
 from capdag.urn.cap_urn import CapUrn
 
@@ -1522,7 +1523,7 @@ class RelaySwitch:
         success, or a typed error string on failure (for ``last_error``).
         Mirrors the reference ``run_identity_probe_via_relay``.
         """
-        RUNTIME_PROBE_TIMEOUT = 10.0
+        RUNTIME_PROBE_TIMEOUT = IDENTITY_PROBE_TIMEOUT
 
         rid = MessageId.new_uuid()
         rid_key = rid.to_string()
