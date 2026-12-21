@@ -2,6 +2,70 @@
 /* Compiled Lean module TaggedUrn.Exec. */
 #include "capdagFormal_program.h"
 
+/* Lean: List.mapTR.loop._at_.TaggedUrn.Exec.leastUpperBound.spec_1 */
+/* Compiled from: List.mapTR.loop */
+/* Source: <lean>/Init/Data/List/Basic.lean:2440:17 */
+lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___dTaggedUrn_dExec_dleastUpperBound_dspec__1(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_7;
+    uint8_t x_8;
+    lungo_obj x_10;
+    lungo_obj x_12;
+    uint8_t x_13;
+    _start:
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            x_3 = capdagFormal__l_List_dreverse_d__redArg(x_2);
+            return x_3;
+        }
+        default: {
+            x_4 = lungo_ctor_get(x_1, 0);
+            x_5 = lungo_ctor_get(x_1, 1);
+            x_13 = !lungo_is_exclusive(x_1);
+            switch (x_13) {
+                case 0: {
+                    x_7 = x_1;
+                    x_8 = x_13;
+                    goto block_6;
+                }
+                default: {
+                    lungo_inc(x_5);
+                    lungo_inc(x_4);
+                    lungo_dec(x_1);
+                    x_7 = lungo_box(0);
+                    x_8 = x_13;
+                    goto block_6;
+                }
+            }
+            block_6:;
+            switch (x_8) {
+                case 0: {
+                    lungo_ctor_set(x_7, 1, x_2);
+                    x_10 = x_7;
+                    goto block_9;
+                }
+                default: {
+                    x_12 = lungo_alloc_ctor(1, 2, 0);
+                    lungo_ctor_set(x_12, 0, x_4);
+                    lungo_ctor_set(x_12, 1, x_2);
+                    x_10 = x_12;
+                    goto block_9;
+                }
+            }
+            block_9:;
+            {
+                lungo_obj t_0 = x_5;
+                lungo_obj t_1 = x_10;
+                x_1 = t_0;
+                x_2 = t_1;
+                goto _start;
+            }
+        }
+    }
+}
+
 /* Lean: TaggedUrn.Exec.make */
 /* Source: <package:tagged_urn_formal>/TaggedUrn/Exec.lean:28:1 */
 lungo_obj capdagFormal__l_TaggedUrn_dExec_dmake(lungo_obj x_1, lungo_obj x_2) {
