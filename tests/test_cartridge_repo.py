@@ -801,6 +801,7 @@ def test_7400_a_build_without_packages_is_refused_whatever_package_it_carries():
     only_package = _version_with_build(
         {
             "platform": "linux-x86_64",
+            "glibc": "2.34",
             "fabricManifestVersion": 23,
             "package": {"name": "c-1.2.3.deb", "url": "https://x/c-1.2.3.deb", "sha256": "aa", "size": 1},
         }
@@ -833,6 +834,7 @@ def test_7402_a_build_with_packages_and_package_uses_packages():
     both = _version_with_build(
         {
             "platform": "linux-x86_64",
+            "glibc": "2.34",
             "fabricManifestVersion": 23,
             "package": {"name": "legacy.deb", "url": "https://x/legacy.deb", "sha256": "dead", "size": 1},
             "packages": [
@@ -850,6 +852,7 @@ def test_7403_a_package_without_format_is_refused():
     no_format = _version_with_build(
         {
             "platform": "linux-x86_64",
+            "glibc": "2.34",
             "fabricManifestVersion": 23,
             "packages": [{"name": "c.deb", "url": "https://x/c.deb", "sha256": "a", "size": 1}],
         }
@@ -867,6 +870,7 @@ def _build_for_platform_with_format(platform: str, fmt: str, pkg_name: str, mani
     return CartridgeBuild(
         platform=platform,
         fabric_manifest_version=manifest,
+        glibc="2.34" if platform.startswith("linux-") else None,
         packages=[
             CartridgeDistributionInfo(
                 name=pkg_name,
@@ -916,7 +920,7 @@ def test_1849_resolve_for_host_compatible_latest():
             ("1.1.0", [("darwin-arm64", "pkg", "c-1.1.0.pkg", 23)]),
         ],
     )
-    r = cartridge.resolve_for_host("linux-x86_64", 23)
+    r = cartridge.resolve_for_host("linux-x86_64", "2.41", 23)
     assert r.status == CompatStatus.COMPATIBLE
     assert r.resolved_version == "1.2.0"
     assert r.resolved_build.primary_package().name == "c-1.2.0.deb"
@@ -935,7 +939,7 @@ def test_1850_resolve_for_host_compatible_outdated():
             ("1.1.0", [("linux-x86_64", "deb", "c-1.1.0.deb", 23)]),
         ],
     )
-    r = cartridge.resolve_for_host("linux-x86_64", 23)
+    r = cartridge.resolve_for_host("linux-x86_64", "2.41", 23)
     assert r.status == CompatStatus.COMPATIBLE_OUTDATED
     # Newest-with-host-build is 1.2.0, NOT the oldest 1.1.0 that also has it.
     assert r.resolved_version == "1.2.0"
@@ -954,7 +958,7 @@ def test_1851_resolve_for_host_incompatible():
             ("1.1.0", [("darwin-arm64", "pkg", "c-1.1.0.pkg", 23)]),
         ],
     )
-    r = cartridge.resolve_for_host("windows-x86_64", 23)
+    r = cartridge.resolve_for_host("windows-x86_64", "2.41", 23)
     assert r.status == CompatStatus.INCOMPATIBLE
     assert r.resolved_version is None
     assert r.resolved_build is None
@@ -974,7 +978,7 @@ def test_1852_resolve_for_host_skips_build_with_no_installer():
     v2 = cartridge.versions["2.0.0"]
     v2.builds[0].packages = []
 
-    r = cartridge.resolve_for_host("linux-x86_64", 23)
+    r = cartridge.resolve_for_host("linux-x86_64", "2.41", 23)
     # 2.0.0 is skipped (no installer); newest USABLE host build is 1.0.0.
     assert r.status == CompatStatus.COMPATIBLE_OUTDATED
     assert r.resolved_version == "1.0.0"
@@ -1002,16 +1006,17 @@ def test_7406_resolve_for_host_passes_over_a_build_for_another_fabric_manifest()
             ),
         ],
     )
-    old_host = cartridge.resolve_for_host("linux-x86_64", 21)
+    old_host = cartridge.resolve_for_host("linux-x86_64", "2.41", 21)
     assert old_host.status == CompatStatus.COMPATIBLE_OUTDATED
     assert old_host.resolved_version == "1.405.1007"
     assert old_host.resolved_build.fabric_manifest_version == 21
     assert old_host.resolved_build.primary_package().name == "pdfcartridge-1.405.1007.deb"
     assert old_host.reason == (
-        "Latest 1.406.0 has no linux-x86_64 build for fabric manifest 21; newest for it is 1.405.1007"
+        "pdfcartridge 1.406.0, the newest, has no linux-x86_64 build for fabric manifest 21; "
+        "1.405.1007 is the newest that runs here"
     )
 
-    new_host = cartridge.resolve_for_host("linux-x86_64", 23)
+    new_host = cartridge.resolve_for_host("linux-x86_64", "2.41", 23)
     assert new_host.status == CompatStatus.COMPATIBLE
     assert new_host.resolved_version == "1.406.0"
     assert new_host.resolved_build.fabric_manifest_version == 23
@@ -1027,7 +1032,7 @@ def test_7407_resolve_for_host_installs_nothing_built_for_another_manifest():
             ("1.404.1005", [("linux-x86_64", "deb", "pdfcartridge-1.404.1005.deb", 21)]),
         ],
     )
-    r = cartridge.resolve_for_host("linux-x86_64", 22)
+    r = cartridge.resolve_for_host("linux-x86_64", "2.41", 22)
     assert r.status == CompatStatus.INCOMPATIBLE
     assert r.resolved_version is None
     assert r.resolved_build is None
@@ -1036,9 +1041,64 @@ def test_7407_resolve_for_host_installs_nothing_built_for_another_manifest():
         "its builds are for manifest 23, 21"
     )
 
-    none = cartridge.resolve_for_host("windows-x86_64", 23)
+    none = cartridge.resolve_for_host("windows-x86_64", "2.41", 23)
     assert none.status == CompatStatus.INCOMPATIBLE
     assert none.reason == "No installable windows-x86_64 build of pdfcartridge in any version"
+
+
+# TEST7461: a host installs only a build its system has the glibc for. The newest version that needs a newer one is passed over for an older one that runs, saying what the newest needs and what the system has; when none runs, nothing is installed and the reason names the newest and its glibc; a system with that glibc takes the newest.
+def test_7461_resolve_for_host_installs_what_the_systems_glibc_runs():
+    cartridge = _cartridge_with_versions(
+        "pdfcartridge",
+        [
+            ("1.409.1021", [("linux-x86_64", "deb", "pdfcartridge-1.409.1021.deb", 23)]),
+            ("1.405.1007", [("linux-x86_64", "deb", "pdfcartridge-1.405.1007.deb", 23)]),
+        ],
+    )
+    cartridge.versions["1.409.1021"].builds[0].glibc = "2.43"
+
+    new = cartridge.resolve_for_host("linux-x86_64", "2.43", 23)
+    assert (new.status, new.resolved_version) == (CompatStatus.COMPATIBLE, "1.409.1021")
+    assert (new.reason, new.passed_over) == (None, None)
+
+    old = cartridge.resolve_for_host("linux-x86_64", "2.41", 23)
+    assert (old.status, old.resolved_version) == (CompatStatus.COMPATIBLE_OUTDATED, "1.405.1007")
+    assert old.resolved_build.primary_package().name == "pdfcartridge-1.405.1007.deb"
+    assert old.passed_over == "pdfcartridge 1.409.1021, the newest, needs glibc 2.43 and this system has 2.41"
+    assert old.reason == (
+        "pdfcartridge 1.409.1021, the newest, needs glibc 2.43 and this system has 2.41; "
+        "1.405.1007 is the newest that runs here"
+    )
+
+    # 2.9 is older than 2.34: releases are numbers, not text.
+    for glibc, has in [("2.31", "this system has 2.31"), ("2.9", "this system has 2.9"), (None, "this system has no glibc")]:
+        none = cartridge.resolve_for_host("linux-x86_64", glibc, 23)
+        assert (none.status, none.resolved_version, none.resolved_build) == (CompatStatus.INCOMPATIBLE, None, None)
+        assert none.reason == f"pdfcartridge 1.409.1021 needs glibc 2.43 and {has}, and no older version runs here"
+
+
+# TEST7462: every Linux build declares the newest glibc it asks for, and no other build does: either is refused, naming the cartridge, the version, the build and its platform, and so is one that is no release.
+def test_7462_a_linux_build_declares_its_glibc_and_no_other_does():
+    package = {"name": "c", "url": "https://x/c", "sha256": "aa", "size": 1, "format": "deb"}
+
+    def validate(platform, **glibc):
+        build = {"platform": platform, "fabricManifestVersion": 23, "packages": [package], **glibc}
+        CartridgeRepoServer._validate_version_data(
+            "pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", _version_with_build(build)
+        )
+
+    validate("linux-x86_64", glibc="2.34")
+    validate("darwin-arm64")
+    where = "Cartridge pdfcartridge (release) v1.2.3: build[0]"
+    with pytest.raises(CartridgeRepoError) as absent:
+        validate("linux-x86_64")
+    assert f"{where} (linux-x86_64) declares no `glibc`" in str(absent.value)
+    with pytest.raises(CartridgeRepoError) as foreign:
+        validate("windows-x86_64", glibc="2.34")
+    assert f"{where} (windows-x86_64) declares `glibc` 2.34" in str(foreign.value)
+    for wrong in ["2", "2.x", "", "2.34-1", "GLIBC_2.34", 2.34]:
+        with pytest.raises(CartridgeRepoError, match="is not a glibc release"):
+            validate("linux-x86_64", glibc=wrong)
 
 
 # TEST7408: a build that records no fabric manifest, or manifest 0, is refused, naming the cartridge, the version, the build and its platform.
@@ -1057,7 +1117,7 @@ def test_7408_a_build_without_a_fabric_manifest_is_refused():
         CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", zero)
     assert "build[0] (linux-x86_64) records fabric manifest 0" in str(refused.value)
 
-    recorded = _version_with_build({"platform": "linux-x86_64", "fabricManifestVersion": 23, "packages": [package]})
+    recorded = _version_with_build({"platform": "linux-x86_64", "fabricManifestVersion": 23, "glibc": "2.34", "packages": [package]})
     assert recorded.builds[0].fabric_manifest_version == 23
     CartridgeRepoServer._validate_version_data("pdfcartridge", CartridgeChannel.RELEASE, "1.2.3", recorded)
 

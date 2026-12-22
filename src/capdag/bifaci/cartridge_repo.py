@@ -154,6 +154,26 @@ class CartridgeCompatibilityResolution:
     resolved_build: Optional["CartridgeBuild"]
     # Explanation, set whenever status is not Compatible.
     reason: Optional[str]
+    # Why the cartridge's newest version is not the one resolved, set exactly
+    # when an older one is (CompatibleOutdated): a host installing it says so.
+    # `reason` is this and the version resolved.
+    passed_over: Optional[str] = None
+
+
+def _glibc(text: str):
+    """The glibc release `text` names ("2.35", or "2.2.5" for the three-part
+    names of its early versions), as the install model takes it."""
+    from capdag import _formal
+
+    parts = text.split(".") if isinstance(text, str) else []
+    if len(parts) not in (2, 3) or not all(part.isascii() and part.isdigit() for part in parts):
+        raise CartridgeRepoError(f"{text!r} is not a glibc release, which is two or three numbers, as 2.35")
+    return _formal.Glibc(*(int(part) for part in (parts + ["0"])[:3]))
+
+
+def _glibc_name(glibc) -> str:
+    name = f"{glibc.major}.{glibc.minor}"
+    return f"{name}.{glibc.patch}" if glibc.patch else name
 
 
 @dataclass
@@ -175,6 +195,11 @@ class CartridgeBuild:
     # ``None`` when the manifest does not declare it; validation refuses
     # that, and 0, naming the build.
     fabric_manifest_version: Optional[int] = None
+    # The newest glibc a Linux build asks for, measured when it was published.
+    # A host whose system has an older one cannot start the build, so it does
+    # not install it (`resolve_for_host`). Every Linux build declares one and
+    # no other does; validation refuses either, naming the build.
+    glibc: Optional[str] = None
 
     @classmethod
     def from_dict(cls, raw: dict) -> "CartridgeBuild":
@@ -182,6 +207,7 @@ class CartridgeBuild:
         return cls(
             platform=raw["platform"],
             fabric_manifest_version=raw.get("fabricManifestVersion"),
+            glibc=raw.get("glibc"),
             packages=(
                 None
                 if packages_raw is None
@@ -306,12 +332,16 @@ class CartridgeInfo:
         return bool(self.team_id and self.signed_at)
 
     def _build_for_host(
-        self, version: str, host_platform: str, host_fabric_manifest_version: int
+        self, version: str, host_platform: str, host_glibc: Optional[str], host_fabric_manifest_version: int
     ) -> Optional[CartridgeBuild]:
-        """The build of `version` a host on `host_platform` at fabric
-        manifest `host_fabric_manifest_version` installs, if that version
-        holds one: for the platform, recorded at the host's manifest, with
-        an installer package."""
+        """The build of `version` a host on `host_platform`, whose system has
+        the glibc `host_glibc`, installs at fabric manifest
+        `host_fabric_manifest_version`, if that version holds one: for the
+        platform, recorded at the host's manifest, with an installer package,
+        that the system runs."""
+        from capdag import _formal
+
+        has = None if host_glibc is None else _glibc(host_glibc)
         version_data = self.versions.get(version)
         if version_data is None:
             return None
@@ -320,25 +350,31 @@ class CartridgeInfo:
                 build.platform == host_platform
                 and build.fabric_manifest_version == host_fabric_manifest_version
                 and build.primary_package() is not None
+                and _formal.runs(None if build.glibc is None else _glibc(build.glibc), has)
             ):
                 return build
         return None
 
     def resolve_for_host(
-        self, host_platform: str, host_fabric_manifest_version: int
+        self, host_platform: str, host_glibc: Optional[str], host_fabric_manifest_version: int
     ) -> "CartridgeCompatibilityResolution":
         """Resolve which version and build a host installs: of the versions,
         newest first (`available_versions` is the authoritative newest-first
         ordering), the newest holding a build for `host_platform`, recorded at
         the host's own fabric manifest version, that carries an installer
-        package. A host admits a cartridge only at its own fabric manifest
-        version, so it never installs a build for another one. The decision
-        is the proved model's (`CapDAG.Registry.Install.resolve`):
+        package and asks for no newer glibc than the system has
+        (`host_glibc`, ``None`` where it has none). A host admits a cartridge
+        only at its own fabric manifest version, and its system starts only
+        what it has the glibc for, so it never installs a build it would
+        refuse or could not start. The decision is the proved model's
+        (`CapDAG.Registry.Install.resolve`):
 
           * the version found IS the latest → Compatible
-          * it is older than the latest → CompatibleOutdated
-          * none holds one → Incompatible, saying whether the platform has
-            no installable build at all or only builds for other manifests,
+          * it is older than the latest → CompatibleOutdated, saying why the
+            latest is passed over
+          * none holds one → Incompatible, saying whether the newest build
+            for the host needs a newer glibc, or the platform has no
+            installable build at all, or only builds for other manifests,
             and naming those
 
         "Latest" is `self.version`, not `available_versions[0]`. A build
@@ -356,6 +392,7 @@ class CartridgeInfo:
                         build.platform,
                         build.fabric_manifest_version or 0,
                         build.primary_package() is not None,
+                        None if build.glibc is None else _glibc(build.glibc),
                     )
                     for build in self.versions[ver].builds
                 ],
@@ -364,10 +401,17 @@ class CartridgeInfo:
             if ver in self.versions
         ]
         latest = self.version
-        choice = _formal.resolve(latest, listed, host_platform, host_fabric_manifest_version)
+        choice = _formal.resolve(
+            latest,
+            listed,
+            host_platform,
+            host_fabric_manifest_version,
+            None if host_glibc is None else _glibc(host_glibc),
+        )
+        has = "this system has no glibc" if host_glibc is None else f"this system has {host_glibc}"
 
-        def resolved(status: CompatStatus, version: str, reason: Optional[str]):
-            build = self._build_for_host(version, host_platform, host_fabric_manifest_version)
+        def resolved(status: CompatStatus, version: str, passed_over: Optional[str]):
+            build = self._build_for_host(version, host_platform, host_glibc, host_fabric_manifest_version)
             if build is None:
                 raise AssertionError(
                     f"the install model chose {self.id} v{version}, which holds no installable "
@@ -379,7 +423,8 @@ class CartridgeInfo:
                 host_fabric_manifest_version=host_fabric_manifest_version,
                 resolved_version=version,
                 resolved_build=build,
-                reason=reason,
+                reason=None if passed_over is None else f"{passed_over}; {version} is the newest that runs here",
+                passed_over=passed_over,
             )
 
         def nothing(reason: str):
@@ -395,11 +440,17 @@ class CartridgeInfo:
         if isinstance(choice, _formal.ChoiceCurrent):
             return resolved(CompatStatus.COMPATIBLE, choice.version, None)
         if isinstance(choice, _formal.ChoiceOutdated):
+            if isinstance(choice.why, _formal.PassedNeeds):
+                why = f"needs glibc {_glibc_name(choice.why.glibc)} and {has}"
+            else:
+                why = f"has no {host_platform} build for fabric manifest {host_fabric_manifest_version}"
             return resolved(
-                CompatStatus.COMPATIBLE_OUTDATED,
-                choice.version,
-                f"Latest {latest} has no {host_platform} build for fabric manifest "
-                f"{host_fabric_manifest_version}; newest for it is {choice.version}",
+                CompatStatus.COMPATIBLE_OUTDATED, choice.version, f"{self.id} {latest}, the newest, {why}"
+            )
+        if isinstance(choice, _formal.ChoiceNeedsNewer):
+            return nothing(
+                f"{self.id} {choice.version} needs glibc {_glibc_name(choice.glibc)} and {has}, "
+                "and no older version runs here"
             )
         if isinstance(choice, _formal.ChoiceNoPlatform):
             return nothing(f"No installable {host_platform} build of {self.id} in any version")
@@ -409,7 +460,7 @@ class CartridgeInfo:
                 f"No installable {host_platform} build of {self.id} for fabric manifest "
                 f"{host_fabric_manifest_version}; its builds are for manifest {manifests}"
             )
-        raise AssertionError(f"the model's Choice has four constructors, not {choice!r}")
+        raise AssertionError(f"the model's Choice has five constructors, not {choice!r}")
 
     def available_platforms(self) -> List[str]:
         platforms = sorted(
@@ -669,6 +720,19 @@ class CartridgeRepoServer:
                 raise CartridgeRepoError(
                     f"{where} records fabric manifest 0, which names no manifest; a build is "
                     "built against manifest 1 or later"
+                )
+            if build.platform.startswith("linux-"):
+                if build.glibc is None:
+                    raise CartridgeRepoError(
+                        f"{where} declares no `glibc`: a Linux build says the newest one it asks for"
+                    )
+                try:
+                    _glibc(build.glibc)
+                except CartridgeRepoError as error:
+                    raise CartridgeRepoError(f"{where} declares `glibc` {error}") from error
+            elif build.glibc is not None:
+                raise CartridgeRepoError(
+                    f"{where} declares `glibc` {build.glibc}, which only a Linux build asks for"
                 )
             if build.packages is None:
                 raise CartridgeRepoError(f"{where} declares no `packages`")
