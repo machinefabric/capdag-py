@@ -76,6 +76,7 @@ __all__ = [
     "StubLanguage",
     "languages",
     "language",
+    "entry_file",
     "entry_for",
     "valid_cartridge_name",
     "scaffold_cartridge",
@@ -261,6 +262,17 @@ def entry_for(lang: StubLanguage, name: str) -> str:
     return _render(lang.entry, name)
 
 
+def entry_file(lang: StubLanguage, name: str) -> str:
+    """The same entry, as it is spelled ON DISK for this platform.
+
+    The declaration is one string for every platform, so the platform's part is
+    added here: an entry with an extension already has one, and an entry with
+    none is a compiled program, which on Windows is ``<name>.exe``.
+    """
+    entry = entry_for(lang, name)
+    return entry if Path(entry).suffix else entry + launch.executable_suffix()
+
+
 def valid_cartridge_name(name: str) -> bool:
     """Whether a name is safe as a directory, a cap alias and a media-URN
     fragment all at once."""
@@ -330,7 +342,7 @@ def _entry_candidates_description(project_dir: Path) -> str:
     """Name every entry path that WOULD have been accepted, turning "no entry
     found" into an instruction."""
     name = _project_name(project_dir)
-    return ", ".join(f"{entry_for(l, name)} ({l.display})" for l in STUB_LANGUAGES)
+    return ", ".join(f"{entry_file(l, name)} ({l.display})" for l in STUB_LANGUAGES)
 
 
 def project_entry(project_dir: Path) -> Path:
@@ -348,9 +360,9 @@ def project_entry(project_dir: Path) -> Path:
     name = _project_name(project_dir)
     absolute = project_dir.absolute()
     found = [
-        absolute / entry_for(l, name)
+        absolute / entry_file(l, name)
         for l in STUB_LANGUAGES
-        if (absolute / entry_for(l, name)).is_file()
+        if (absolute / entry_file(l, name)).is_file()
     ]
     if len(found) == 1:
         return found[0]

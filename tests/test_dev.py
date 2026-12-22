@@ -34,6 +34,7 @@ from capdag.dev import (
     UnpublishedMediaError,
     check_media_published,
     check_no_fabric_conflict,
+    entry_file,
     entry_for,
     find_dev_cap_by_alias,
     language,
@@ -248,7 +249,7 @@ def test_7450_a_project_is_found_by_a_path_with_no_last_part(tmp_path, monkeypat
     script = _write_stub_entry(project, "greeter", "greet", 'cap:greet;in="media:enc=utf8";out="media:enc=utf8;greeting"')
     golang = language("go")
     assert golang is not None, "the contract must cover go"
-    compiled = project / entry_for(golang, "greeter")
+    compiled = project / entry_file(golang, "greeter")
     script.rename(compiled)
 
     monkeypatch.chdir(project)
@@ -360,8 +361,28 @@ def test_7166_a_project_with_no_entry_is_refused_naming_each_entry_and_dev_new(t
     text = str(refused.value)
     assert str(project) in text
     for lang in STUB_LANGUAGES:
-        assert entry_for(lang, "tagger") in text, f"{lang.display}'s entry is not named: {text}"
+        named = f"{entry_file(lang, 'tagger')} ({lang.display})"
+        assert named in text, f"{named} is not named: {text}"
     assert "`capdag dev new`" in text
+
+
+# TEST7456: the entries a refusal names are the files that are looked for. On
+# Windows a compiled entry is `<name>.exe`: a project that is built is found
+# there, and one that is not is refused naming that file. A script's entry is
+# the same everywhere.
+def test_7456_the_entries_named_on_windows_are_the_exe_files_looked_for(tmp_path, monkeypatch):
+    monkeypatch.setattr("capdag.bifaci.launch.executable_suffix", lambda: ".exe")
+    project = tmp_path / "tagger"
+    project.mkdir()
+    with pytest.raises(NoEntryError) as refused:
+        project_entry(project)
+    assert (
+        "Looked for cartridge.py (Python), target/release/tagger.exe (Rust), tagger.exe (Go), "
+        ".build/release/tagger.exe (Swift)." in str(refused.value)
+    ), str(refused.value)
+    built = project / "tagger.exe"
+    built.write_bytes(b"")
+    assert project_entry(project) == built
 
 
 # TEST7159: a project with two languages' entries is REFUSED, not silently
@@ -373,7 +394,7 @@ def test_7159_two_entries_is_ambiguous_not_a_coin_flip(tmp_path):
 
     written = 0
     for lang in STUB_LANGUAGES:
-        entry = proj / entry_for(lang, "twoheaded")
+        entry = proj / entry_file(lang, "twoheaded")
         entry.parent.mkdir(parents=True, exist_ok=True)
         entry.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
         entry.chmod(0o755)
