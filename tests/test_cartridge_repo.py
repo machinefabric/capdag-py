@@ -3,6 +3,7 @@
 import pytest
 
 from capdag.bifaci.cartridge_repo import (
+    PassedOver,
     CARTRIDGE_REGISTRY_VERSION,
     CartridgeBuild,
     CartridgeChannel,
@@ -1012,8 +1013,7 @@ def test_7406_resolve_for_host_passes_over_a_build_for_another_fabric_manifest()
     assert old_host.resolved_build.fabric_manifest_version == 21
     assert old_host.resolved_build.primary_package().name == "pdfcartridge-1.405.1007.deb"
     assert old_host.reason == (
-        "pdfcartridge 1.406.0, the newest, has no linux-x86_64 build for fabric manifest 21; "
-        "1.405.1007 is the newest that runs here"
+        "pdfcartridge 1.405.1007, not the newest: 1.406.0 is for fabric manifest 23, and this host has 21"
     )
 
     new_host = cartridge.resolve_for_host("linux-x86_64", "2.41", 23)
@@ -1037,44 +1037,52 @@ def test_7407_resolve_for_host_installs_nothing_built_for_another_manifest():
     assert r.resolved_version is None
     assert r.resolved_build is None
     assert r.reason == (
-        "No installable linux-x86_64 build of pdfcartridge for fabric manifest 22; "
-        "its builds are for manifest 23, 21"
+        "no version of pdfcartridge runs here: its builds for linux-x86_64 are for fabric manifest 23, 21, and this host has 22"
     )
 
     none = cartridge.resolve_for_host("windows-x86_64", "2.41", 23)
     assert none.status == CompatStatus.INCOMPATIBLE
-    assert none.reason == "No installable windows-x86_64 build of pdfcartridge in any version"
+    assert none.reason == "no version of pdfcartridge has a build for windows-x86_64 that this host installs"
 
 
-# TEST7461: a host installs only a build its system has the glibc for. The newest version that needs a newer one is passed over for an older one that runs, saying what the newest needs and what the system has; when none runs, nothing is installed and the reason names the newest and its glibc; a system with that glibc takes the newest.
+# TEST7461: a host installs only a build its system has the glibc for. The newest version that needs a newer one is passed over for an older one that runs, naming both, what the newest needs and what the system has; when none runs, nothing is installed and the reason names the least any version needs; a system with the newest's glibc takes the newest.
 def test_7461_resolve_for_host_installs_what_the_systems_glibc_runs():
     cartridge = _cartridge_with_versions(
         "pdfcartridge",
         [
             ("1.409.1021", [("linux-x86_64", "deb", "pdfcartridge-1.409.1021.deb", 23)]),
             ("1.405.1007", [("linux-x86_64", "deb", "pdfcartridge-1.405.1007.deb", 23)]),
+            ("1.404.1005", [("linux-x86_64", "deb", "pdfcartridge-1.404.1005.deb", 23)]),
         ],
     )
-    cartridge.versions["1.409.1021"].builds[0].glibc = "2.43"
+    for version, glibc in [("1.409.1021", "2.43"), ("1.405.1007", "2.35"), ("1.404.1005", "2.36")]:
+        cartridge.versions[version].builds[0].glibc = glibc
 
     new = cartridge.resolve_for_host("linux-x86_64", "2.43", 23)
     assert (new.status, new.resolved_version) == (CompatStatus.COMPATIBLE, "1.409.1021")
-    assert (new.reason, new.passed_over) == (None, None)
+    assert (new.reason, new.newest) == (None, None)
 
-    old = cartridge.resolve_for_host("linux-x86_64", "2.41", 23)
-    assert (old.status, old.resolved_version) == (CompatStatus.COMPATIBLE_OUTDATED, "1.405.1007")
-    assert old.resolved_build.primary_package().name == "pdfcartridge-1.405.1007.deb"
-    assert old.passed_over == "pdfcartridge 1.409.1021, the newest, needs glibc 2.43 and this system has 2.41"
-    assert old.reason == (
-        "pdfcartridge 1.409.1021, the newest, needs glibc 2.43 and this system has 2.41; "
-        "1.405.1007 is the newest that runs here"
-    )
+    # 2.35 runs a build that needs 2.35.
+    for has in ["2.41", "2.35"]:
+        old = cartridge.resolve_for_host("linux-x86_64", has, 23)
+        assert (old.status, old.resolved_version) == (CompatStatus.COMPATIBLE_OUTDATED, "1.405.1007")
+        assert old.resolved_build.primary_package().name == "pdfcartridge-1.405.1007.deb"
+        reason = f"1.409.1021 needs glibc 2.43 or later, and this system has {has}"
+        assert old.reason == f"pdfcartridge 1.405.1007, not the newest: {reason}"
+        assert old.newest == PassedOver("1.409.1021", reason)
 
-    # 2.9 is older than 2.34: releases are numbers, not text.
-    for glibc, has in [("2.31", "this system has 2.31"), ("2.9", "this system has 2.9"), (None, "this system has no glibc")]:
-        none = cartridge.resolve_for_host("linux-x86_64", glibc, 23)
+    # 2.9 is older than 2.35: releases are numbers, not text.
+    for has in ["2.31", "2.9"]:
+        none = cartridge.resolve_for_host("linux-x86_64", has, 23)
         assert (none.status, none.resolved_version, none.resolved_build) == (CompatStatus.INCOMPATIBLE, None, None)
-        assert none.reason == f"pdfcartridge 1.409.1021 needs glibc 2.43 and {has}, and no older version runs here"
+        assert none.newest is None
+        assert none.reason == (
+            f"no version of pdfcartridge runs here: the least any needs is glibc 2.35, and this system has {has}"
+        )
+
+    # Whether a build runs on a Linux system whose glibc is not known is never guessed.
+    with pytest.raises(ValueError, match="names its glibc"):
+        cartridge.resolve_for_host("linux-x86_64", None, 23)
 
 
 # TEST7462: every Linux build declares the newest glibc it asks for, and no other build does: either is refused, naming the cartridge, the version, the build and its platform, and so is one that is no release.

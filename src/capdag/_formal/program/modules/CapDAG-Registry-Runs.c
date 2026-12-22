@@ -611,6 +611,25 @@ lungo_obj capdagFormal__l_CapDAG_dRegistry_dRuns_dinstReprGlibc_drepr_d__redArg_
     return lungo_lazy_obj_get(&capdagFormal__l_CapDAG_dRegistry_dRuns_dinstReprGlibc_drepr_d__redArg_d__closed__9__cell, capdagFormal__l_CapDAG_dRegistry_dRuns_dinstReprGlibc_drepr_d__redArg_d__closed__9__init);
 }
 
+/* Lean: CapDAG.Registry.Runs.oldest */
+/* Source: CapDAG/Registry/Runs.lean:38:1 */
+lungo_obj capdagFormal__l_CapDAG_dRegistry_dRuns_doldest(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    x_3 = capdagFormal__l_List_dfoldl_d__at___dCapDAG_dRegistry_dRuns_doldest_dspec__0(x_1, x_2);
+    return x_3;
+}
+
+/* Lean: CapDAG.Registry.Runs.oldest._boxed */
+/* Compiled from: CapDAG.Registry.Runs.oldest */
+/* Source: CapDAG/Registry/Runs.lean:38:1 */
+lungo_obj capdagFormal__l_CapDAG_dRegistry_dRuns_doldest_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    x_3 = capdagFormal__l_CapDAG_dRegistry_dRuns_doldest(x_1, x_2);
+    lungo_dec(x_2);
+    lungo_dec_ref(x_1);
+    return x_3;
+}
+
 /* Lean: CapDAG.Registry.Runs.runs */
 /* Source: CapDAG/Registry/Runs.lean:29:1 */
 uint8_t capdagFormal__l_CapDAG_dRegistry_dRuns_druns(lungo_obj x_1, lungo_obj x_2) {
@@ -652,5 +671,57 @@ lungo_obj capdagFormal__l_CapDAG_dRegistry_dRuns_druns_d__boxed(lungo_obj x_1, l
     lungo_dec(x_1);
     x_4 = lungo_box((size_t)x_3);
     return x_4;
+}
+
+/* Lean: List.foldl._at_.CapDAG.Registry.Runs.oldest.spec_0 */
+/* Compiled from: List.foldl */
+/* Source: <lean>/Init/Prelude.lean:3102:1 */
+lungo_obj capdagFormal__l_List_dfoldl_d__at___dCapDAG_dRegistry_dRuns_doldest_dspec__0(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    uint8_t x_5;
+    _start:
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_inc_ref(x_1);
+            return x_1;
+        }
+        default: {
+            x_3 = lungo_ctor_get(x_2, 0);
+            x_4 = lungo_ctor_get(x_2, 1);
+            x_5 = capdagFormal__l_CapDAG_dRegistry_dRuns_dGlibc_datMost(x_1, x_3);
+            switch (x_5) {
+                case 0: {
+                    {
+                        lungo_obj t_0 = x_3;
+                        lungo_obj t_1 = x_4;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        goto _start;
+                    }
+                }
+                default: {
+                    {
+                        lungo_obj t_0 = x_1;
+                        lungo_obj t_1 = x_4;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        goto _start;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Lean: List.foldl._at_.CapDAG.Registry.Runs.oldest.spec_0._boxed */
+/* Compiled from: List.foldl */
+/* Source: <lean>/Init/Prelude.lean:3102:1 */
+lungo_obj capdagFormal__l_List_dfoldl_d__at___dCapDAG_dRegistry_dRuns_doldest_dspec__0_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    x_3 = capdagFormal__l_List_dfoldl_d__at___dCapDAG_dRegistry_dRuns_doldest_dspec__0(x_1, x_2);
+    lungo_dec(x_2);
+    lungo_dec_ref(x_1);
+    return x_3;
 }
 

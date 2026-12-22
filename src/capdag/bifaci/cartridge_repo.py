@@ -152,12 +152,22 @@ class CartridgeCompatibilityResolution:
     # That version's build for this host (None when Incompatible); its
     # primary package is what the host installs.
     resolved_build: Optional["CartridgeBuild"]
-    # Explanation, set whenever status is not Compatible.
+    # What is said of it, set whenever status is not Compatible: the version
+    # installed and why it is not the newest, or why nothing is installed.
     reason: Optional[str]
-    # Why the cartridge's newest version is not the one resolved, set exactly
-    # when an older one is (CompatibleOutdated): a host installing it says so.
-    # `reason` is this and the version resolved.
-    passed_over: Optional[str] = None
+    # The cartridge's newest version, when it is not the one resolved, and why:
+    # set exactly when an older one is (CompatibleOutdated). A host that
+    # installs the older one says so.
+    newest: Optional["PassedOver"] = None
+
+
+@dataclass(frozen=True)
+class PassedOver:
+    """The newest version a registry lists of a cartridge, passed over for an
+    older one: `reason` is what its nearest build lacks, naming the version."""
+
+    version: str
+    reason: str
 
 
 def _glibc(text: str):
@@ -363,27 +373,29 @@ class CartridgeInfo:
         ordering), the newest holding a build for `host_platform`, recorded at
         the host's own fabric manifest version, that carries an installer
         package and asks for no newer glibc than the system has
-        (`host_glibc`, ``None`` where it has none). A host admits a cartridge
+        (`host_glibc`, ``None`` for a system that is not Linux). A host admits a cartridge
         only at its own fabric manifest version, and its system starts only
         what it has the glibc for, so it never installs a build it would
         refuse or could not start. The decision is the proved model's
         (`CapDAG.Registry.Install.resolve`):
 
           * the version found IS the latest → Compatible
-          * it is older than the latest → CompatibleOutdated, saying why the
-            latest is passed over
-          * none holds one → Incompatible, saying whether the newest build
-            for the host needs a newer glibc, or the platform has no
-            installable build at all, or only builds for other manifests,
-            and naming those
+          * it is older than the latest → CompatibleOutdated, naming the
+            latest and what its nearest build lacks
+          * none holds one → Incompatible, by what the nearest build of all
+            lacks: the platform has none this host installs from, or only for
+            other manifests, naming them, or each needs a newer glibc, naming
+            the least
 
-        "Latest" is `self.version`, not `available_versions[0]`. A build
+        "Latest" is the first of `available_versions`. A build
         that records no fabric manifest is read as built for 0, a version no
         host is built against: validation refuses such a build in a
         manifest, so it reaches no host.
         """
         from capdag import _formal
 
+        if host_platform.startswith("linux-") and host_glibc is None:
+            raise ValueError("a Linux host names its glibc: whether a build runs on it is never guessed")
         listed = [
             _formal.Listed(
                 ver,
@@ -400,17 +412,14 @@ class CartridgeInfo:
             for ver in self.available_versions
             if ver in self.versions
         ]
-        latest = self.version
         choice = _formal.resolve(
-            latest,
             listed,
             host_platform,
             host_fabric_manifest_version,
             None if host_glibc is None else _glibc(host_glibc),
         )
-        has = "this system has no glibc" if host_glibc is None else f"this system has {host_glibc}"
 
-        def resolved(status: CompatStatus, version: str, passed_over: Optional[str]):
+        def resolved(status: CompatStatus, version: str, newest: Optional[PassedOver]):
             build = self._build_for_host(version, host_platform, host_glibc, host_fabric_manifest_version)
             if build is None:
                 raise AssertionError(
@@ -423,44 +432,44 @@ class CartridgeInfo:
                 host_fabric_manifest_version=host_fabric_manifest_version,
                 resolved_version=version,
                 resolved_build=build,
-                reason=None if passed_over is None else f"{passed_over}; {version} is the newest that runs here",
-                passed_over=passed_over,
-            )
-
-        def nothing(reason: str):
-            return CartridgeCompatibilityResolution(
-                status=CompatStatus.INCOMPATIBLE,
-                host_platform=host_platform,
-                host_fabric_manifest_version=host_fabric_manifest_version,
-                resolved_version=None,
-                resolved_build=None,
-                reason=reason,
+                reason=None if newest is None else f"{self.id} {version}, not the newest: {newest.reason}",
+                newest=newest,
             )
 
         if isinstance(choice, _formal.ChoiceCurrent):
             return resolved(CompatStatus.COMPATIBLE, choice.version, None)
         if isinstance(choice, _formal.ChoiceOutdated):
-            if isinstance(choice.why, _formal.PassedNeeds):
-                why = f"needs glibc {_glibc_name(choice.why.glibc)} and {has}"
+            why, newest = choice.why, choice.newest
+            if isinstance(why, _formal.MissNoBuild):
+                reason = f"{newest} has no build for {host_platform} that this host installs"
+            elif isinstance(why, _formal.MissOtherManifests):
+                manifests = ", ".join(str(m) for m in why.manifests)
+                reason = f"{newest} is for fabric manifest {manifests}, and this host has {host_fabric_manifest_version}"
             else:
-                why = f"has no {host_platform} build for fabric manifest {host_fabric_manifest_version}"
-            return resolved(
-                CompatStatus.COMPATIBLE_OUTDATED, choice.version, f"{self.id} {latest}, the newest, {why}"
+                reason = f"{newest} needs glibc {_glibc_name(why.least)} or later, and this system has {host_glibc}"
+            return resolved(CompatStatus.COMPATIBLE_OUTDATED, choice.version, PassedOver(newest, reason))
+        why = choice.why
+        if isinstance(why, _formal.MissNoBuild):
+            nothing = f"no version of {self.id} has a build for {host_platform} that this host installs"
+        elif isinstance(why, _formal.MissOtherManifests):
+            manifests = ", ".join(str(m) for m in why.manifests)
+            nothing = (
+                f"no version of {self.id} runs here: its builds for {host_platform} are for fabric manifest "
+                f"{manifests}, and this host has {host_fabric_manifest_version}"
             )
-        if isinstance(choice, _formal.ChoiceNeedsNewer):
-            return nothing(
-                f"{self.id} {choice.version} needs glibc {_glibc_name(choice.glibc)} and {has}, "
-                "and no older version runs here"
+        else:
+            nothing = (
+                f"no version of {self.id} runs here: the least any needs is glibc {_glibc_name(why.least)}, "
+                f"and this system has {host_glibc}"
             )
-        if isinstance(choice, _formal.ChoiceNoPlatform):
-            return nothing(f"No installable {host_platform} build of {self.id} in any version")
-        if isinstance(choice, _formal.ChoiceOtherManifests):
-            manifests = ", ".join(str(m) for m in choice.manifests)
-            return nothing(
-                f"No installable {host_platform} build of {self.id} for fabric manifest "
-                f"{host_fabric_manifest_version}; its builds are for manifest {manifests}"
-            )
-        raise AssertionError(f"the model's Choice has five constructors, not {choice!r}")
+        return CartridgeCompatibilityResolution(
+            status=CompatStatus.INCOMPATIBLE,
+            host_platform=host_platform,
+            host_fabric_manifest_version=host_fabric_manifest_version,
+            resolved_version=None,
+            resolved_build=None,
+            reason=nothing,
+        )
 
     def available_platforms(self) -> List[str]:
         platforms = sorted(
