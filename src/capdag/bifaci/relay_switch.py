@@ -517,11 +517,6 @@ class RelaySwitch:
         # What the engine allows the cartridges behind this switch to do
         # (12.2 §Policy). Guarded by _add_master_lock.
         self._policy = policy
-        # How many masters this engine intends to register at startup.
-        # 0 means "not yet declared"; ``all_masters_ready`` returns
-        # False in that state rather than guessing. Set once at boot via
-        # ``set_expected_master_count``.
-        self._expected_master_count = 0
 
         # Channel for reader threads to send frames
         self._frame_queue: queue.Queue = queue.Queue()
@@ -814,18 +809,6 @@ class RelaySwitch:
 
             return master_idx
 
-    def set_expected_master_count(self, expected: int) -> None:
-        """Declare how many RelayMasters this engine intends to register
-        at startup. ``all_masters_ready`` only returns True once
-        ``len(masters) >= expected`` AND every connected master is
-        healthy. Without this an engine that has only finished
-        registering its internal master would falsely report ready
-        before the external-cartridges master finished spawning + HELLO +
-        cap-probing its cartridges. Set once at engine boot from the
-        same call site that registers the cartridges."""
-        with self._lock:
-            self._expected_master_count = expected
-
     def slot_accepts_attach(self, master_id: str) -> bool:
         """Whether ``add_master(id)`` is legitimate RIGHT NOW: no slot
         carries this id, or the slot's connection is gone (its reader
@@ -840,29 +823,6 @@ class RelaySwitch:
             for master in self._masters:
                 if master.id == master_id:
                     return master.detached or not master.reader_handle.is_alive()
-            return True
-
-    def all_masters_ready(self) -> bool:
-        """True when (1) the number of connected masters is at least
-        ``expected_master_count`` (declared via
-        ``set_expected_master_count``), AND (2) every connected master
-        is healthy.
-
-        Cap-set non-emptiness is intentionally NOT required: a master
-        can be healthy and connected with zero caps while its cartridges
-        are still inspecting/verifying. Caps register incrementally as
-        cartridges progress to Operational. When the expected count was
-        never declared (0) this returns False — treat an undeclared
-        count as not-yet-configured rather than guess (caller bug)."""
-        with self._lock:
-            expected = self._expected_master_count
-            if expected == 0:
-                return False
-            if len(self._masters) < expected:
-                return False
-            for master in self._masters:
-                if not master.healthy:
-                    return False
             return True
 
     def _reader_loop(self, master_idx: int, reader: FrameReader):
