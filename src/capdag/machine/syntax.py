@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
 from pest import Parser as PestParser
+from pest.exceptions import PestParsingError
 
 from capdag.machine.constant import decode_constant
 from capdag.machine.error import (
@@ -205,6 +206,67 @@ def _wiring(pair, position: int) -> SyntaxWiring:
     return SyntaxWiring(sources=sources, step=step, policy=policy, targets=targets)
 
 
+def _line_column(text: str, offset: int) -> tuple:
+    """The line and column of ``text[offset]``, both counted from 1, the
+    column in characters. ``\\r\\n``, ``\\n`` and ``\\r`` each end a line."""
+    before = text[:offset]
+    line_start = max(before.rfind("\n"), before.rfind("\r")) + 1
+    lines = before.count("\n") + before.count("\r") - before.count("\r\n")
+    return lines + 1, offset - line_start + 1
+
+
+def _quoted_fault(text: str, position: int) -> Optional[str]:
+    """What is wrong with the quoted value the grammar gave up in, at
+    ``position``, or ``None`` when it gave up outside every quoted value.
+
+    Every quote in machine notation opens a quoted value, a JSON string or a
+    cap URN's quoted value, which ends at the next quote no backslash escapes.
+    A value still open where the text ends is never closed. A closed one the
+    grammar gave up in holds what a JSON string cannot: a raw control
+    character, a line break the likeliest. The grammar's own error says only
+    which token it expected there, so a refusal says this instead.
+    """
+    opened: Optional[int] = None
+    escaped = False
+    for offset, char in enumerate(text):
+        if opened is None:
+            if char == '"':
+                opened = offset
+        elif escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == '"':
+            if opened <= position <= offset:
+                return _control_fault(text, opened, offset)
+            opened = None
+    if opened is None or position < opened:
+        return None
+    line, column = _line_column(text, opened)
+    return f"the quote opened at line {line}, column {column} is not closed"
+
+
+def _control_fault(text: str, opened: int, closed: int) -> Optional[str]:
+    """What the quoted value ``text[opened:closed + 1]`` holds that a quoted
+    value writes as an escape, or ``None`` when it holds none."""
+    for char in text[opened + 1 : closed]:
+        if char in "\n\r":
+            held, escape = "a line break", "\\n"
+        elif char == "\t":
+            held, escape = "a tab", "\\t"
+        elif ord(char) < 0x20:
+            held = f"the control character U+{ord(char):04X}"
+            escape = f"\\u{ord(char):04x}"
+        else:
+            continue
+        line, column = _line_column(text, opened)
+        return (
+            f"the quoted value opened at line {line}, column {column} holds {held}, "
+            f"which a quoted value writes as {escape}"
+        )
+    return None
+
+
 def parse_syntax(input_str: str) -> List[SyntaxStatement]:
     """Read ``input_str`` into its statements, in the order written.
 
@@ -215,8 +277,9 @@ def parse_syntax(input_str: str) -> List[SyntaxStatement]:
     """
     try:
         tree = _PARSER.parse("program", input_str)
-    except Exception as error:
-        raise ParseError(str(error)) from error
+    except PestParsingError as error:
+        fault = _quoted_fault(input_str, error.furthest_pos)
+        raise ParseError(fault if fault is not None else str(error)) from error
 
     statements: List[SyntaxStatement] = []
     program = _children(tree)[0]

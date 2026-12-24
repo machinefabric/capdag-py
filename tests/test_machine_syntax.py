@@ -269,6 +269,60 @@ def test_12736_what_the_text_alone_refuses():
     assert _members(_one('(a="\\\\ud800") -> f -> b')) == [_named("a", '="\\\\ud800"')]
 
 
+# TEST7472: a quote that is never closed is refused saying so, and where it
+# was opened, whatever the quote was opening: a constant, a key in one, or a
+# machine reference. Quotes before it that do close, and an escaped quote
+# inside them, do not move it.
+def test_7472_an_unclosed_quote_is_named():
+    for input_str, line, column in [
+        ('(a="x) -> f -> b', 1, 4),
+        ('[(image, prompt="Alt text) -> describe -> alt]', 1, 17),
+        ('[a -> f -> b]\n[(k="done", p="say \\"hi\\" and) -> g -> c]', 2, 15),
+        ('(a={"k: 1}) -> f -> b', 1, 5),
+        ('x machine "ref', 1, 11),
+    ]:
+        error = _refused(input_str)
+        assert isinstance(error, ParseError), input_str
+        assert error.details == f"the quote opened at line {line}, column {column} is not closed", input_str
+
+
+# TEST7473: a quoted value is a JSON string, which holds no raw control
+# character, so one holding a line break is refused saying so, where the
+# quote opened, and how the break is written; so is a tab, and any other
+# control character, whatever the value is: a constant, a key in one, a
+# machine reference. A line break between tokens is no fault.
+def test_7473_a_raw_line_break_in_a_quoted_value_is_named():
+    def holds(line, column, held, escape):
+        return (
+            f"the quoted value opened at line {line}, column {column} holds {held}, "
+            f"which a quoted value writes as {escape}"
+        )
+
+    for input_str, details in [
+        (
+            '[photo -> jpeg2png -> image]\n[(image, prompt="Alt text\nin one sentence") -> describe -> alt]',
+            holds(2, 17, "a line break", "\\n"),
+        ),
+        ('(a="x\r\ny") -> f -> b', holds(1, 4, "a line break", "\\n")),
+        ('(a="x\ry") -> f -> b', holds(1, 4, "a line break", "\\n")),
+        ('(a="x\ty") -> f -> b', holds(1, 4, "a tab", "\\t")),
+        ('(a="x\x01y") -> f -> b', holds(1, 4, "the control character U+0001", "\\u0001")),
+        ('(a={"k\nx": 1}) -> f -> b', holds(1, 5, "a line break", "\\n")),
+        ('x machine "a\nb"', holds(1, 11, "a line break", "\\n")),
+    ]:
+        error = _refused(input_str)
+        assert isinstance(error, ParseError), input_str
+        assert error.details == details, input_str
+    assert _members(_one('(a=\n"x",\n b="y"\n) -> f -> c')) == [_named("a", '="x"'), _named("b", '="y"')]
+
+
+# TEST7474: a line break in a quoted value is written `\n`, and the value
+# holds the break.
+def test_7474_an_escaped_line_break_is_kept():
+    wiring = _one('[(image, prompt="Alt text\\nin one sentence") -> describe -> alt]')
+    assert wiring.sources[1].constant == "Alt text\nin one sentence"
+
+
 # TEST12832: a constant has one text, the same in every implementation: an
 # object's keys in order, a whole number without a point, a float with one
 # (or an exponent beyond sixteen digits and below five zeros), and only the
