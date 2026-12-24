@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from capdag.urn.media_urn import MediaUrn
 
@@ -54,6 +54,29 @@ class InspectionFailedError(InputResolverError):
         self.path = Path(path)
         self.reason = reason
         super().__init__(f"Inspection failed for {self.path}: {reason}")
+
+
+@dataclass(frozen=True)
+class InspectionFailure:
+    """A cartridge asked what a file is that failed: its id, and why."""
+
+    cartridge: str
+    reason: str
+
+
+class NotInspectedError(InputResolverError):
+    """The file could not be inspected: a cartridge owning one of its
+    candidates was asked what it is and failed, so nothing was decided.
+    ``failures`` are each one, in the order the cartridges were asked."""
+
+    def __init__(self, path: Path, failures: List[InspectionFailure]):
+        self.path = Path(path)
+        self.failures = list(failures)
+        said = f"{self.path} could not be inspected"
+        for i, failure in enumerate(self.failures):
+            joint = ":" if i == 0 else ";"
+            said += f"{joint} the cartridge '{failure.cartridge}' failed: {failure.reason}"
+        super().__init__(said)
 
 
 class SymlinkCycleError(InputResolverError):

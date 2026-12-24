@@ -566,7 +566,7 @@ def test_415_req_triggers_spawn(tmp_path):
 
     assert err_frame[0] is not None, "must receive ERR frame"
     assert err_frame[0].frame_type == FrameType.ERR
-    assert err_frame[0].error_code() == "SPAWN_FAILED"
+    assert err_frame[0].error_code() == "CARTRIDGE_UNAVAILABLE"
 
 
 # TEST416: Attach cartridge performs HELLO handshake, extracts manifest, updates capabilities
@@ -975,12 +975,32 @@ def test_8081_a_failed_handshake_quotes_the_cartridges_stderr(tmp_path, caplog):
     _registered_script(host, tmp_path, "broken", "echo 'the model file is missing' >&2\nexit 3\n", "cap:broken")
     with caplog.at_level(logging.DEBUG, logger=cartridge_log.HOST_LOGGER):
         err = _first_err(host, "cap:broken")
-    assert err is not None and err.error_code() == "SPAWN_FAILED", err
-    assert "handshake failed" in err.error_message(), err.error_message()
+    assert err is not None and err.error_code() == "CARTRIDGE_UNAVAILABLE", err
+    assert "HELLO failed" in err.error_message(), err.error_message()
     assert "stderr:\nthe model file is missing" in err.error_message(), err.error_message()
     assert any(
         r.levelno == logging.DEBUG and "the model file is missing" in r.getMessage() for r in caplog.records
     ), [r.getMessage() for r in caplog.records]
+
+
+# TEST1714: a cartridge that ends while it starts, before it greets its host,
+# is said to have: the request that started it is answered
+# CARTRIDGE_UNAVAILABLE with how the process ended and what it wrote on
+# stderr, and the failure is recorded against the cartridge and advertised.
+def test_1714_a_cartridge_that_ends_while_starting_answers_its_request_with_how(tmp_path):
+    host = _policed_host()
+    _registered_script(host, tmp_path, "endingcartridge", "echo 'the model file is missing' >&2\nexit 3\n", "cap:ending")
+    answer = _first_err(host, "cap:ending")
+    assert answer is not None, "the request that started it is answered"
+    assert answer.error_code() == "CARTRIDGE_UNAVAILABLE", answer
+    message = answer.error_message()
+    assert "ended while starting (exit code 3)" in message, message
+    assert "stderr:\nthe model file is missing" in message, message
+    advertised = host._build_installed_cartridge_identities()
+    assert len(advertised) == 1, advertised
+    error = advertised[0]["attachment_error"]
+    assert error["kind"] == CartridgeAttachmentErrorKind.HANDSHAKE_FAILED.value, error
+    assert error["message"] == message, "the inventory says what the request was told"
 
 
 # TEST8082: a cartridge that dies while it handles a request is reported with
@@ -2050,10 +2070,11 @@ def test_1962_a_changed_bundled_cartridge_is_refused_when_started(tmp_path):
     # Unchanged: the check passes and the host goes on to start it, which
     # fails here only because the fixture is not a program.
     code, said, record, _ = _start_bundled(tmp_path / "unchanged", hash_cartridge_directory)
-    assert code == "SPAWN_FAILED", f"an unchanged cartridge must pass the check and be started: {code}"
+    assert code == "CARTRIDGE_UNAVAILABLE", f"an unchanged cartridge must pass the check and be started: {code}"
     assert "was changed" not in said, f"an unchanged cartridge must pass the check: {said}"
     assert "failed to start cartridge" in said, f"an unchanged cartridge must be started: {said}"
-    assert record.attachment_error is None
+    assert record.attachment_error is not None
+    assert record.attachment_error.kind == CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING, record.attachment_error
 
 
 def _retire_fixture(tmp_path):
