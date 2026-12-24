@@ -216,15 +216,17 @@ def _line_column(text: str, offset: int) -> tuple:
 
 
 def _quoted_fault(text: str, position: int) -> Optional[str]:
-    """What is wrong with the quoted value the grammar gave up in, at
-    ``position``, or ``None`` when it gave up outside every quoted value.
+    """What is wrong with the quoted values of a text the grammar refused,
+    having given up at ``position``, or ``None`` when nothing is.
 
     Every quote in machine notation opens a quoted value, a JSON string or a
     cap URN's quoted value, which ends at the next quote no backslash escapes.
-    A value still open where the text ends is never closed. A closed one the
-    grammar gave up in holds what a JSON string cannot: a raw control
-    character, a line break the likeliest. The grammar's own error says only
-    which token it expected there, so a refusal says this instead.
+    A value still open where the text ends is never closed, and no reading of
+    the text can close it, so it is named wherever the grammar gave up. A
+    closed one the grammar gave up in holds what a JSON string cannot: a raw
+    control character, a line break the likeliest. The grammar's own error
+    says only which token it expected where it gave up, so a refusal says this
+    instead.
     """
     opened: Optional[int] = None
     escaped = False
@@ -240,7 +242,7 @@ def _quoted_fault(text: str, position: int) -> Optional[str]:
             if opened <= position <= offset:
                 return _control_fault(text, opened, offset)
             opened = None
-    if opened is None or position < opened:
+    if opened is None:
         return None
     line, column = _line_column(text, opened)
     return f"the quote opened at line {line}, column {column} is not closed"

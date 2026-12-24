@@ -272,7 +272,7 @@ def test_12736_what_the_text_alone_refuses():
 # TEST7472: a quote that is never closed is refused saying so, and where it
 # was opened, whatever the quote was opening: a constant, a key in one, or a
 # machine reference. Quotes before it that do close, and an escaped quote
-# inside them, do not move it.
+# inside them, do not move it; nor does a fault before it.
 def test_7472_an_unclosed_quote_is_named():
     for input_str, line, column in [
         ('(a="x) -> f -> b', 1, 4),
@@ -280,6 +280,7 @@ def test_7472_an_unclosed_quote_is_named():
         ('[a -> f -> b]\n[(k="done", p="say \\"hi\\" and) -> g -> c]', 2, 15),
         ('(a={"k: 1}) -> f -> b', 1, 5),
         ('x machine "ref', 1, 11),
+        ('[a -> -> b]\n[(c="x) -> f -> d]', 2, 5),
     ]:
         error = _refused(input_str)
         assert isinstance(error, ParseError), input_str
