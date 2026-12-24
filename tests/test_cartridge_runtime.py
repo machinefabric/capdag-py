@@ -2129,8 +2129,21 @@ def test_538_input_package_error_propagation():
 
 LIVE_FEED_CAP_URN = 'cap:drain;in="media:feed-frames";out="media:enc=utf8;fmt=json;record"'
 
+#: The live family the test cartridge registers: the synthetic clock's frames,
+#: opened by the cartridge as its own family. A device family is never a
+#: cartridge's: the host opens it (13.2 §Live feeds).
+TEST_FRAMES = "media:live;test-frames"
 
-def _live_feed_manifest(arg_is_sequence: bool, streams: bool = True):
+
+def _test_frames_family():
+    from capdag.bifaci.live_feed import LiveFamilies, MEDIA_FEED_FRAMES, synthetic_open
+
+    families = LiveFamilies()
+    families.register(TEST_FRAMES, MEDIA_FEED_FRAMES, synthetic_open)
+    return families
+
+
+def _live_feed_manifest(arg_is_sequence: bool, streams: bool = True, reference: str = TEST_FRAMES):
     from capdag.bifaci.manifest import CapManifest
 
     return CapManifest.from_dict({
@@ -2148,7 +2161,7 @@ def _live_feed_manifest(arg_is_sequence: bool, streams: bool = True):
                     "title": "Drain",
                     "aliases": ["drain"],
                     "args": [{
-                        "media_urn": "media:live;synthetic", "name": "input",
+                        "media_urn": reference, "name": "input",
                         "required": True,
                         "is_sequence": arg_is_sequence,
                         "streaming": streams,
@@ -2169,16 +2182,16 @@ def _live_feed_ctx(arg_is_sequence: bool = True, streams: bool = True):
     ctx = LiveFeedContext(
         LIVE_FEED_CAP_URN,
         _live_feed_manifest(arg_is_sequence, streams),
-        LiveFamilies(),
+        _test_frames_family(),
         overruns,
         handles,
     )
     return ctx, overruns, handles
 
 
-def _send_live_reference(raw_queue, rid, selector: str):
+def _send_live_reference(raw_queue, rid, selector: str, reference: str = TEST_FRAMES):
     payload = cbor2.dumps(selector)
-    raw_queue.put(Frame.stream_start(rid, "ref", "media:live;synthetic"))
+    raw_queue.put(Frame.stream_start(rid, "ref", reference))
     raw_queue.put(Frame.chunk(rid, "ref", 0, payload, 0, compute_checksum(payload)))
     raw_queue.put(Frame.stream_end(rid, "ref", 1))
     raw_queue.put(Frame.end(rid))
@@ -2227,7 +2240,7 @@ def test_8128_live_feed_reference_resolves_to_unbounded_content_stream():
 # wrong, and a LOG with none carries no tally.
 def test_7447_a_request_reports_its_live_feeds_tally_before_its_terminal():
     from capdag.bifaci.cartridge_runtime import demux_multi_stream
-    from capdag.bifaci.live_feed import LiveFeedError, LiveFeedTally, MEDIA_LIVE_SYNTHETIC
+    from capdag.bifaci.live_feed import LiveFeedError, LiveFeedTally
 
     ctx, _providers, handles = _live_feed_ctx()
     raw_queue = queue.Queue()
@@ -2240,11 +2253,11 @@ def test_7447_a_request_reports_its_live_feeds_tally_before_its_terminal():
             break
         assert not isinstance(item, Exception), f"items must deliver cleanly: {item}"
 
-    expected = LiveFeedTally(reference_urn=MEDIA_LIVE_SYNTHETIC, device=None, items=5, bytes=20, overruns=0)
+    expected = LiveFeedTally(reference_urn=TEST_FRAMES, device=None, items=5, bytes=20, overruns=0)
     assert handles[0].tally() == expected, "the five 4-byte items the consumer was given"
     assert LiveFeedTally.from_meta({LiveFeedTally.META_KEY: expected.meta_value()}) == expected
 
-    partial = {LiveFeedTally.META_KEY: {"reference": MEDIA_LIVE_SYNTHETIC, "items": "five", "bytes": 20, "overruns": 0}}
+    partial = {LiveFeedTally.META_KEY: {"reference": TEST_FRAMES, "items": "five", "bytes": 20, "overruns": 0}}
     with pytest.raises(LiveFeedError, match=r"live_feed\.items"):
         LiveFeedTally.from_meta(partial)
     assert LiveFeedTally.from_meta({}) is None, "no entry, no tally"
@@ -2457,7 +2470,7 @@ def test_8132_handle_close_stops_feed():
         assert time.monotonic() < deadline, "a closed feed must end promptly"
 
 
-# TEST7433: a cap that takes a sequence without streaming reads a live feed whole: given the synthetic feed with max_items = 3, it receives the three items as one bounded sequence once the feed has ended; given a feed a stop ends, it receives the items taken before the stop, in order.
+# TEST7433: a cap that takes a sequence without streaming reads a live feed whole: given the test family's feed with max_items = 3, it receives the three items as one bounded sequence once the feed has ended; given a feed a stop ends, it receives the items taken before the stop, in order.
 def test_7433_a_sequence_input_that_does_not_stream_reads_a_feed_whole():
     from capdag.bifaci.cartridge_runtime import demux_multi_stream
 
@@ -2496,6 +2509,70 @@ def test_7433_a_sequence_input_that_does_not_stream_reads_a_feed_whole():
     taken = read_all(stream)
     assert 0 < len(taken) < 100000, f"the items taken before the stop: {len(taken)}"
     assert taken == list(range(len(taken))), "in order, nothing skipped"
+
+
+# TEST7469: a cartridge runtime given a DEVICE reference refuses it, naming
+# the rule: the host that runs the plan opens every device feed and streams
+# its items to the cap (13.2 §Live feeds). A cap that declares the device's
+# reference and one that takes its content at its main input are refused
+# alike, and nothing is opened.
+def test_7469_a_device_reference_is_refused_by_a_cartridge():
+    from capdag.bifaci.cartridge_runtime import LiveFeedContext, demux_multi_stream
+    from capdag.bifaci.live_feed import (
+        MEDIA_FEED_FRAMES,
+        MEDIA_LIVE_SYNTHETIC,
+        MICROPHONE_REFERENCE,
+        WEBCAM_REFERENCE,
+        _Counter,
+    )
+
+    for reference in (MEDIA_LIVE_SYNTHETIC, MICROPHONE_REFERENCE, WEBCAM_REFERENCE):
+        explicit_handles: list = []
+        explicit = LiveFeedContext(
+            LIVE_FEED_CAP_URN,
+            _live_feed_manifest(True, reference=reference),
+            _test_frames_family(),
+            _Counter(),
+            explicit_handles,
+        )
+        blind, _, blind_handles = _blind_live_feed_ctx(MEDIA_FEED_FRAMES)
+        for ctx, handles in ((explicit, explicit_handles), (blind, blind_handles)):
+            raw_queue = queue.Queue()
+            _send_live_reference(raw_queue, MessageId.new_uuid(), "{}", reference)
+            refused = demux_multi_stream(raw_queue, live_feed_ctx=ctx).recv()
+            assert isinstance(refused, Exception), f"a cartridge never opens device '{reference}'"
+            assert (
+                f"a device feed ('{reference}') is opened by the host that runs the plan, "
+                f"never by a cartridge (13.2 §Live feeds)"
+            ) in str(refused), str(refused)
+            assert handles == [], "nothing was opened"
+
+
+# TEST7470: a cartridge's live families never open a device: a device
+# reference is refused, naming the rule that the host opens it, and a
+# reference no registered family covers is refused, naming it; neither has a
+# content the families deliver.
+def test_7470_live_families_refuse_a_device_reference():
+    from capdag.bifaci.live_feed import (
+        DEVICE_FAMILIES,
+        LiveFamilies,
+        LiveFeedError,
+        LiveFeedSelector,
+        _Counter,
+        device_feed_refused,
+    )
+    from capdag.urn.media_urn import MediaUrn
+
+    families = LiveFamilies()
+    families.register("media:live;ticks", "media:tick", lambda selector, sink: None)
+    for device in DEVICE_FAMILIES:
+        with pytest.raises(LiveFeedError) as refused:
+            families.open(device, LiveFeedSelector(), lambda item: None, _Counter())
+        assert str(refused.value) == device_feed_refused(device)
+        assert families.content_urn_for(MediaUrn.from_string(device)) is None, device
+    with pytest.raises(LiveFeedError, match=r"'media:live;quotes' is in no live family"):
+        families.open("media:live;quotes", LiveFeedSelector(), lambda item: None, _Counter())
+    assert families.content_urn_for(MediaUrn.from_string("media:live;ticks")) == "media:tick"
 
 
 # TEST8133: a live-feed arg declared is_sequence=false is a contract
@@ -2585,13 +2662,13 @@ def _blind_live_feed_ctx(main_in: str):
     })
     overruns = _Counter()
     handles: list = []
-    ctx = LiveFeedContext(cap_urn, manifest, LiveFamilies(), overruns, handles)
+    ctx = LiveFeedContext(cap_urn, manifest, _test_frames_family(), overruns, handles)
     return ctx, overruns, handles
 
 
 # TEST8137: main-input fallback — a cap with NO explicit reference arg
-# consumes a live source through its MAIN INPUT when the registered
-# provider's content urn conforms to it. This is what makes generic
+# consumes a live source of the cartridge's own family through its MAIN INPUT
+# when the family's content urn conforms to it. This is what makes generic
 # machines (planned over the CONTENT type) valid live-source machines.
 def test_8137_main_input_fallback_resolves_live_reference():
     from capdag.bifaci.cartridge_runtime import demux_multi_stream

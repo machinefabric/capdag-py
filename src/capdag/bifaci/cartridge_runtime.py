@@ -2769,13 +2769,21 @@ class LiveFeedContext:
         an EXPLICIT reference arg (urn equivalent to the reference; content
         label = its stdin urn), else the cap's MAIN INPUT — the registered
         provider's ``content_urn()`` must conform to it, and labels the
-        delivered stream. Hard errors on: no matching arg, no stdin source,
-        ``is_sequence=false``, non-conforming backend content, an
-        unparseable selector, or a backend/device failure.
+        delivered stream. Hard errors on: a device reference (the host that
+        runs the plan opens every device feed, never a cartridge), no
+        matching arg, no stdin source, ``is_sequence=false``, non-conforming
+        family content, an unparseable selector, or an opener failure.
         (matches Rust LiveFeedContext::resolve)"""
-        from capdag.bifaci.live_feed import DELIVERY_QUEUE_CAP, LiveFeedSelector
+        from capdag.bifaci.live_feed import (
+            DELIVERY_QUEUE_CAP,
+            LiveFeedSelector,
+            content_urn_for,
+            device_feed_refused,
+        )
 
         incoming = MediaUrn.from_string(reference_urn)
+        if content_urn_for(incoming) is not None:
+            raise StreamError(device_feed_refused(reference_urn))
         arg = self._find_arg(incoming)
         if arg is not None:
             stdin_urn = None
@@ -2802,19 +2810,18 @@ class LiveFeedContext:
             provider_content = self._families.content_urn_for(incoming)
             if provider_content is None:
                 raise StreamError(
-                    f"live reference '{reference_urn}' is in no family this "
-                    f"cartridge resolves: not one it registered, and not a "
-                    f"built-in device (13.2 §Reference Media)"
+                    f"live reference '{reference_urn}' is in no live family this "
+                    f"cartridge registered (13.2 §Reference Media)"
                 )
             content = MediaUrn.from_string(provider_content)
             main_urn = MediaUrn.from_string(arg.media_urn)
-            # What the device delivers is a value; the arg is a declared type.
+            # What the family delivers is a value; the arg is a declared type.
             if not content.satisfies(main_urn):
                 raise StreamError(
                     f"live-feed reference '{reference_urn}' delivers "
                     f"'{provider_content}' which does not fit cap "
                     f"'{self._cap_urn}' main input '{arg.media_urn}' — this machine "
-                    f"cannot consume that device"
+                    f"cannot consume that feed"
                 )
             content_urn = provider_content
         if not arg.is_sequence:
@@ -4674,8 +4681,8 @@ class CartridgeRuntime:
         from capdag.bifaci.live_feed import LiveFamilies, _Counter
         self._live_feed_overruns = _Counter()
         # The live families this cartridge resolves itself
-        # (register_live_family), consulted before the built-in device
-        # dispatch in live_feed.capture_open.
+        # (register_live_family). A device reference is never one: the host
+        # opens it.
         self._live_families = LiveFamilies()
         # The host's latest policy (12.2 §Policy): empty until the first
         # POLICY frame, replaced by every later one, read live by every
@@ -4781,7 +4788,7 @@ class CartridgeRuntime:
         §Reference Media): a reference ``pattern`` accepts — a live
         reference, carrying the ``live`` marker — is opened by ``opener``,
         and its feed delivers ``content_urn``. The feed is bridged exactly as
-        a device's: the selector's ring, overrun policy and stop conditions
+        a host bridges a device's: the selector's ring, overrun policy and stop conditions
         apply, its handle is registered under the request, and a stop to that
         request closes it. ``opener(selector, sink)`` produces into the sink
         until a push returns False (the feed was closed or a stop condition
