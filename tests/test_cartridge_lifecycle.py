@@ -26,6 +26,7 @@ import pytest
 from capdag.bifaci.frame import Frame, MessageId, SeqAssigner, compute_checksum
 from capdag.bifaci.io import FrameReader, FrameWriter, handshake
 from capdag.bifaci.policy import HostPolicy, NetworkPolicy
+from capdag.standard.caps import identity_cap
 
 DRAIN_CAP = 'cap:in="media:enc=utf8;chunk-stream";test-drain;out="media:void"'
 TICKS_CAP = 'cap:in="media:tick";test-ticks;out="media:void"'
@@ -39,7 +40,7 @@ _MANIFEST = {
     "cap_groups": [{
         "name": "default",
         "caps": [
-            {"urn": "cap:effect=none", "title": "Identity", "aliases": ["identity"]},
+            identity_cap().to_dict(),
             {
                 "urn": DRAIN_CAP,
                 "title": "Drain",
@@ -86,15 +87,19 @@ runtime.register_live_family("media:live;ticks", "media:tick", open_ticks)
 runtime.run()
 """
 
-_HOST = """
+_HOST = r"""
 import os, signal, subprocess, sys, time
 from capdag.bifaci import launch
+from capdag.bifaci.io import FrameReader, FrameWriter, handshake
 
 role, cartridge = sys.argv[1], sys.argv[2]
 proc = launch.spawn(
     [sys.executable, cartridge], env=dict(os.environ),
-    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
 )
+# The host is ready once its cartridge runs: a cartridge that cannot start
+# fails here, with its own error, and is never taken for one a signal ended.
+handshake(FrameReader(proc.stdout), FrameWriter(proc.stdin))
 if role == "interrupted":
     # A handler, not SIG_IGN, which the cartridge would inherit: the host
     # lives through the interrupt as a CLI host does.
@@ -104,7 +109,13 @@ if role == "interrupted":
     # status, whether its cartridge was still running: it alone can tell (a
     # cartridge that died is its zombie until it collects it).
     sys.stdin.read()
-    ended = proc.poll()
+    # An interrupted Python process takes more than a second to end here: its
+    # shutdown waits for the thread reading stdin. One still running after 3 s
+    # was not sent the interrupt.
+    try:
+        ended = proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        ended = None
     if ended is not None:
         sys.stderr.write(f"the cartridge ended while its host ran: {ended}\n")
         raise SystemExit(1)
@@ -222,8 +233,8 @@ def test_7490_an_interrupt_to_the_hosts_group_does_not_reach_its_cartridge(tmp_p
 # is held open: by the watch of its host, and on Windows the job object.
 def test_7492_a_cartridge_ends_when_its_host_is_killed(tmp_path):
     host, (cartridge, holder) = _start_host(tmp_path, "killed")
-    # Its runtime is watching by now: the watch starts before its handshake.
-    time.sleep(1.0)
+    # Its runtime is watching: the watch starts before its handshake, which the
+    # host has completed.
     assert _running(cartridge), "the cartridge runs while its host does"
     host.kill()
     host.wait(timeout=10)
