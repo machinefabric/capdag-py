@@ -2837,7 +2837,7 @@ class LiveFeedContext:
         delivery: queue.Queue = queue.Queue(maxsize=DELIVERY_QUEUE_CAP)
         try:
             opened = self._families.open(
-                reference_urn, selector, delivery.put, self._overruns_counter
+                reference_urn, selector, delivery, self._overruns_counter
             )
         except Exception as e:
             raise StreamError(str(e))
@@ -5482,7 +5482,7 @@ class CartridgeRuntime:
                             # and the rid leaves the stop registry.
                             with self._lf_handles_lock:
                                 for handle in self._live_feed_handles_by_rid.pop(str(request_id), []):
-                                    handle.close()
+                                    handle.discard()
                             # Release this request's credit waiters (L13), the
                             # whole pool chain, and immediately admit the oldest
                             # admissible queued request.
@@ -5523,7 +5523,7 @@ class CartridgeRuntime:
                     with self._lf_handles_lock:
                         feeds = self._live_feed_handles_by_rid.pop(str(target_rid), [])
                     for handle in feeds:
-                        handle.close()
+                        handle.discard()
 
                     # Case 1: queued on its singleton pool — take it out of line
                     # (it holds no pool slots) and answer with the cancel's ERR.

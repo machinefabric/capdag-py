@@ -17,7 +17,10 @@ stage (12.5 §Overrun): a lagging consumer fills the BOUNDED delivery
 queue, which blocks the feeder, which fills the capture ring, which
 applies the feed's declared overrun policy at the capture edge — the only
 place loss can occur, always counted, with an in-band ``gap`` marker on
-the next delivered item.
+the next delivered item. The policy is for a reader that lags, not for one
+that is still starting: until its reader takes an item, a feed keeps
+everything it captures, up to ``KEPT_FOR_A_START`` bytes (12.5 §Before the
+reader starts).
 
 A live family that is not a device (a source a cartridge reaches or makes
 itself) is the cartridge's own: it registers the family and its opener with
@@ -30,6 +33,7 @@ registers as a family of its own.
 """
 
 import json
+import queue
 import threading
 import time
 from collections import deque
@@ -54,6 +58,12 @@ DEFAULT_RING_CAP = 64
 # Bounded delivery-queue capacity — the op-side half of the backpressure
 # chain. Small on purpose: the ring is the elastic stage.
 DELIVERY_QUEUE_CAP = 8
+
+#: How many bytes of items a feed keeps for a reader that has not started
+#: (12.5 §Before the reader starts). Past it the feed goes on with its ring and
+#: its overrun policy, behind what it kept.
+#: (matches Rust live_feed::KEPT_FOR_A_START)
+KEPT_FOR_A_START = 512 * 1024 * 1024
 
 
 class LiveFeedError(Exception):
@@ -165,28 +175,93 @@ class LiveFeedItem:
     capture_ts_us: int
 
 
+@dataclass
+class _RingItem:
+    """A captured item annotated by the sink at push time."""
+
+    item: LiveFeedItem
+    #: Capture-order index, monotonic from 0, counting dropped items too.
+    seq: int
+    #: Items dropped between the item before this one and this one.
+    dropped_before: int = 0
+
+
 class _FeedShared:
-    def __init__(self, ring_cap: int, policy: str, runtime_overruns: "_Counter"):
+    def __init__(self, ring_cap: int, policy: str, runtime_overruns: "_Counter", delivery: queue.Queue):
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
-        self.ring: deque = deque()  # of (LiveFeedItem, seq)
+        self.ring: deque = deque()  # of _RingItem
         self.ring_cap = ring_cap
+        # The payload bytes the ring holds.
+        self.ring_bytes = 0
+        # How many items at the front of the ring were captured before the
+        # reader started. The overrun policy never drops one.
+        self.kept = 0
+        # How many items the ring holds beyond its capacity, until the reader
+        # has caught up with what was kept for it. Zero once it has.
+        self.catching_up = 0
+        # Set by a stop that came before the reader had caught up: the feeder
+        # delivers what the ring holds, then ends the stream.
+        self.drains = False
+        self.delivery = delivery
+        # The op took an item from the delivery queue.
+        self.read = False
         self.policy = policy
         self.closed = False
         self.producer_done = False
         self.failed: Optional[str] = None
         self.captured = 0
-        self.dropped_since_delivery = 0
         self.overruns = 0
         self.runtime_overruns = runtime_overruns
         # Items the feeder handed to the consumer, and their payload bytes.
         self.delivered_items = 0
         self.delivered_bytes = 0
 
-    def close(self) -> None:
-        with self.cond:
+    def stop(self) -> None:
+        """End the capture (``LiveFeedHandle.close``). Called with the lock
+        held."""
+        if not self.closed:
             self.closed = True
-            self.cond.notify_all()
+            self.drains = self.catching_up > 0
+        self.cond.notify_all()
+
+    def discard(self) -> None:
+        """End the feed and deliver nothing more of it: its run failed or was
+        aborted. Called with the lock held."""
+        self.closed = True
+        self.drains = False
+        self.cond.notify_all()
+
+    def reader_started(self) -> bool:
+        """Whether the op took an item from the delivery queue. An item handed
+        over is counted once it is in the queue, so this never counts one as
+        taken that was not. While one is being handed over it can miss one that
+        was: what it saw once stands. Called with the lock held."""
+        self.read = self.read or self.delivered_items > self.delivery.qsize()
+        return self.read
+
+    def drop_oldest(self, following: _RingItem) -> None:
+        """Drop the oldest item that was not kept, counting it, and say so on
+        the item after it (on ``following``, when there is none). Called with
+        the lock held."""
+        dropped = self.ring[self.kept]
+        del self.ring[self.kept]
+        self.ring_bytes -= len(dropped.item.payload)
+        self.overruns += 1
+        self.runtime_overruns.add(1)
+        after = self.ring[self.kept] if len(self.ring) > self.kept else following
+        after.dropped_before += dropped.dropped_before + 1
+
+    def take(self) -> Optional[_RingItem]:
+        """The next item to deliver. Called with the lock held."""
+        if not self.ring:
+            return None
+        entry = self.ring.popleft()
+        self.ring_bytes -= len(entry.item.payload)
+        self.kept = max(self.kept - 1, 0)
+        if self.kept == 0 and len(self.ring) <= self.ring_cap:
+            self.catching_up = 0
+        return entry
 
 
 class _Counter:
@@ -221,12 +296,21 @@ class LiveFeedSink:
                 return False
             seq = s.captured
             s.captured += 1
-            if len(s.ring) >= s.ring_cap:
+            entry = _RingItem(item, seq)
+            size = len(item.payload)
+            # An item captured before the reader started is kept (12.5
+            # §Before the reader starts); after that a full ring applies the
+            # overrun policy (12.5 §Overrun).
+            keeps = not s.reader_started() and s.ring_bytes + size <= KEPT_FOR_A_START
+            if not keeps and len(s.ring) >= s.ring_cap + s.catching_up:
                 if s.policy == OVERRUN_DROP_OLDEST:
-                    s.ring.popleft()
-                    s.overruns += 1
-                    s.dropped_since_delivery += 1
-                    s.runtime_overruns.add(1)
+                    if s.kept == 0:
+                        # The reader took all that was kept for it and still
+                        # lags: it is slower than the source, and has the ring
+                        # alone from here.
+                        s.catching_up = 0
+                    while len(s.ring) >= s.ring_cap + s.catching_up:
+                        s.drop_oldest(entry)
                 else:  # fail
                     # The item the full ring refuses is lost to the overrun
                     # that ends the feed: it is counted like any other.
@@ -237,10 +321,12 @@ class LiveFeedSink:
                         f"consumer's window lagged reality and the feed declared "
                         f"on_overrun=fail"
                     )
-                    s.closed = True
-                    s.cond.notify_all()
+                    s.discard()
                     return False
-            s.ring.append((item, seq))
+            s.ring_bytes += size
+            s.ring.append(entry)
+            if keeps:
+                s.kept = s.catching_up = len(s.ring)
             s.cond.notify_all()
             # max_items counts CAPTURED items; reaching it finishes the
             # producer side (the ring still drains).
@@ -263,12 +349,8 @@ class LiveFeedSink:
 
 
 class LiveFeedHandle:
-    """A handle to one open feed, held per request so a STOP (non-force
-    Cancel on a feed-bearing request) can close the tap (15.2 §Runs Stop):
-    the feeder takes no item more from the ring and the stream ends at once,
-    what the ring still holds not delivered, so every reader of the feed gets
-    the same items. An overrun failure recorded before the close still ends
-    the stream as its error."""
+    """A handle to one open feed, held per request so a stop (a CloseStream
+    frame to the feed-bearing request) can close the tap (15.2 §Runs Stop)."""
 
     def __init__(self, shared: _FeedShared):
         self._shared = shared
@@ -277,7 +359,21 @@ class LiveFeedHandle:
         self._source: Optional[Tuple[str, Optional[str]]] = None
 
     def close(self) -> None:
-        self._shared.close()
+        """Close the tap, as a stop does: nothing more is captured. A feed
+        whose reader has caught up ends at once: the feeder takes no item
+        more, and what the ring still holds is not delivered. One whose reader
+        is starting, or has yet to catch up with what was kept for it,
+        delivers what it holds first: who stops the input wants what was
+        captured until then. An overrun failure recorded before the close
+        still ends the stream as its error."""
+        with self._shared.cond:
+            self._shared.stop()
+
+    def discard(self) -> None:
+        """Close the tap and deliver nothing the feed still holds: its request
+        ended or was cancelled."""
+        with self._shared.cond:
+            self._shared.discard()
 
     def overruns(self) -> int:
         with self._shared.lock:
@@ -406,9 +502,8 @@ def content_urn_for(reference: MediaUrn) -> Optional[str]:
 
 @dataclass
 class OpenedFeed:
-    """Everything ``open_feed`` returns: a feeder-driven emit loop into
-    ``deliver`` (a bounded queue put callable), the stream-level meta, and
-    the handle for stop."""
+    """Everything ``bridge_feed`` returns: the stream-level meta and the
+    handle for stop. The items go to the delivery queue it was given."""
 
     stream_meta: Optional[dict]
     handle: LiveFeedHandle
@@ -426,7 +521,7 @@ def device_feed_refused(reference_urn: str) -> str:
 
 def bridge_feed(
     selector: LiveFeedSelector,
-    deliver: Callable[[object], None],
+    delivery: queue.Queue,
     overruns_counter: "_Counter",
     open_device: Callable[[LiveFeedSelector, LiveFeedSink], Optional[dict]],
 ) -> OpenedFeed:
@@ -439,7 +534,7 @@ def bridge_feed(
     if not isinstance(ring_cap, int) or ring_cap < 1:
         raise LiveFeedError(f"live-feed 'ring' param must be a positive integer, got {ring_cap!r}")
 
-    shared = _FeedShared(ring_cap, selector.on_overrun, overruns_counter)
+    shared = _FeedShared(ring_cap, selector.on_overrun, overruns_counter, delivery)
     sink = LiveFeedSink(shared, selector.stop.max_items)
     stream_meta = open_device(selector, sink)
 
@@ -452,33 +547,34 @@ def bridge_feed(
     def _feeder() -> None:
         last_delivered_pts: Optional[int] = None
         while True:
+            entry: Optional[_RingItem] = None
+            failed: Optional[str] = None
             with shared.cond:
                 while True:
                     if deadline is not None and time.monotonic() >= deadline:
-                        shared.closed = True
+                        shared.stop()
                     # An overrun failure preempts remaining ring items: the
                     # feed declared on_overrun=fail, so the loss IS the
                     # outcome.
                     if shared.failed is not None:
-                        msg = shared.failed
+                        failed = shared.failed
                         shared.failed = None
-                        deliver(LiveFeedError(msg))
-                        deliver(None)
-                        return
-                    # Closed: no item more is taken; what the ring still
-                    # holds is not delivered, and the stream ends.
-                    if shared.closed:
-                        deliver(None)
-                        return
-                    if shared.ring:
-                        item, seq = shared.ring.popleft()
-                        dropped = shared.dropped_since_delivery
-                        shared.dropped_since_delivery = 0
                         break
-                    if shared.producer_done:
-                        deliver(None)  # drained + done → stream ends
-                        return
+                    # Closed: no item more is taken, and the stream ends,
+                    # unless its reader had not caught up: what the ring holds
+                    # is delivered first.
+                    if shared.closed and not shared.drains:
+                        break
+                    entry = shared.take()
+                    if entry is not None or shared.closed or shared.producer_done:
+                        break
                     shared.cond.wait(timeout=0.05)
+            if failed is not None:
+                delivery.put(LiveFeedError(failed))
+            if entry is None:
+                delivery.put(None)  # the stream ends
+                return
+            item, seq, dropped = entry.item, entry.seq, entry.dropped_before
 
             meta: dict = {
                 "seq": seq,
@@ -496,7 +592,7 @@ def bridge_feed(
             # Bounded delivery: this put blocks when the op lags — the
             # feeder stalls, the ring fills, the capture edge applies the
             # overrun policy. Exactly the chain, in order.
-            deliver((item.payload, meta))
+            delivery.put((item.payload, meta))
             with shared.lock:
                 shared.delivered_items += 1
                 shared.delivered_bytes += len(item.payload)
@@ -638,7 +734,7 @@ class LiveFamilies:
         self,
         reference_urn: str,
         selector: LiveFeedSelector,
-        deliver: Callable[[object], None],
+        delivery: queue.Queue,
         overruns_counter: "_Counter",
     ) -> OpenedFeed:
         """Open the feed a reference names, through the registered family
@@ -663,7 +759,7 @@ class LiveFamilies:
             raise LiveFeedError(
                 f"live reference '{reference_urn}' is in no live family this cartridge registered"
             )
-        return bridge_feed(selector, deliver, overruns_counter, family.opener)
+        return bridge_feed(selector, delivery, overruns_counter, family.opener)
 
 
 def synthetic_open(selector: LiveFeedSelector, sink: LiveFeedSink) -> Optional[dict]:

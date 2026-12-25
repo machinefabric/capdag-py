@@ -2276,16 +2276,19 @@ def test_8129_overrun_drop_oldest_counts_and_marks_gaps():
     _send_live_reference(
         raw_queue,
         rid,
-        '{"params":{"items":50,"interval_ms":0,"item_bytes":4,"ring":2}}',
+        '{"params":{"items":50,"interval_ms":2,"item_bytes":4,"ring":2}}',
     )
 
     package = demux_multi_stream(raw_queue, live_feed_ctx=ctx)
     stream = package.recv()
     assert not isinstance(stream, Exception), f"resolution must succeed: {stream}"
-    # Lag: let the producer flood to completion before consuming.
-    time.sleep(0.2)
+    # Start, then lag: the producer captures the rest before anything more is
+    # consumed.
+    _value, meta = stream.recv()
+    assert "gap" not in meta, "nothing was lost before the first item"
+    time.sleep(0.4)
 
-    delivered = 0
+    delivered = 1
     dropped_via_gaps = 0
     last_seq = None
     while True:
@@ -2322,13 +2325,15 @@ def test_8130_overrun_fail_ends_feed_with_classified_error():
     _send_live_reference(
         raw_queue,
         rid,
-        '{"on_overrun":"fail","params":{"items":50,"interval_ms":0,"item_bytes":4,"ring":2}}',
+        '{"on_overrun":"fail","params":{"items":50,"interval_ms":2,"item_bytes":4,"ring":2}}',
     )
 
     package = demux_multi_stream(raw_queue, live_feed_ctx=ctx)
     stream = package.recv()
     assert not isinstance(stream, Exception)
-    time.sleep(0.2)
+    # Start, then lag.
+    assert not isinstance(stream.recv(), Exception)
+    time.sleep(0.4)
 
     saw_overrun_error = False
     while True:
@@ -2369,72 +2374,168 @@ def test_8131_max_items_stop_condition_ends_feed():
     assert delivered == 3, "the stop condition bounds the feed exactly"
 
 
-# TEST7432: closing a feed ends its stream at once: the items the feeder took before the close are delivered, in order, and none of those its ring still held, so every reader of the feed gets the same items.
-def test_7432_a_closed_feed_delivers_nothing_its_ring_still_holds():
-    import queue as _queue
-    from capdag.bifaci.live_feed import LiveFeedItem, LiveFeedSelector, _Counter, bridge_feed
+def _bridged(selector=b"", maxsize=8):
+    """A feed bridged into a delivery queue, and the sink that captures into
+    it: ``(sink, opened, delivery, runtime_overruns)``."""
+    from capdag.bifaci.live_feed import LiveFeedSelector, _Counter, bridge_feed
 
-    captured = 40
-    held_back = 8
-    delivered_queue = _queue.Queue(maxsize=held_back)
-    kept = []
-
-    def open_device(_selector, sink):
-        for index in range(captured):
-            assert sink.push(LiveFeedItem(payload=bytes([index]), pts_us=index, capture_ts_us=index))
-        # The producer goes on: its feed is ended by the close alone.
-        kept.append(sink)
-        return None
-
-    opened = bridge_feed(LiveFeedSelector(), delivered_queue.put, _Counter(), open_device)
-    # The reader is held back: the feeder fills the delivery queue and waits,
-    # the rest of what was captured still in the ring.
-    time.sleep(0.2)
-    opened.handle.close()
-
-    delivered = []
-    while True:
-        item = delivered_queue.get(timeout=5)
-        if item is None:
-            break
-        assert not isinstance(item, Exception), f"a closed feed ends cleanly: {item}"
-        value, _meta = item
-        delivered.extend(value)
-    assert len(delivered) <= held_back + 1, (
-        f"only what the feeder took before the close is delivered, got {len(delivered)} of {captured}"
+    delivery = queue.Queue(maxsize=maxsize)
+    runtime_overruns = _Counter()
+    sinks = []
+    opened = bridge_feed(
+        LiveFeedSelector.parse(selector), delivery, runtime_overruns, lambda _selector, sink: sinks.append(sink)
     )
-    assert delivered == list(range(len(delivered))), "in order from the first"
+    return sinks[0], opened, delivery, runtime_overruns
+
+
+def _push(sink, index, payload=b"x"):
+    from capdag.bifaci.live_feed import LiveFeedItem
+
+    return sink.push(LiveFeedItem(payload=payload, pts_us=index, capture_ts_us=index))
+
+
+def _until(condition, what):
+    deadline = time.monotonic() + 5
+    while not condition():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.002)
+
+
+def _start_reading(sink, opened, delivery):
+    """Capture the feed's first item and read it: its reader has started."""
+    assert _push(sink, 0)
+    assert not isinstance(delivery.get(timeout=5), Exception)
+    _until(opened.handle._shared.reader_started, "the feed sees that its reader took an item")
+
+
+def _rest_of(delivery):
+    """The items left in the feed, each its ``seq`` and what its gap says was
+    dropped before it."""
+    items = []
+    while True:
+        item = delivery.get(timeout=5)
+        if item is None:
+            return items
+        assert not isinstance(item, Exception), f"the feed ends cleanly: {item}"
+        _value, meta = item
+        items.append((meta["seq"], meta.get("gap", {"dropped": 0})["dropped"]))
+
+
+# TEST7432: stopping a feed whose reader has caught up ends its stream at once: the items the feeder took before the stop are delivered, in order, and none of those its ring still held, so every reader of the feed gets the same items.
+def test_7432_a_closed_feed_delivers_nothing_its_ring_still_holds():
+    sink, opened, delivery, _overruns = _bridged()
+    _start_reading(sink, opened, delivery)
+    # The reader has started, and lags: the feeder fills the delivery queue
+    # and waits, the rest of what was captured still in the ring.
+    for index in range(1, 41):
+        assert _push(sink, index)
+    _until(lambda: len(opened.handle._shared.ring) == 40 - 9, "the feeder fills the delivery queue")
+    opened.handle.close()
+    assert _rest_of(delivery) == [(seq, 0) for seq in range(1, 10)]
+
+
+# TEST7480: stopping a feed whose reader is still starting ends the capture, and everything captured until then is delivered, in order: who stops the input wants what was said before the stop. A feed discarded, as by an abort, delivers nothing its ring still held.
+def test_7480_a_stop_before_the_reader_starts_delivers_what_was_kept():
+    sink, opened, delivery, _overruns = _bridged()
+    for index in range(200):
+        assert _push(sink, index)
+    opened.handle.close()
+    assert not _push(sink, 200), "nothing is captured after the stop"
+    assert _rest_of(delivery) == [(seq, 0) for seq in range(200)]
+
+    sink, opened, delivery, _overruns = _bridged()
+    for index in range(200):
+        assert _push(sink, index)
+    _until(lambda: len(opened.handle._shared.ring) == 200 - 9, "the feeder fills the delivery queue")
+    opened.handle.discard()
+    assert _rest_of(delivery) == [(seq, 0) for seq in range(9)]
+
+
+# TEST7481: a feed keeps KEPT_FOR_A_START bytes for a reader that has not started. Past that nothing it kept is dropped: its ring goes on behind, dropping its own oldest item and counting it, so a reader that starts later is given the beginning, one gap, and the present.
+def test_7481_a_feed_past_its_bound_keeps_the_beginning_and_the_present():
+    from capdag.bifaci.live_feed import DEFAULT_RING_CAP, KEPT_FOR_A_START
+
+    sink, opened, delivery, overruns = _bridged()
+    # What the feeder takes from the ring is not in it.
+    for index in range(9):
+        assert _push(sink, index)
+    _until(lambda: not opened.handle._shared.ring, "the feeder fills the delivery queue")
+    large = bytes(KEPT_FOR_A_START // 8)
+    for index in range(9, 17):
+        assert _push(sink, index, large)
+    assert overruns.get() == 0, "the bound is what it keeps"
+    captured = 17 + DEFAULT_RING_CAP + 6
+    for index in range(17, captured):
+        assert _push(sink, index)
+    sink.finish()
+    beginning = [(seq, 0) for seq in range(17)]
+    present = [(23, 6)] + [(seq, 0) for seq in range(24, captured)]
+    assert _rest_of(delivery) == beginning + present
+    assert overruns.get() == 6
+
+
+# TEST7482: a reader that starts late and is slower than its device is given all that was kept for it, and from then on the ring alone: the items it loses are dropped oldest first and counted, none of them one that was kept.
+def test_7482_what_was_kept_is_never_dropped_for_a_slow_reader():
+    sink, _opened, delivery, overruns = _bridged()
+    for index in range(100):
+        assert _push(sink, index)
+    assert not isinstance(delivery.get(timeout=5), Exception)
+    for index in range(100, 500):
+        assert _push(sink, index)
+    sink.finish()
+    rest = _rest_of(delivery)
+    assert rest[:99] == [(seq, 0) for seq in range(1, 100)]
+    assert rest[-1][0] == 499, "the present is delivered"
+    lost = sum(dropped for _seq, dropped in rest)
+    assert lost > 0, "a reader slower than its device loses items"
+    assert len(rest) + 1 + lost == 500, "every item is delivered or counted"
+    assert overruns.get() == lost
+
+
+# TEST7479: a feed whose reader starts late loses nothing: everything captured before the reader took its first item is delivered, in order from the first, with no gap and no overrun counted.
+def test_7479_a_feed_keeps_everything_until_its_reader_starts():
+    sink, opened, delivery, _overruns = _bridged()
+
+    # Items as a microphone gives them, 10 ms each: 5 s of them before the
+    # reader starts and 1 s after.
+    def capture():
+        for index in range(600):
+            if not _push(sink, index):
+                return
+            time.sleep(0.01)
+        sink.finish()
+
+    threading.Thread(target=capture, daemon=True).start()
+    time.sleep(5)
+    assert _rest_of(delivery) == [(seq, 0) for seq in range(600)]
+    assert opened.handle.overruns() == 0
 
 
 # TEST7448: under on_overrun=fail, the item a full ring refuses is lost to the overrun that ends the feed, and is counted as one: the feed's tally and the runtime-wide counter each say one item was lost, and the stream ends with the FEED_OVERRUN error naming it.
 def test_7448_a_feed_that_fails_on_overrun_counts_the_item_it_refused():
-    import queue as _queue
-    from capdag.bifaci.live_feed import LiveFeedError, LiveFeedItem, LiveFeedSelector, _Counter, bridge_feed
+    from capdag.bifaci.live_feed import LiveFeedError
 
-    delivered_queue = _queue.Queue()
-    runtime_overruns = _Counter()
+    sink, opened, delivery, runtime_overruns = _bridged(b'{"on_overrun":"fail","params":{"ring":2}}')
+    _start_reading(sink, opened, delivery)
+    # The reader has started, and lags: what the feeder can take is taken, two
+    # items fill the ring and the next is refused.
+    for index in range(1, 10):
+        assert _push(sink, index)
+        _until(lambda: not opened.handle._shared.ring, "the feeder takes it")
+    assert _push(sink, 10)
+    assert _push(sink, 11)
+    assert not _push(sink, 12), "a full ring under fail ends the feed"
 
-    def open_device(_selector, sink):
-        # The feeder starts once the device is open, so nothing drains the
-        # ring yet: two items fill it and the third is refused.
-        assert sink.push(LiveFeedItem(payload=b"\x00", pts_us=0, capture_ts_us=0))
-        assert sink.push(LiveFeedItem(payload=b"\x01", pts_us=1, capture_ts_us=1))
-        assert not sink.push(LiveFeedItem(payload=b"\x02", pts_us=2, capture_ts_us=2)), (
-            "a full ring under fail ends the feed"
-        )
-        return None
-
-    selector = LiveFeedSelector.parse(b'{"on_overrun":"fail","params":{"ring":2}}')
-    opened = bridge_feed(selector, delivered_queue.put, runtime_overruns, open_device)
-
-    ended = delivered_queue.get(timeout=5)
+    for _ in range(1, 10):
+        assert not isinstance(delivery.get(timeout=5), Exception), "what the feeder took is delivered"
+    ended = delivery.get(timeout=5)
     assert isinstance(ended, LiveFeedError), f"the overrun ends the feed as an error, got {ended!r}"
-    assert "FEED_OVERRUN" in str(ended) and "seq=2" in str(ended), str(ended)
-    assert delivered_queue.get(timeout=5) is None, "nothing follows the error"
+    assert "FEED_OVERRUN" in str(ended) and "seq=12" in str(ended), str(ended)
+    assert delivery.get(timeout=5) is None, "nothing follows the error"
 
     opened.handle.bind_source("media:live;synthetic", None)
     tally = opened.handle.tally()
-    assert (tally.items, tally.bytes, tally.overruns) == (0, 0, 1), "the refused item is the one lost"
+    assert (tally.items, tally.overruns) == (10, 1), "the refused item is the one lost"
     assert opened.handle.overruns() == 1
     assert runtime_overruns.get() == 1, "the runtime-wide counter counts it too"
 
@@ -2567,11 +2668,11 @@ def test_7470_live_families_refuse_a_device_reference():
     families.register("media:live;ticks", "media:tick", lambda selector, sink: None)
     for device in DEVICE_FAMILIES:
         with pytest.raises(LiveFeedError) as refused:
-            families.open(device, LiveFeedSelector(), lambda item: None, _Counter())
+            families.open(device, LiveFeedSelector(), queue.Queue(), _Counter())
         assert str(refused.value) == device_feed_refused(device)
         assert families.content_urn_for(MediaUrn.from_string(device)) is None, device
     with pytest.raises(LiveFeedError, match=r"'media:live;quotes' is in no live family"):
-        families.open("media:live;quotes", LiveFeedSelector(), lambda item: None, _Counter())
+        families.open("media:live;quotes", LiveFeedSelector(), queue.Queue(), _Counter())
     assert families.content_urn_for(MediaUrn.from_string("media:live;ticks")) == "media:tick"
 
 
@@ -2949,7 +3050,7 @@ def test_7437_a_live_output_is_registered_apart_from_every_source():
     opener, content = families.output_for(socket)
     assert opener is output and content == record
     with pytest.raises(LiveFeedError, match="is a live output"):
-        families.open("media:live;socket", LiveFeedSelector.parse(b""), lambda _item: None, _Counter())
+        families.open("media:live;socket", LiveFeedSelector.parse(b""), queue.Queue(), _Counter())
 
 
 # TEST7438: a live output's opener cap writes what its call is given to the
