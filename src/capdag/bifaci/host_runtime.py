@@ -1556,7 +1556,9 @@ class CartridgeHost:
             # script, and a published one is a binary.
             # The level this host listens at is the level the cartridge
             # sends its log at, as LOG frames (cartridge_log).
-            proc = subprocess.Popen(
+            # In a process group of its own, and ended with this process
+            # however it ends (`launch.spawn`).
+            proc = launch.spawn(
                 launch.command(cartridge.path, cartridge.interpreter),
                 env=cartridge_log.child_env(),
                 stdin=subprocess.PIPE,
