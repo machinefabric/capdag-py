@@ -850,18 +850,71 @@ def route_answer(
     return None if answer is None else MediaUrn._from_formal(answer)
 
 
-def routes_in_order(target: MediaUrn, routes: List[Tuple[List[CapUrn], MediaUrn]]) -> List[int]:
-    """The indices of the routes to ``target``, each its caps and what of it
-    answers the target: the nearest to the target first, measured as dispatch ranks caps
-    (exactly as specific, then the nearest more specific, then the nearest
-    less specific), then fewer caps, then the more specific caps. Routes equal
-    in all three keep the order they are given in.
+class RouteStep:
+    """A step of a planned route, as the proved model reads it: a cap with what
+    it gives here, and whether it takes and gives a sequence; or a ForEach."""
+
+    __slots__ = ("_formal",)
+
+    def __init__(self, formal):
+        self._formal = formal
+
+    @staticmethod
+    def cap(cap: CapUrn, gives: MediaUrn, takes_many: bool, gives_many: bool) -> "RouteStep":
+        return RouteStep(_formal.RouteStepCap(cap._formal, gives._urn.formal, takes_many, gives_many))
+
+    @staticmethod
+    def for_each() -> "RouteStep":
+        return RouteStep(_formal.RouteStepForEach())
+
+
+class StepUse(Enum):
+    """What the planner makes of a step (``CapDAG.StepUse``)."""
+
+    #: It is no step here: it would join one value, or the route has used its cap.
+    REFUSED = "refused"
+    #: It is a step, and the route may go on from it.
+    GOES_ON = "goes_on"
+    #: It is a step only where the route ends with it: it keeps what is in hand
+    #: at its type and count, and makes something else of the same form.
+    LAST = "last"
+
+
+def route_step_use(is_sequence: bool, path: List[RouteStep], here: MediaUrn, step: RouteStep) -> StepUse:
+    """What the planner makes of ``step`` after ``path``, from one value or a
+    sequence, with ``here`` in hand (``CapDAG.Exec.routeStepUse``)."""
+    use = _formal.route_step_use(is_sequence, [s._formal for s in path], here._urn.formal, step._formal)
+    if isinstance(use, _formal.StepUseRefused):
+        return StepUse.REFUSED
+    if isinstance(use, _formal.StepUseLast):
+        return StepUse.LAST
+    return StepUse.GOES_ON
+
+
+def step_reaches(is_sequence: bool, alone: bool, here: MediaUrn, step: RouteStep) -> bool:
+    """Whether ``step`` reaches another node from ``here``: it joins no value
+    that is ``alone`` (no sequence, no item of a map), and does not give back the
+    type and count in hand (``CapDAG.Exec.stepReaches``)."""
+    return _formal.step_reaches(is_sequence, alone, here._urn.formal, step._formal)
+
+
+def routes_in_order(
+    is_sequence: bool, target: MediaUrn, routes: List[Tuple[List[RouteStep], MediaUrn]]
+) -> List[int]:
+    """The indices of the routes to ``target`` from one value or a sequence, each
+    its steps and what of it answers the target: the nearest to the target first,
+    measured as dispatch ranks caps (exactly as specific, then the nearest more
+    specific, then the nearest less specific); then fewer caps, the joins of a route
+    that gives one result for the whole not counted; then one result for the whole
+    before one for each part; then the more specific caps. Routes equal in all of
+    these keep the order they are given in.
 
     Decided by the proved model (``CapDAG.Exec.routesInOrder``).
     """
     return _formal.routes_in_order(
+        is_sequence,
         target._urn.formal,
-        [([c._formal for c in caps], gives._urn.formal) for caps, gives in routes],
+        [([s._formal for s in steps], gives._urn.formal) for steps, gives in routes],
     )
 
 
