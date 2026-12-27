@@ -498,6 +498,14 @@ class Cap:
         self._registered_by: Optional["RegisteredBy"] = None
         self.supported_model_types: List[str] = []
 
+    def takes_instruction(self) -> bool:
+        """Whether the cap's main input is an instruction and not a text to work on
+        (``metadata.main_input``, whose one value is ``instruction``): text
+        generated from a prompt. The planner takes no such cap as a step by
+        itself; a machine that names it runs it. A cap that says nothing works on
+        what it is given."""
+        return self.metadata.get("main_input") == "instruction"
+
     @classmethod
     def with_description(cls, urn: CapUrn, title: str, aliases: List[str], description: str) -> "Cap":
         """Create a Cap with a description"""

@@ -2,6 +2,123 @@
 /* Compiled Lean module CapDAG.Exec. */
 #include "capdagFormal_program.h"
 
+/* Lean: CapDAG.Exec.RouteStep.cap.elim */
+/* Source: CapDAG/Exec.lean:1053:3 */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dcap_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    (void)x_1;
+    (void)x_3;
+    lungo_obj x_5;
+    x_5 = capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim_d__redArg(x_2, x_4);
+    return x_5;
+}
+
+/* Lean: CapDAG.Exec.RouteStep.cap.elim._redArg */
+/* Compiled from: CapDAG.Exec.RouteStep.cap.elim */
+/* Source: CapDAG/Exec.lean:1053:3 */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dcap_delim_d__redArg(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    x_3 = capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim_d__redArg(x_1, x_2);
+    return x_3;
+}
+
+/* Lean: CapDAG.Exec.RouteStep.ctorElim */
+/* Source: CapDAG/Exec.lean:1050:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
+    (void)x_1;
+    (void)x_2;
+    (void)x_4;
+    lungo_obj x_6;
+    x_6 = capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim_d__redArg(x_3, x_5);
+    return x_6;
+}
+
+/* Lean: CapDAG.Exec.RouteStep.ctorElim._boxed */
+/* Compiled from: CapDAG.Exec.RouteStep.ctorElim */
+/* Source: CapDAG/Exec.lean:1050:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
+    lungo_obj x_6;
+    x_6 = capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim(x_1, x_2, x_3, x_4, x_5);
+    lungo_dec(x_2);
+    return x_6;
+}
+
+/* Lean: CapDAG.Exec.RouteStep.ctorElim._redArg */
+/* Compiled from: CapDAG.Exec.RouteStep.ctorElim */
+/* Source: CapDAG/Exec.lean:1050:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim_d__redArg(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    uint8_t x_5;
+    uint8_t x_6;
+    lungo_obj x_7;
+    lungo_obj x_8;
+    lungo_obj x_9;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            x_3 = lungo_ctor_get(x_1, 0);
+            lungo_inc_ref(x_3);
+            x_4 = lungo_ctor_get(x_1, 1);
+            lungo_inc_ref(x_4);
+            x_5 = lungo_ctor_get_uint8(x_1, 2 * sizeof(size_t));
+            x_6 = lungo_ctor_get_uint8(x_1, 2 * sizeof(size_t) + 1);
+            lungo_dec_ref(x_1);
+            x_7 = lungo_box((size_t)x_5);
+            x_8 = lungo_box((size_t)x_6);
+            x_9 = lungo_apply_4(x_2, x_3, x_4, x_7, x_8);
+            return x_9;
+        }
+        default: {
+            return x_2;
+        }
+    }
+}
+
+/* Lean: CapDAG.Exec.RouteStep.ctorIdx */
+/* Source: CapDAG/Exec.lean */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dctorIdx(lungo_obj x_1) {
+    lungo_obj x_2;
+    lungo_obj x_3;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            x_2 = lungo_usize_to_nat(0u);
+            return x_2;
+        }
+        default: {
+            x_3 = lungo_usize_to_nat(1u);
+            return x_3;
+        }
+    }
+}
+
+/* Lean: CapDAG.Exec.RouteStep.ctorIdx._boxed */
+/* Compiled from: CapDAG.Exec.RouteStep.ctorIdx */
+/* Source: CapDAG/Exec.lean */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dctorIdx_d__boxed(lungo_obj x_1) {
+    lungo_obj x_2;
+    x_2 = capdagFormal__l_CapDAG_dExec_dRouteStep_dctorIdx(x_1);
+    lungo_dec(x_1);
+    return x_2;
+}
+
+/* Lean: CapDAG.Exec.RouteStep.forEach.elim */
+/* Source: CapDAG/Exec.lean:1054:3 */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dforEach_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    (void)x_1;
+    (void)x_3;
+    lungo_obj x_5;
+    x_5 = capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim_d__redArg(x_2, x_4);
+    return x_5;
+}
+
+/* Lean: CapDAG.Exec.RouteStep.forEach.elim._redArg */
+/* Compiled from: CapDAG.Exec.RouteStep.forEach.elim */
+/* Source: CapDAG/Exec.lean:1054:3 */
+lungo_obj capdagFormal__l_CapDAG_dExec_dRouteStep_dforEach_delim_d__redArg(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    x_3 = capdagFormal__l_CapDAG_dExec_dRouteStep_dctorElim_d__redArg(x_1, x_2);
+    return x_3;
+}
+
 /* Lean: CapDAG.Exec.WfAsk.covers.elim */
 /* Source: CapDAG/Exec.lean:230:3 */
 lungo_obj capdagFormal__l_CapDAG_dExec_dWfAsk_dcovers_delim(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
@@ -610,7 +727,7 @@ lungo_obj capdagFormal__l_CapDAG_dExec_dmayFlow_d__boxed(lungo_obj x_1, lungo_ob
 }
 
 /* Lean: CapDAG.Exec.planNear */
-/* Source: CapDAG/Exec.lean:1119:1 */
+/* Source: CapDAG/Exec.lean:1187:1 */
 lungo_obj capdagFormal__l_CapDAG_dExec_dplanNear(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -624,7 +741,7 @@ lungo_obj capdagFormal__l_CapDAG_dExec_dplanNear(lungo_obj x_1, lungo_obj x_2) {
 }
 
 /* Lean: CapDAG.Exec.planRank */
-/* Source: CapDAG/Exec.lean:1130:1 */
+/* Source: CapDAG/Exec.lean:1198:1 */
 lungo_obj capdagFormal__l_CapDAG_dExec_dplanRank(uint8_t x_1, uint8_t x_2, lungo_obj x_3) {
     lungo_obj x_4;
     x_4 = capdagFormal__l_CapDAG_drankPlans(x_1, x_2, x_3);
@@ -633,7 +750,7 @@ lungo_obj capdagFormal__l_CapDAG_dExec_dplanRank(uint8_t x_1, uint8_t x_2, lungo
 
 /* Lean: CapDAG.Exec.planRank._boxed */
 /* Compiled from: CapDAG.Exec.planRank */
-/* Source: CapDAG/Exec.lean:1130:1 */
+/* Source: CapDAG/Exec.lean:1198:1 */
 lungo_obj capdagFormal__l_CapDAG_dExec_dplanRank_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     uint8_t x_4;
     uint8_t x_5;
@@ -645,7 +762,7 @@ lungo_obj capdagFormal__l_CapDAG_dExec_dplanRank_d__boxed(lungo_obj x_1, lungo_o
 }
 
 /* Lean: CapDAG.Exec.planRequestReading */
-/* Source: CapDAG/Exec.lean:1094:1 */
+/* Source: CapDAG/Exec.lean:1162:1 */
 uint8_t capdagFormal__l_CapDAG_dExec_dplanRequestReading(uint8_t x_1, lungo_obj x_2) {
     uint8_t x_3;
     x_3 = capdagFormal__l_CapDAG_drequestReading(x_1, x_2);
@@ -654,7 +771,7 @@ uint8_t capdagFormal__l_CapDAG_dExec_dplanRequestReading(uint8_t x_1, lungo_obj 
 
 /* Lean: CapDAG.Exec.planRequestReading._boxed */
 /* Compiled from: CapDAG.Exec.planRequestReading */
-/* Source: CapDAG/Exec.lean:1094:1 */
+/* Source: CapDAG/Exec.lean:1162:1 */
 lungo_obj capdagFormal__l_CapDAG_dExec_dplanRequestReading_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     uint8_t x_4;
@@ -667,7 +784,7 @@ lungo_obj capdagFormal__l_CapDAG_dExec_dplanRequestReading_d__boxed(lungo_obj x_
 }
 
 /* Lean: CapDAG.Exec.planSourceReading */
-/* Source: CapDAG/Exec.lean:1082:1 */
+/* Source: CapDAG/Exec.lean:1150:1 */
 uint8_t capdagFormal__l_CapDAG_dExec_dplanSourceReading(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     x_3 = capdagFormal__l_CapDAG_dsourceReading(x_1, x_2);
@@ -676,7 +793,7 @@ uint8_t capdagFormal__l_CapDAG_dExec_dplanSourceReading(lungo_obj x_1, lungo_obj
 
 /* Lean: CapDAG.Exec.planSourceReading._boxed */
 /* Compiled from: CapDAG.Exec.planSourceReading */
-/* Source: CapDAG/Exec.lean:1082:1 */
+/* Source: CapDAG/Exec.lean:1150:1 */
 lungo_obj capdagFormal__l_CapDAG_dExec_dplanSourceReading_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1270,22 +1387,83 @@ lungo_obj capdagFormal__l_CapDAG_dExec_drouteAnswer_d__boxed(lungo_obj x_1, lung
 }
 
 /* Lean: CapDAG.Exec.routeNearness */
-/* Source: CapDAG/Exec.lean:1107:1 */
+/* Source: CapDAG/Exec.lean:1175:1 */
 lungo_obj capdagFormal__l_CapDAG_dExec_drouteNearness(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dnearness(x_1, x_2);
     return x_3;
 }
 
-/* Lean: CapDAG.Exec.routesInOrder */
-/* Source: CapDAG/Exec.lean:1053:1 */
-lungo_obj capdagFormal__l_CapDAG_dExec_droutesInOrder(lungo_obj x_1, lungo_obj x_2) {
+/* Lean: CapDAG.Exec.routeStepUse */
+/* Source: CapDAG/Exec.lean:1061:1 */
+uint8_t capdagFormal__l_CapDAG_dExec_drouteStepUse(uint8_t x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    uint8_t x_8;
+    x_5 = lungo_box(0);
+    x_6 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dExec_drouteStepUse_dspec__0(x_2, x_5);
+    x_7 = capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dRouteStep_dtoStep(x_4);
+    x_8 = capdagFormal__l_CapDAG_dstepUse(x_1, x_6, x_3, x_7);
+    return x_8;
+}
+
+/* Lean: CapDAG.Exec.routeStepUse._boxed */
+/* Compiled from: CapDAG.Exec.routeStepUse */
+/* Source: CapDAG/Exec.lean:1061:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_drouteStepUse_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    uint8_t x_5;
+    uint8_t x_6;
+    lungo_obj x_7;
+    x_5 = (uint8_t)lungo_unbox(x_1);
+    x_6 = capdagFormal__l_CapDAG_dExec_drouteStepUse(x_5, x_2, x_3, x_4);
+    x_7 = lungo_box((size_t)x_6);
+    return x_7;
+}
+
+/* Lean: CapDAG.Exec.routeWork */
+/* Source: CapDAG/Exec.lean:1094:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_drouteWork(uint8_t x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
     lungo_obj x_5;
     x_3 = lungo_box(0);
-    x_4 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dExec_droutesInOrder_dspec__0(x_2, x_3);
-    x_5 = capdagFormal__l_CapDAG_dsortRoutes(x_1, x_4);
+    x_4 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dExec_drouteStepUse_dspec__0(x_2, x_3);
+    x_5 = capdagFormal__l_CapDAG_dworkCount(x_1, x_4);
+    return x_5;
+}
+
+/* Lean: CapDAG.Exec.routeWork._boxed */
+/* Compiled from: CapDAG.Exec.routeWork */
+/* Source: CapDAG/Exec.lean:1094:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_drouteWork_d__boxed(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    x_3 = (uint8_t)lungo_unbox(x_1);
+    x_4 = capdagFormal__l_CapDAG_dExec_drouteWork(x_3, x_2);
+    return x_4;
+}
+
+/* Lean: CapDAG.Exec.routesInOrder */
+/* Source: CapDAG/Exec.lean:1102:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_droutesInOrder(uint8_t x_1, lungo_obj x_2, lungo_obj x_3) {
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    x_4 = lungo_box(0);
+    x_5 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dExec_droutesInOrder_dspec__0(x_3, x_4);
+    x_6 = capdagFormal__l_CapDAG_dsortRoutes(x_1, x_2, x_5);
+    return x_6;
+}
+
+/* Lean: CapDAG.Exec.routesInOrder._boxed */
+/* Compiled from: CapDAG.Exec.routesInOrder */
+/* Source: CapDAG/Exec.lean:1102:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_droutesInOrder_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    uint8_t x_4;
+    lungo_obj x_5;
+    x_4 = (uint8_t)lungo_unbox(x_1);
+    x_5 = capdagFormal__l_CapDAG_dExec_droutesInOrder(x_4, x_2, x_3);
     return x_5;
 }
 
@@ -1445,6 +1623,68 @@ lungo_obj capdagFormal__l_CapDAG_dExec_dsplits(lungo_obj x_1) {
     x_3 = lungo_box(0);
     x_4 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dExec_dsplits_dspec__0(x_2, x_3);
     return x_4;
+}
+
+/* Lean: CapDAG.Exec.stepReaches */
+/* Source: CapDAG/Exec.lean:1077:1 */
+uint8_t capdagFormal__l_CapDAG_dExec_dstepReaches(uint8_t x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
+    uint8_t x_6;
+    lungo_obj x_7;
+    uint8_t x_8;
+    uint8_t x_9;
+    uint8_t x_10;
+    lungo_obj x_11;
+    uint8_t x_12;
+    lungo_inc(x_4);
+    x_11 = capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dRouteStep_dtoStep(x_4);
+    x_12 = capdagFormal__l_CapDAG_dPathStep_dinstDecidableGathers(x_11);
+    switch (x_12) {
+        case 0: {
+            x_6 = x_12;
+            goto block_5;
+        }
+        default: {
+            x_6 = x_2;
+            goto block_5;
+        }
+    }
+    block_5:;
+    switch (x_6) {
+        case 0: {
+            x_7 = capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dRouteStep_dtoStep(x_4);
+            x_8 = capdagFormal__l_CapDAG_dPathStep_dinstDecidableKeeps(x_3, x_1, x_7);
+            switch (x_8) {
+                case 0: {
+                    x_9 = (uint8_t)1u;
+                    return x_9;
+                }
+                default: {
+                    return x_6;
+                }
+            }
+        }
+        default: {
+            lungo_dec(x_4);
+            lungo_dec_ref(x_3);
+            x_10 = (uint8_t)0u;
+            return x_10;
+        }
+    }
+}
+
+/* Lean: CapDAG.Exec.stepReaches._boxed */
+/* Compiled from: CapDAG.Exec.stepReaches */
+/* Source: CapDAG/Exec.lean:1077:1 */
+lungo_obj capdagFormal__l_CapDAG_dExec_dstepReaches_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    uint8_t x_5;
+    uint8_t x_6;
+    uint8_t x_7;
+    lungo_obj x_8;
+    x_5 = (uint8_t)lungo_unbox(x_1);
+    x_6 = (uint8_t)lungo_unbox(x_2);
+    x_7 = capdagFormal__l_CapDAG_dExec_dstepReaches(x_5, x_6, x_3, x_4);
+    x_8 = lungo_box((size_t)x_7);
+    return x_8;
 }
 
 /* Lean: CapDAG.Exec.targetHoldsFile */
@@ -1814,6 +2054,73 @@ lungo_obj capdagFormal__l_List_dfoldl_d__at___d__private_dCapDAG_dExec_d0_dCapDA
     }
 }
 
+/* Lean: List.mapTR.loop._at_.CapDAG.Exec.routeStepUse.spec_0 */
+/* Compiled from: List.mapTR.loop */
+/* Source: <lean>/Init/Data/List/Basic.lean:2440:17 */
+lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dExec_drouteStepUse_dspec__0(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_7;
+    uint8_t x_8;
+    lungo_obj x_9;
+    lungo_obj x_11;
+    lungo_obj x_13;
+    uint8_t x_14;
+    _start:
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            x_3 = capdagFormal__l_List_dreverse_d__redArg(x_2);
+            return x_3;
+        }
+        default: {
+            x_4 = lungo_ctor_get(x_1, 0);
+            x_5 = lungo_ctor_get(x_1, 1);
+            x_14 = !lungo_is_exclusive(x_1);
+            switch (x_14) {
+                case 0: {
+                    x_7 = x_1;
+                    x_8 = x_14;
+                    goto block_6;
+                }
+                default: {
+                    lungo_inc(x_5);
+                    lungo_inc(x_4);
+                    lungo_dec(x_1);
+                    x_7 = lungo_box(0);
+                    x_8 = x_14;
+                    goto block_6;
+                }
+            }
+            block_6:;
+            x_9 = capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dRouteStep_dtoStep(x_4);
+            switch (x_8) {
+                case 0: {
+                    lungo_ctor_set(x_7, 1, x_2);
+                    lungo_ctor_set(x_7, 0, x_9);
+                    x_11 = x_7;
+                    goto block_10;
+                }
+                default: {
+                    x_13 = lungo_alloc_ctor(1, 2, 0);
+                    lungo_ctor_set(x_13, 0, x_9);
+                    lungo_ctor_set(x_13, 1, x_2);
+                    x_11 = x_13;
+                    goto block_10;
+                }
+            }
+            block_10:;
+            {
+                lungo_obj t_0 = x_5;
+                lungo_obj t_1 = x_11;
+                x_1 = t_0;
+                x_2 = t_1;
+                goto _start;
+            }
+        }
+    }
+}
+
 /* Lean: List.mapTR.loop._at_.CapDAG.Exec.routesInOrder.spec_0 */
 /* Compiled from: List.mapTR.loop */
 /* Source: <lean>/Init/Data/List/Basic.lean:2440:17 */
@@ -1945,73 +2252,6 @@ lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dExec_dsplits_dspec_
     }
 }
 
-/* Lean: List.mapTR.loop._at_._private.CapDAG.Exec.0.CapDAG.Exec.toRoute.spec_0 */
-/* Compiled from: List.mapTR.loop */
-/* Source: <lean>/Init/Data/List/Basic.lean:2440:17 */
-lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___d__private_dCapDAG_dExec_d0_dCapDAG_dExec_dtoRoute_dspec__0(lungo_obj x_1, lungo_obj x_2) {
-    lungo_obj x_3;
-    lungo_obj x_4;
-    lungo_obj x_5;
-    lungo_obj x_7;
-    uint8_t x_8;
-    lungo_obj x_9;
-    lungo_obj x_11;
-    lungo_obj x_13;
-    uint8_t x_14;
-    _start:
-    switch (lungo_obj_tag(x_1)) {
-        case 0: {
-            x_3 = capdagFormal__l_List_dreverse_d__redArg(x_2);
-            return x_3;
-        }
-        default: {
-            x_4 = lungo_ctor_get(x_1, 0);
-            x_5 = lungo_ctor_get(x_1, 1);
-            x_14 = !lungo_is_exclusive(x_1);
-            switch (x_14) {
-                case 0: {
-                    x_7 = x_1;
-                    x_8 = x_14;
-                    goto block_6;
-                }
-                default: {
-                    lungo_inc(x_5);
-                    lungo_inc(x_4);
-                    lungo_dec(x_1);
-                    x_7 = lungo_box(0);
-                    x_8 = x_14;
-                    goto block_6;
-                }
-            }
-            block_6:;
-            x_9 = capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dWfCap_dtoCap(x_4);
-            switch (x_8) {
-                case 0: {
-                    lungo_ctor_set(x_7, 1, x_2);
-                    lungo_ctor_set(x_7, 0, x_9);
-                    x_11 = x_7;
-                    goto block_10;
-                }
-                default: {
-                    x_13 = lungo_alloc_ctor(1, 2, 0);
-                    lungo_ctor_set(x_13, 0, x_9);
-                    lungo_ctor_set(x_13, 1, x_2);
-                    x_11 = x_13;
-                    goto block_10;
-                }
-            }
-            block_10:;
-            {
-                lungo_obj t_0 = x_5;
-                lungo_obj t_1 = x_11;
-                x_1 = t_0;
-                x_2 = t_1;
-                goto _start;
-            }
-        }
-    }
-}
-
 /* Lean: _private.CapDAG.Exec.0.CapDAG.Ask.admits.match_1.splitter */
 /* Source: CapDAG/Exec.lean */
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dAsk_dadmits_dmatch__1_dsplitter(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5, lungo_obj x_6, lungo_obj x_7) {
@@ -2112,6 +2352,70 @@ lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dAsk_dadmits_dmatch
             lungo_dec_ref(x_1);
             x_13 = lungo_apply_2(x_6, x_12, x_2);
             return x_13;
+        }
+    }
+}
+
+/* Lean: _private.CapDAG.Exec.0.CapDAG.Exec.RouteStep.toStep */
+/* Source: CapDAG/Exec.lean:1056:1 */
+lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dRouteStep_dtoStep(lungo_obj x_1) {
+    lungo_obj x_2;
+    lungo_obj x_3;
+    uint8_t x_4;
+    uint8_t x_5;
+    lungo_obj x_7;
+    uint8_t x_8;
+    lungo_obj x_9;
+    lungo_obj x_11;
+    lungo_obj x_12;
+    uint8_t x_13;
+    lungo_obj x_14;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            x_2 = lungo_ctor_get(x_1, 0);
+            x_3 = lungo_ctor_get(x_1, 1);
+            x_4 = lungo_ctor_get_uint8(x_1, 2 * sizeof(size_t));
+            x_5 = lungo_ctor_get_uint8(x_1, 2 * sizeof(size_t) + 1);
+            x_13 = !lungo_is_exclusive(x_1);
+            switch (x_13) {
+                case 0: {
+                    x_7 = x_1;
+                    x_8 = x_13;
+                    goto block_6;
+                }
+                default: {
+                    lungo_inc(x_3);
+                    lungo_inc(x_2);
+                    lungo_dec(x_1);
+                    x_7 = lungo_box(0);
+                    x_8 = x_13;
+                    goto block_6;
+                }
+            }
+            block_6:;
+            x_9 = capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dWfCap_dtoCap(x_2);
+            switch (x_8) {
+                case 0: {
+                    lungo_ctor_set(x_7, 0, x_9);
+                    x_11 = x_7;
+                    goto block_10;
+                }
+                default: {
+                    x_12 = lungo_alloc_ctor(0, 2, 2);
+                    lungo_ctor_set(x_12, 0, x_9);
+                    lungo_ctor_set(x_12, 1, x_3);
+                    lungo_ctor_set_uint8(x_12, 2 * sizeof(size_t), x_4);
+                    lungo_ctor_set_uint8(x_12, 2 * sizeof(size_t) + 1, x_5);
+                    x_11 = x_12;
+                    goto block_10;
+                }
+            }
+            block_10:;
+            return x_11;
+        }
+        default: {
+            x_14 = lungo_box(1);
+            return x_14;
         }
     }
 }
@@ -4055,7 +4359,7 @@ lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dservesAsPref
 }
 
 /* Lean: _private.CapDAG.Exec.0.CapDAG.Exec.toRoute */
-/* Source: CapDAG/Exec.lean:1050:1 */
+/* Source: CapDAG/Exec.lean:1091:1 */
 lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dtoRoute(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -4086,7 +4390,7 @@ lungo_obj capdagFormal__l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dtoRoute(lung
     }
     block_4:;
     x_7 = lungo_box(0);
-    x_8 = capdagFormal__l_List_dmapTR_dloop_d__at___d__private_dCapDAG_dExec_d0_dCapDAG_dExec_dtoRoute_dspec__0(x_2, x_7);
+    x_8 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dExec_drouteStepUse_dspec__0(x_2, x_7);
     switch (x_6) {
         case 0: {
             lungo_ctor_set(x_5, 0, x_8);

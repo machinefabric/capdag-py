@@ -1638,7 +1638,97 @@ def test_12877_a_sink_is_never_a_step_of_a_path():
         _media("media:enc=utf8;ext=txt;text=prose"), _media("media:ext=png;image"), False, 4, 50
     )
     titles = [[step.title() for step in path.steps] for path in paths]
-    assert len(paths) == 2, f"render, and thumbnail on the text itself: {titles}"
+    # Render, thumbnail on the text itself, and a thumbnail of what was rendered.
+    assert titles == [["Render"], ["Thumbnail"], ["Render", "Thumbnail"]]
     for path in paths:
-        assert len(path.steps) == 1, titles
-        assert not path.steps[0].to_spec.is_void(), titles
+        assert not any(step.to_spec.is_void() for step in path.steps), titles
+
+
+# TEST8062: An abstract cap is a dispatch umbrella, backed by no cartridge, and
+# never a runnable edge of the graph; the concrete cap of the same shape is one
+def test_8062_abstract_cap_excluded_from_graph():
+    umbrella = _make_test_cap("media:document", "media:enc=utf8;page;text=prose", "disbind", "Disbind")
+    umbrella.is_abstract = True
+    graph = LiveCapFab()
+    before = graph.stats()
+    graph.add_cap(umbrella)
+    assert graph.stats() == before
+    graph.add_cap(_make_test_cap("media:document;ext=pdf", "media:enc=utf8;page;text=prose", "disbind", "Disbind PDF"))
+    assert graph.stats()[1] == before[1] + 1
+
+
+_PAGED = "media:document;ext=pdf"
+_PROSE = "media:enc=utf8;text=prose"
+_PROSE_FILE = "media:enc=utf8;ext=txt;text=prose"
+
+
+def _paged_graph(marked: bool = True) -> LiveCapFab:
+    """A document taken apart into pages of prose, prose joined, documents merged,
+    prose summed up, and prose written from a prompt, which says so when
+    ``marked``."""
+    write = _make_test_cap(_PROSE, _PROSE_FILE, "write", "Write")
+    if marked:
+        write.metadata["main_input"] = "instruction"
+    graph = LiveCapFab()
+    for cap in [
+        _make_test_cap(_PAGED, _PROSE_FILE, "take-pages", "Pages", output_is_sequence=True),
+        _make_test_cap(_PROSE, _PROSE_FILE, "join", "Join", input_is_sequence=True),
+        _make_test_cap(_PAGED, _PAGED, "merge", "Merge", input_is_sequence=True),
+        _make_test_cap(_PROSE, _PROSE_FILE, "sum-up", "Sum Up"),
+        write,
+    ]:
+        graph.add_cap(cap)
+    graph.set_bookends({_media(_PAGED), _media(_PROSE_FILE)})
+    return graph
+
+
+def _routes_to_prose(graph: LiveCapFab, source: str, is_sequence: bool = False) -> list:
+    routes = graph.find_paths_to_exact_target(_media(source), _media(_PROSE_FILE), is_sequence, 6, 50)
+    return [" > ".join(
+        "ForEach" if step.step_type == StrandStepType.FOR_EACH else step.title() for step in route.steps
+    ) for route in routes]
+
+
+# TEST7497: One result for the whole of what was given comes before one for each
+# part: a document's text, then the text of each page, then the summary of the
+# document, then a summary of each page. Several documents are each taken whole
+def test_7497_the_whole_comes_before_its_parts():
+    graph = _paged_graph()
+    assert _routes_to_prose(graph, _PAGED) == [
+        "Pages > Join", "Pages", "Pages > Join > Sum Up", "Pages > ForEach > Sum Up",
+    ]
+    assert _routes_to_prose(graph, _PAGED, True)[:2] == ["ForEach > Pages > Join", "ForEach > Pages"]
+
+
+# TEST7498: A route may end with one step that keeps the type and count in hand,
+# making something else of the same form: a text's summary is a text. Nothing
+# follows it, and no route uses a cap twice
+def test_7498_a_last_step_may_keep_the_type_in_hand():
+    graph = _paged_graph()
+    assert _routes_to_prose(graph, _PROSE_FILE) == ["Sum Up"]
+    for route in _routes_to_prose(graph, _PAGED, True):
+        assert route.count("Join") <= 1 and route.count("Sum Up") <= 1, route
+        assert "Sum Up >" not in route, route
+
+
+# TEST7499: A cap that takes several values and gives one inside what it takes is
+# no step where there is one value alone, in the routes to a target and in what a
+# source can become; the parts a step made of it are joined, and so are the values
+# given together
+def test_7499_one_value_is_not_joined():
+    table = "media:enc=utf8;ext=csv;fmt=csv"
+    graph = LiveCapFab()
+    graph.add_cap(_make_test_cap("media:enc=utf8", _PROSE_FILE, "join-any", "Join Any", input_is_sequence=True))
+    graph.set_bookends({_media(table), _media(_PROSE_FILE)})
+    assert _routes_to_prose(graph, table) == []
+    assert _routes_to_prose(graph, table, True) == ["Join Any"]
+    assert graph.get_reachable_targets(_media(table), False, 4) == []
+    assert len(graph.get_reachable_targets(_media(table), True, 4)) == 1
+    assert _routes_to_prose(_paged_graph(), _PAGED)[0] == "Pages > Join"
+
+
+# TEST7500: A cap whose definition says that its main input is an instruction is in
+# no route the planner finds; one that says nothing is
+def test_7500_a_cap_given_an_instruction_is_no_step_of_the_planner():
+    assert "Write" not in _routes_to_prose(_paged_graph(), _PROSE_FILE)
+    assert "Write" in _routes_to_prose(_paged_graph(marked=False), _PROSE_FILE)

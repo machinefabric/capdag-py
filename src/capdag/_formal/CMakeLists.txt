@@ -32,6 +32,7 @@ add_library(capdagFormal_lean SHARED
   program/modules/CapDAG-Run-Control.c
   program/modules/CapDAG-Run-Step.c
   program/modules/CapDAG-Save.c
+  program/modules/CapDAG-Whole.c
   program/modules/Init-Core.c
   program/modules/Init-Data-Array-Basic.c
   program/modules/Init-Data-ByteArray-Basic.c
@@ -45,6 +46,7 @@ add_library(capdagFormal_lean SHARED
   program/modules/Init-Data-List-Sort-Impl.c
   program/modules/Init-Data-Nat-Bitwise-Basic.c
   program/modules/Init-Data-Option-Basic.c
+  program/modules/Init-Data-Option-Instances.c
   program/modules/Init-Data-Ord-Basic.c
   program/modules/Init-Data-Ord-String.c
   program/modules/Init-Data-Random.c

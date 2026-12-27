@@ -27,7 +27,16 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from capdag.urn.cap_urn import CapUrn, CapUrnError, route_answer, routes_in_order
+from capdag.urn.cap_urn import (
+    CapUrn,
+    CapUrnError,
+    RouteStep,
+    StepUse,
+    route_answer,
+    route_step_use,
+    routes_in_order,
+    step_reaches,
+)
 from capdag.planner.error import SourceNotAFileTypeError
 from capdag.urn.media_urn import MediaUrn
 
@@ -152,6 +161,15 @@ class LiveMachinePlanEdge:
     def get_cap_urn(self) -> Optional[CapUrn]:
         if self.edge_type == LiveMachinePlanEdgeType.CAP:
             return self.cap_urn
+        return None
+
+    def route_step(self) -> Optional[RouteStep]:
+        """The edge as the proved model reads a step of a route; None for a
+        Collect, which the model does not hold and no search synthesizes."""
+        if self.edge_type == LiveMachinePlanEdgeType.CAP:
+            return RouteStep.cap(self.cap_urn, self.to_spec, self.input_is_sequence, self.output_is_sequence)
+        if self.edge_type == LiveMachinePlanEdgeType.FOR_EACH:
+            return RouteStep.for_each()
         return None
 
 
@@ -327,6 +345,17 @@ class Strand:
         self.total_steps = total_steps
         self.cap_step_count = cap_step_count
         self.description = description
+
+    def route_steps(self) -> List[RouteStep]:
+        """The strand's steps as the proved model reads a route; a Collect, which
+        the model does not hold and no search synthesizes, is left out."""
+        steps = []
+        for step in self.steps:
+            if step.is_cap():
+                steps.append(RouteStep.cap(step.cap_urn, step.to_spec, bool(step.input_is_sequence), bool(step.output_is_sequence)))
+            elif step.step_type == StrandStepType.FOR_EACH:
+                steps.append(RouteStep.for_each())
+        return steps
 
     def knit(self, registry) -> "Machine":
         """Convert this resolved path to a Machine via the cap registry.
@@ -624,17 +653,20 @@ class LiveCapFab:
             )
         )
 
-    def _in_route_order(self, target: MediaUrn, routes: List[Strand]) -> List[Strand]:
+    def _in_route_order(self, target: MediaUrn, is_sequence: bool, routes: List[Strand]) -> List[Strand]:
         """The routes to ``target`` in the proved model's order
         (``routes_in_order``): the nearest to what was asked first, measured as
         dispatch ranks caps by what of the route answers the target
-        (``_route_answer``), then fewer cap steps, then the higher total
-        specificity. Routes equal in all three keep ``_compare_paths``'
+        (``_route_answer``); then fewer cap steps, the joins of a route that gives
+        one result for the whole not counted; then one result for the whole before
+        one for each part; then the higher total specificity. Routes equal in all
+        of these keep ``_compare_paths``'
         structural order, which they are handed to the model in."""
         routes = sorted(routes, key=functools.cmp_to_key(_compare_paths))
         order = routes_in_order(
+            is_sequence,
             target,
-            [([step.cap_urn for step in route.steps if step.is_cap()], self._route_answer(route, target)) for route in routes],
+            [(route.route_steps(), self._route_answer(route, target)) for route in routes],
         )
         return [routes[index] for index in order]
 
@@ -865,6 +897,13 @@ class LiveCapFab:
         """Add a capability as an edge in the graph."""
         from capdag.standard.caps import identity_urn
 
+        # Abstract caps are dispatch umbrellas, backed by no cartridge and never a
+        # runnable edge. Nor is a cap whose main input is an instruction a step the
+        # planner takes by itself: nothing in a text's type tells a prompt from a
+        # report. A machine that names either runs it.
+        if cap.is_abstract or cap.takes_instruction():
+            return
+
         in_spec_str = cap.urn.in_spec()
         out_spec_str = cap.urn.out_spec()
 
@@ -1033,20 +1072,25 @@ class LiveCapFab:
         queue: deque = deque()
 
         # Seed with outgoing edges from source
+        # Each state also carries whether the route so far arrives with a sequence:
+        # a value is alone when it is no sequence and no item of a map.
         for edge, out_seq in self._get_outgoing_edges(source, is_sequence):
+            if not self._reaches_another(edge, source, is_sequence, is_sequence):
+                continue
             queue.append((
                 edge.to_spec,
                 out_seq,
                 edge.edge_type == LiveMachinePlanEdgeType.FOR_EACH,
+                self._arrives_as_sequence_after(edge, is_sequence),
                 1,
             ))
 
         while queue:
-            current_urn, cur_is_seq, pending_foreach, depth = queue.popleft()
+            current_urn, cur_is_seq, pending_foreach, arrives_seq, depth = queue.popleft()
             if depth > max_depth:
                 continue
 
-            node_key = (current_urn, cur_is_seq, pending_foreach)
+            node_key = (current_urn, cur_is_seq, pending_foreach, arrives_seq)
             if node_key in visited_nodes:
                 if not pending_foreach:
                     current_key = current_urn
@@ -1078,10 +1122,13 @@ class LiveCapFab:
             for edge, out_seq in self._get_outgoing_edges(current_urn, cur_is_seq):
                 if pending_foreach and not self._can_follow_foreach(edge):
                     continue
+                if not self._reaches_another(edge, current_urn, cur_is_seq, arrives_seq):
+                    continue
                 queue.append((
                     edge.to_spec,
                     out_seq,
                     edge.edge_type == LiveMachinePlanEdgeType.FOR_EACH,
+                    self._arrives_as_sequence_after(edge, arrives_seq),
                     depth + 1,
                 ))
 
@@ -1205,6 +1252,7 @@ class LiveCapFab:
             visited: Set[Tuple[MediaUrn, bool, bool]] = set()
             self._iddfs_find(
                 original_source=source,
+                source_is_sequence=is_sequence,
                 current=source,
                 target=target,
                 holds_file=holds_file,
@@ -1217,7 +1265,7 @@ class LiveCapFab:
                 results=results,
             )
 
-        return self._in_route_order(target, results)
+        return self._in_route_order(target, is_sequence, results)
 
     def find_paths_streaming(
         self,
@@ -1258,6 +1306,7 @@ class LiveCapFab:
 
             self._iddfs_find(
                 original_source=source,
+                source_is_sequence=is_sequence,
                 current=source,
                 target=target,
                 holds_file=holds_file,
@@ -1281,7 +1330,7 @@ class LiveCapFab:
                 paths_found=paths_this_depth,
             ))
 
-        results = self._in_route_order(target, results)
+        results = self._in_route_order(target, is_sequence, results)
 
         on_event(PathFindingEventComplete(
             total_paths=len(results),
@@ -1296,6 +1345,7 @@ class LiveCapFab:
     def _iddfs_find(
         self,
         original_source: MediaUrn,
+        source_is_sequence: bool,
         current: MediaUrn,
         target: MediaUrn,
         holds_file: bool,
@@ -1322,12 +1372,10 @@ class LiveCapFab:
             path and path[-1].edge_type == LiveMachinePlanEdgeType.FOR_EACH
         )
 
-        # A route is loop-free: it never steps into a state equivalent to one
-        # it has been at, its start included, so it never returns to the
-        # source's own type.
+        # A route never steps into a state equivalent to one it has been at, its
+        # start included, but for a last step that keeps the type and count in
+        # hand (``StepUse.LAST``, below).
         vk = (current, is_sequence, pending_foreach)
-        if vk in visited:
-            return
 
         # A route ends where something of it answers the target (``_answer``);
         # not at the starting node (a route takes a step), and not on a ForEach,
@@ -1372,6 +1420,7 @@ class LiveCapFab:
             return
 
         visited.add(vk)
+        taken = [step for step in (edge.route_step() for edge in path) if step is not None]
 
         try:
             for edge, out_seq in self._get_outgoing_edges(current, is_sequence):
@@ -1391,11 +1440,21 @@ class LiveCapFab:
                     and self._answer(edge.to_spec, out_seq, edge.main_cap(), target, holds_file) is not None
                 ):
                     continue
-                if next_state in visited:
+                # What the planner makes of the step: none where it would join one
+                # value or use a cap again; where it keeps the type and count in
+                # hand, the last of the route.
+                step = edge.route_step()
+                use = StepUse.GOES_ON if step is None else route_step_use(source_is_sequence, taken, current, step)
+                if use is StepUse.REFUSED:
+                    continue
+                if use is StepUse.LAST and depth_limit != 1:
+                    continue
+                if use is StepUse.GOES_ON and next_state in visited:
                     continue
                 path.append(edge)
                 self._iddfs_find(
                     original_source=original_source,
+                    source_is_sequence=source_is_sequence,
                     current=edge.to_spec,
                     target=target,
                     holds_file=holds_file,
@@ -1410,6 +1469,22 @@ class LiveCapFab:
                 path.pop()
         finally:
             visited.discard(vk)
+
+    @staticmethod
+    def _reaches_another(edge: LiveMachinePlanEdge, here: MediaUrn, is_sequence: bool, arrives_seq: bool) -> bool:
+        """Whether a step reaches a type other than the one in hand: a join of one
+        value is no step, and a step that gives back the type and count in hand
+        reaches nothing else."""
+        step = edge.route_step()
+        return step is None or step_reaches(is_sequence, not is_sequence and not arrives_seq, here, step)
+
+    @staticmethod
+    def _arrives_as_sequence_after(edge: LiveMachinePlanEdge, before: bool) -> bool:
+        """Whether a route arrives with a sequence after a step, given whether it
+        did before. Mirrors Rust ``arrives_as_sequence_after_cap``."""
+        if edge.edge_type != LiveMachinePlanEdgeType.CAP:
+            return before or edge.edge_type == LiveMachinePlanEdgeType.COLLECT
+        return edge.output_is_sequence if not before or edge.input_is_sequence else True
 
     @staticmethod
     def _can_follow_foreach(edge: LiveMachinePlanEdge) -> bool:

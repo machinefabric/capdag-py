@@ -337,49 +337,65 @@ lungo_obj capdagFormal__l_CapDAG_dinstDecidableSaves_d__lam__0_d__closed__0(void
 }
 
 /* Lean: CapDAG.sortedRoutes */
-/* Source: CapDAG/Save.lean:212:1 */
-lungo_obj capdagFormal__l_CapDAG_dsortedRoutes(lungo_obj x_1, lungo_obj x_2) {
-    lungo_obj x_3;
+/* Source: CapDAG/Save.lean:222:1 */
+lungo_obj capdagFormal__l_CapDAG_dsortedRoutes(uint8_t x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
-    x_3 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dsortedRoutes_d__lam__0_d__boxed, 3, 1);
-    lungo_closure_set(x_3, 0, x_1);
-    x_4 = capdagFormal__l_List_dMergeSort_dInternal_dmergeSortTR_x2082__d__redArg(x_2, x_3);
-    return x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    x_4 = lungo_box((size_t)x_1);
+    x_5 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dsortedRoutes_d__lam__0_d__boxed, 4, 2);
+    lungo_closure_set(x_5, 0, x_4);
+    lungo_closure_set(x_5, 1, x_2);
+    x_6 = capdagFormal__l_List_dMergeSort_dInternal_dmergeSortTR_x2082__d__redArg(x_3, x_5);
+    return x_6;
+}
+
+/* Lean: CapDAG.sortedRoutes._boxed */
+/* Compiled from: CapDAG.sortedRoutes */
+/* Source: CapDAG/Save.lean:222:1 */
+lungo_obj capdagFormal__l_CapDAG_dsortedRoutes_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+    uint8_t x_4;
+    lungo_obj x_5;
+    x_4 = (uint8_t)lungo_unbox(x_1);
+    x_5 = capdagFormal__l_CapDAG_dsortedRoutes(x_4, x_2, x_3);
+    return x_5;
 }
 
 /* Lean: CapDAG.sortedRoutes._lam_0 */
 /* Compiled from: CapDAG.sortedRoutes */
-/* Source: CapDAG/Save.lean:212:1 */
-uint8_t capdagFormal__l_CapDAG_dsortedRoutes_d__lam__0(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
-    uint8_t x_4;
+/* Source: CapDAG/Save.lean:222:1 */
+uint8_t capdagFormal__l_CapDAG_dsortedRoutes_d__lam__0(uint8_t x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     uint8_t x_6;
     uint8_t x_7;
     uint8_t x_8;
-    x_4 = capdagFormal__l_CapDAG_drouteOrder(x_1, x_2, x_3);
-    x_5 = (uint8_t)2u;
-    x_6 = capdagFormal__l_instDecidableEqOrdering(x_4, x_5);
-    switch (x_6) {
+    uint8_t x_9;
+    x_5 = capdagFormal__l_CapDAG_drouteOrder(x_1, x_2, x_3, x_4);
+    x_6 = (uint8_t)2u;
+    x_7 = capdagFormal__l_instDecidableEqOrdering(x_5, x_6);
+    switch (x_7) {
         case 0: {
-            x_7 = (uint8_t)1u;
-            return x_7;
+            x_8 = (uint8_t)1u;
+            return x_8;
         }
         default: {
-            x_8 = (uint8_t)0u;
-            return x_8;
+            x_9 = (uint8_t)0u;
+            return x_9;
         }
     }
 }
 
 /* Lean: CapDAG.sortedRoutes._lam_0._boxed */
 /* Compiled from: CapDAG.sortedRoutes */
-/* Source: CapDAG/Save.lean:212:1 */
-lungo_obj capdagFormal__l_CapDAG_dsortedRoutes_d__lam__0_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
-    uint8_t x_4;
-    lungo_obj x_5;
-    x_4 = capdagFormal__l_CapDAG_dsortedRoutes_d__lam__0(x_1, x_2, x_3);
-    x_5 = lungo_box((size_t)x_4);
-    return x_5;
+/* Source: CapDAG/Save.lean:222:1 */
+lungo_obj capdagFormal__l_CapDAG_dsortedRoutes_d__lam__0_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    uint8_t x_5;
+    uint8_t x_6;
+    lungo_obj x_7;
+    x_5 = (uint8_t)lungo_unbox(x_1);
+    x_6 = capdagFormal__l_CapDAG_dsortedRoutes_d__lam__0(x_5, x_2, x_3, x_4);
+    x_7 = lungo_box((size_t)x_6);
+    return x_7;
 }
 
 /* Lean: _private.CapDAG.Save.0.CapDAG.answers.match_1.splitter */
