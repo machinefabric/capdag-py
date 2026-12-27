@@ -830,9 +830,29 @@ class CapUrn:
         return self._cmp_key() >= other._cmp_key()
 
 
+def route_answer(
+    holds_file: bool, target: MediaUrn, given: MediaUrn, last: Optional[Tuple[CapUrn, MediaUrn]]
+) -> Optional[MediaUrn]:
+    """What of a route that ends a plan answers ``target``: what it gives,
+    ``given``, inside the target; or, when no file type is inside the target
+    (``holds_file`` is :meth:`MediaUrn.holds_file`'s answer), the value its last
+    cap saves, inside the target. ``last`` is that cap and the value it takes; a
+    save cap is read from its declaration. None when nothing of it does.
+
+    Decided by the proved model (``CapDAG.Exec.routeAnswer``).
+    """
+    answer = _formal.route_answer(
+        holds_file,
+        target._urn.formal,
+        given._urn.formal,
+        None if last is None else (last[0]._formal, last[1]._urn.formal),
+    )
+    return None if answer is None else MediaUrn._from_formal(answer)
+
+
 def routes_in_order(target: MediaUrn, routes: List[Tuple[List[CapUrn], MediaUrn]]) -> List[int]:
-    """The indices of the routes to ``target``, each its caps and what it
-    gives: the nearest to the target first, measured as dispatch ranks caps
+    """The indices of the routes to ``target``, each its caps and what of it
+    answers the target: the nearest to the target first, measured as dispatch ranks caps
     (exactly as specific, then the nearest more specific, then the nearest
     less specific), then fewer caps, then the more specific caps. Routes equal
     in all three keep the order they are given in.

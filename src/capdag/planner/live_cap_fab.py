@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from capdag.urn.cap_urn import CapUrn, CapUrnError, routes_in_order
+from capdag.urn.cap_urn import CapUrn, CapUrnError, route_answer, routes_in_order
 from capdag.planner.error import SourceNotAFileTypeError
 from capdag.urn.media_urn import MediaUrn
 
@@ -124,6 +124,13 @@ class LiveMachinePlanEdge:
         # output's media URN, its identity in the definition. None: the main
         # output.
         self.output_urn = output_urn
+
+    def main_cap(self) -> Optional[Tuple[CapUrn, MediaUrn]]:
+        """The cap this edge runs and what it takes, when the edge gives the
+        cap's main output; None otherwise."""
+        if self.edge_type == LiveMachinePlanEdgeType.CAP and self.output_urn is None:
+            return self.cap_urn, self.from_spec
+        return None
 
     def title(self) -> str:
         if self.edge_type == LiveMachinePlanEdgeType.CAP:
@@ -465,20 +472,6 @@ def _compare_paths(a: Strand, b: Strand) -> int:
     return _cmp(len(a.steps), len(b.steps))
 
 
-def _in_route_order(target: MediaUrn, routes: List[Strand]) -> List[Strand]:
-    """The routes to ``target`` in the proved model's order
-    (``routes_in_order``): the nearest to what was asked first, measured as
-    dispatch ranks caps, then fewer cap steps, then the higher total
-    specificity. Routes equal in all three keep ``_compare_paths``'
-    structural order, which they are handed to the model in."""
-    routes = sorted(routes, key=functools.cmp_to_key(_compare_paths))
-    order = routes_in_order(
-        target,
-        [([step.cap_urn for step in route.steps if step.is_cap()], route.target_media_urn) for route in routes],
-    )
-    return [routes[index] for index in order]
-
-
 class LiveCapFab:
     """Precomputed graph of capabilities for path finding.
 
@@ -581,6 +574,69 @@ class LiveCapFab:
         return self._reaches(node, target) and (
             self.is_bookend(node) or (is_sequence and self.output_fed(node) is not None)
         )
+
+    def _answer(
+        self,
+        node: MediaUrn,
+        is_sequence: bool,
+        last: Optional[Tuple[CapUrn, MediaUrn]],
+        target: MediaUrn,
+        holds_file: bool,
+    ) -> Optional[MediaUrn]:
+        """What of a route that ends at ``node``, holding a sequence when
+        ``is_sequence``, answers ``target``; None when it does not end there.
+
+        It is what the route gives where it arrives (``_arrives``); and when no
+        file type is inside the target (``holds_file``), a route whose last step
+        is a save cap, read from its declaration, is answered by the value that
+        cap takes: the transcript a ``.json`` file is saved from. The proved
+        model decides both (``route_answer``). ``last`` is that step's cap and
+        what it takes; None for a step that gives another output of its cap
+        than the main one. Mirrors Rust ``LiveCapFab::answer``."""
+        if any(reference.is_equivalent(target) for reference, _ in self._live_outputs):
+            return node if self._arrives(node, is_sequence, target) else None
+        if not self.is_bookend(node) and not (is_sequence and self.output_fed(node) is not None):
+            return None
+        return route_answer(holds_file, target, node, None if holds_file else last)
+
+    def _route_answer(self, route: Strand, target: MediaUrn) -> MediaUrn:
+        """What of ``route``, found for ``target``, answers it: what the route
+        gives, or the value its last cap saves. Mirrors Rust
+        ``LiveCapFab::route_answer``."""
+        if self._reaches(route.target_media_urn, target):
+            return route.target_media_urn
+        last = route.steps[-1]
+        if last.is_cap() and last.output_urn is None and self._reaches(last.from_spec, target):
+            return last.from_spec
+        # A target that names a live output is its content, which the route gives.
+        return route.target_media_urn
+
+    def _a_save_answers(self, node: MediaUrn, target: MediaUrn, holds_file: bool) -> bool:
+        """Whether one save of ``node`` answers ``target``. Mirrors Rust
+        ``LiveCapFab::a_save_answers``."""
+        return (
+            not holds_file
+            and self._reaches(node, target)
+            and any(
+                answer is not None and not answer.is_equivalent(edge.to_spec)
+                for edge, out_seq in self._get_outgoing_edges(node, False)
+                for answer in [self._answer(edge.to_spec, out_seq, edge.main_cap(), target, holds_file)]
+            )
+        )
+
+    def _in_route_order(self, target: MediaUrn, routes: List[Strand]) -> List[Strand]:
+        """The routes to ``target`` in the proved model's order
+        (``routes_in_order``): the nearest to what was asked first, measured as
+        dispatch ranks caps by what of the route answers the target
+        (``_route_answer``), then fewer cap steps, then the higher total
+        specificity. Routes equal in all three keep ``_compare_paths``'
+        structural order, which they are handed to the model in."""
+        routes = sorted(routes, key=functools.cmp_to_key(_compare_paths))
+        order = routes_in_order(
+            target,
+            [([step.cap_urn for step in route.steps if step.is_cap()], self._route_answer(route, target)) for route in routes],
+        )
+        return [routes[index] for index in order]
 
     def output_fed(self, node: MediaUrn) -> Optional[MediaUrn]:
         """The live output a route ending at ``node`` feeds, by its reference:
@@ -1062,6 +1118,7 @@ class LiveCapFab:
         self,
         source: MediaUrn,
         target: MediaUrn,
+        holds_file: bool,
         is_sequence: bool,
         max_depth: int,
     ) -> Optional[Dict[Tuple[MediaUrn, bool, bool], int]]:
@@ -1073,14 +1130,16 @@ class LiveCapFab:
         A state is ``(media, is_sequence, pending_foreach)``, as the path
         search walks it. The states are found forward from the source over the
         edges ``_get_outgoing_edges`` gives, and the distances backward over
-        those same steps from the states that reach the target (``_reaches``:
-        media inside it). A state
-        missing from the map cannot reach the target; one at distance d cannot
-        reach it in fewer than d steps.
+        those same steps from the states that arrive at the target
+        (``_arrives``), and from those one save of which answers it
+        (``_a_save_answers``), one step away. A state missing from the map
+        cannot reach the target but by the save that answers it; one at
+        distance d cannot reach it in fewer than d steps.
         """
         start = (source, is_sequence, False)
         steps_into: Dict[Tuple[MediaUrn, bool, bool], List[Tuple[MediaUrn, bool, bool]]] = defaultdict(list)
         target_states: Set[Tuple[MediaUrn, bool, bool]] = set()
+        saved_from: List[Tuple[MediaUrn, bool, bool]] = []
         seen = {start}
         queue = deque([(source, is_sequence, False, 0)])
         while queue:
@@ -1088,6 +1147,8 @@ class LiveCapFab:
             if depth >= max_depth:
                 continue
             from_state = (current, current_is_seq, pending_foreach)
+            if not current_is_seq and self._a_save_answers(current, target, holds_file):
+                saved_from.append(from_state)
             for edge, out_seq in self._get_outgoing_edges(current, current_is_seq):
                 if pending_foreach and not self._can_follow_foreach(edge):
                     continue
@@ -1101,10 +1162,13 @@ class LiveCapFab:
                 if next_state not in seen:
                     seen.add(next_state)
                     queue.append((edge.to_spec, out_seq, next_pending, depth + 1))
-        if not target_states:
-            return None
         distances = {state: 0 for state in target_states}
-        backward = deque(target_states)
+        for state in saved_from:
+            distances.setdefault(state, 1)
+        if not distances:
+            return None
+        # The states nearest the target first.
+        backward = deque(sorted(distances, key=distances.__getitem__))
         while backward:
             state = backward.popleft()
             for before in steps_into.get(state, []):
@@ -1123,12 +1187,14 @@ class LiveCapFab:
     ) -> List[Strand]:
         """Iterative deepening DFS to the routes to ``target``, read open: a
         route ends where its node, read complete, is inside the target
-        (``_reaches``), and names what it gives as its ``target_media_urn``.
+        (``_reaches``), or its last step saves a value inside it (``_answer``),
+        and names what it gives as its ``target_media_urn``.
         It steps only into states the target is within reach of, and returns
         the routes in ``_in_route_order``. A source a plan may not begin on is
         refused (``admits_source``)."""
         is_sequence = self.admits_source(source, is_sequence)
-        distances = self._distances_to_exact_target(source, target, is_sequence, max_depth)
+        holds_file = target.holds_file(self._bookends)
+        distances = self._distances_to_exact_target(source, target, holds_file, is_sequence, max_depth)
         if distances is None:
             return []
         results: List[Strand] = []
@@ -1141,6 +1207,7 @@ class LiveCapFab:
                 original_source=source,
                 current=source,
                 target=target,
+                holds_file=holds_file,
                 is_sequence=is_sequence,
                 distances=distances,
                 path=[],
@@ -1150,7 +1217,7 @@ class LiveCapFab:
                 results=results,
             )
 
-        return _in_route_order(target, results)
+        return self._in_route_order(target, results)
 
     def find_paths_streaming(
         self,
@@ -1173,7 +1240,8 @@ class LiveCapFab:
         before any event.
         """
         is_sequence = self.admits_source(source, is_sequence)
-        distances = self._distances_to_exact_target(source, target, is_sequence, max_depth)
+        holds_file = target.holds_file(self._bookends)
+        distances = self._distances_to_exact_target(source, target, holds_file, is_sequence, max_depth)
         if distances is None:
             return []
         results: List[Strand] = []
@@ -1192,6 +1260,7 @@ class LiveCapFab:
                 original_source=source,
                 current=source,
                 target=target,
+                holds_file=holds_file,
                 is_sequence=is_sequence,
                 distances=distances,
                 path=[],
@@ -1212,7 +1281,7 @@ class LiveCapFab:
                 paths_found=paths_this_depth,
             ))
 
-        results = _in_route_order(target, results)
+        results = self._in_route_order(target, results)
 
         on_event(PathFindingEventComplete(
             total_paths=len(results),
@@ -1229,6 +1298,7 @@ class LiveCapFab:
         original_source: MediaUrn,
         current: MediaUrn,
         target: MediaUrn,
+        holds_file: bool,
         is_sequence: bool,
         distances: Dict[Tuple[MediaUrn, bool, bool], int],
         path: List[LiveMachinePlanEdge],
@@ -1241,7 +1311,9 @@ class LiveCapFab:
 
         ``distances`` is ``_distances_to_exact_target``'s: a step into a state
         the target is not within the steps left of is not taken, since no
-        route through it ends at the target within the depth limit.
+        route through it ends at the target within the depth limit; a save that
+        answers the target is taken as the last step whatever its result's
+        distance.
         """
         if len(results) >= max_paths:
             return
@@ -1257,10 +1329,17 @@ class LiveCapFab:
         if vk in visited:
             return
 
-        # A route arrives where its node is inside the target and ends on
-        # bookends (``_arrives``); not at the starting node (a route takes a
-        # step), and not on a ForEach, whose scalar cap must come next.
-        if path and not pending_foreach and self._arrives(current, is_sequence, target):
+        # A route ends where something of it answers the target (``_answer``);
+        # not at the starting node (a route takes a step), and not on a ForEach,
+        # whose scalar cap must come next. The search goes on past a node that
+        # arrives while depth remains: a route may pass through nodes inside the
+        # target before its end.
+        if (
+            depth_limit == 0
+            and path
+            and not pending_foreach
+            and self._answer(current, is_sequence, path[-1].main_cap(), target, holds_file) is not None
+        ):
             steps = []
             cap_count = 0
             # A fabricated cap's single input is its MAIN (stdin) input, fed by the
@@ -1276,21 +1355,18 @@ class LiveCapFab:
                     cap_count += 1
                     prev_cap_token = step.token_id
 
-            if depth_limit == 0:
-                if cap_count > 0:
-                    desc = " → ".join(step.title() for step in steps)
-                    results.append(Strand(
-                        steps=steps,
-                        source_media_urn=original_source,
-                        # What the route gives, inside the target asked for.
-                        target_media_urn=current,
-                        total_steps=len(steps),
-                        cap_step_count=cap_count,
-                        description=desc,
-                    ))
-                return
-            # The search goes on past a node that arrives while depth remains:
-            # a route may pass through nodes inside the target before its end.
+            if cap_count > 0:
+                desc = " → ".join(step.title() for step in steps)
+                results.append(Strand(
+                    steps=steps,
+                    source_media_urn=original_source,
+                    # What the route gives: inside the target asked for, or the
+                    # file a value inside it is saved as.
+                    target_media_urn=current,
+                    total_steps=len(steps),
+                    cap_step_count=cap_count,
+                    description=desc,
+                ))
 
         if depth_limit == 0:
             return
@@ -1309,7 +1385,11 @@ class LiveCapFab:
                     edge.edge_type == LiveMachinePlanEdgeType.FOR_EACH,
                 )
                 distance = distances.get(next_state)
-                if distance is None or distance > depth_limit - 1:
+                leads_there = distance is not None and distance <= depth_limit - 1
+                if not leads_there and not (
+                    depth_limit == 1
+                    and self._answer(edge.to_spec, out_seq, edge.main_cap(), target, holds_file) is not None
+                ):
                     continue
                 if next_state in visited:
                     continue
@@ -1318,6 +1398,7 @@ class LiveCapFab:
                     original_source=original_source,
                     current=edge.to_spec,
                     target=target,
+                    holds_file=holds_file,
                     is_sequence=out_seq,
                     distances=distances,
                     path=path,

@@ -142,6 +142,71 @@ def test_7439_a_route_ends_on_a_live_outputs_content_as_a_sequence():
     assert not graph._arrives(_media(csv), True, socket), "a file type is no route to the output"
 
 
+_TRANSCRIPT = "media:enc=utf8;fmt=json;record;transcript"
+
+
+def _transcript_graph(windows: bool) -> LiveCapFab:
+    """A graph where a WAV file becomes a transcript, a named record no file
+    type is, given as a sequence of one per window when ``windows``; a JSON
+    record and any JSON are saved as ``.json`` files."""
+    record_file = "media:enc=utf8;ext=json;fmt=json;record"
+    graph = LiveCapFab()
+    for cap in (
+        _make_test_cap("media:audio;ext=mp3", "media:audio;ext=wav", "decode", "Decode"),
+        _make_test_cap("media:audio;ext=wav", _TRANSCRIPT, "transcribe", "Transcribe", output_is_sequence=windows),
+        _make_test_cap("media:enc=utf8;fmt=json;!ext", "media:enc=utf8;ext=json;fmt=json;?list;?record", "save-any", "Save as JSON"),
+        _make_test_cap("media:enc=utf8;fmt=json;!list;record;!ext", record_file, "save-record", "Save as JSON Record"),
+        _make_test_cap("media:enc=utf8;fmt=json;record", "media:enc=utf8;fmt=json;note;record", "annotate", "Annotate"),
+    ):
+        graph.add_cap(cap)
+    graph.set_bookends({
+        _media(file)
+        for file in (
+            "media:audio;ext=mp3",
+            "media:audio;ext=wav",
+            "media:enc=utf8;ext=json;fmt=json",
+            "media:enc=utf8;ext=json;fmt=json;list",
+            record_file,
+            "media:enc=utf8;ext=json;fmt=json;list;record",
+        )
+    })
+    return graph
+
+
+# TEST7495: A target no file type is inside, a transcript, is reached by the
+# route that saves one: from a WAV and an MP3 file, the transcription, then the
+# save of a JSON record first and of any JSON after, one value or each of a
+# sequence; a cap between the transcript and its save gives another value, and
+# is no route to the transcript
+@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize("source, before", [("media:audio;ext=wav", []), ("media:audio;ext=mp3", ["Decode"])])
+def test_7495_a_named_record_is_reached_by_saving_it(windows, source, before):
+    graph = _transcript_graph(windows)
+    routes = graph.find_paths_to_exact_target(_media(source), _media(_TRANSCRIPT), False, 6, 50)
+    caps = [[step.title() for step in route.steps if step.is_cap()] for route in routes]
+    assert caps == [before + ["Transcribe", save] for save in ("Save as JSON Record", "Save as JSON")]
+    for route in routes:
+        assert any(step.step_type == StrandStepType.FOR_EACH for step in route.steps) == windows
+        assert graph.is_bookend(route.target_media_urn), "the route gives a file"
+        assert graph._route_answer(route, _media(_TRANSCRIPT)).is_equivalent(_media(_TRANSCRIPT))
+
+
+# TEST7496: A target some file type is inside gains nothing from what a route
+# saves: a record is reached by the record save and not by the generic one,
+# whose file may be a list; and what a source can become lists files, never the
+# transcript
+def test_7496_a_target_a_file_type_is_inside_is_reached_as_before():
+    graph = _transcript_graph(False)
+    wav = _media("media:audio;ext=wav")
+    for target in (_media("media:record"), _media("media:enc=utf8;fmt=json;record")):
+        routes = graph.find_paths_to_exact_target(wav, target, False, 6, 50)
+        assert routes
+        assert all(route.target_media_urn.satisfies(target) for route in routes)
+    targets = graph.get_reachable_targets(wav, False, 6)
+    assert targets
+    assert all(target.bookends for target in targets), "only files are listed"
+
+
 # TEST777: Tests type checking prevents using PDF-specific cap with PNG input Verifies that media type compatibility is enforced during pathfinding
 def test_777_type_mismatch_pdf_cap_does_not_match_png_input():
     graph = LiveCapFab()
@@ -1071,10 +1136,10 @@ def test_7219_search_skips_branches_that_cannot_reach_the_target():
     assert len(paths) == 1, "the one route is found"
     assert paths[0].cap_step_count == 6
 
-    distances = graph._distances_to_exact_target(start, finish, False, 8)
+    distances = graph._distances_to_exact_target(start, finish, finish.holds_file(graph._bookends), False, 8)
     assert (_media("media:dead;n=3"), False, False) not in distances, "dead-end data cannot reach the target"
     assert distances[(start, False, False)] == 6
-    assert graph._distances_to_exact_target(finish, start, False, 8) is None
+    assert graph._distances_to_exact_target(finish, start, start.holds_file(graph._bookends), False, 8) is None
 
 
 # TEST1151: A target is reached by every route giving something inside it, the nearest first: a singular result is reached by the singular route and then the list route, a list result only by the list route.

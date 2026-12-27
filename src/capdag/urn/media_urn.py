@@ -432,6 +432,12 @@ class MediaUrn:
             return None
         return [MediaUrn._from_formal(end) for end in ends]
 
+    def holds_file(self, bookends: "List[MediaUrn]") -> bool:
+        """Whether some file type of ``bookends``, read complete, is inside this
+        type, read open: a target one is inside is reached only by what a route
+        gives. Decided by the proved model (``CapDAG.Exec.targetHoldsFile``)."""
+        return _formal.target_holds_file([b._urn.formal for b in bookends], self._urn.formal)
+
     @staticmethod
     def _from_formal(formal) -> "MediaUrn":
         """A media URN the generated model gave back for media URNs it was

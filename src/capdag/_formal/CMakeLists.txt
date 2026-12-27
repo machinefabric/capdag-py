@@ -31,6 +31,7 @@ add_library(capdagFormal_lean SHARED
   program/modules/CapDAG-RouteOrder.c
   program/modules/CapDAG-Run-Control.c
   program/modules/CapDAG-Run-Step.c
+  program/modules/CapDAG-Save.c
   program/modules/Init-Core.c
   program/modules/Init-Data-Array-Basic.c
   program/modules/Init-Data-ByteArray-Basic.c

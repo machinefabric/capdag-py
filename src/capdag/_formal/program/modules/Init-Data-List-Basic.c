@@ -107,6 +107,53 @@ uint8_t capdagFormal__l_List_ddecidableBAll_d__redArg(lungo_obj x_1, lungo_obj x
     }
 }
 
+/* Lean: List.decidableBEx._redArg */
+/* Compiled from: List.decidableBEx */
+/* Source: <lean>/Init/Data/List/Basic.lean:875:1 */
+uint8_t capdagFormal__l_List_ddecidableBEx_d__redArg(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    uint8_t x_7;
+    uint8_t x_9;
+    _start:
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec_ref(x_1);
+            x_3 = (uint8_t)0u;
+            return x_3;
+        }
+        default: {
+            x_4 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_4);
+            x_5 = lungo_ctor_get(x_2, 1);
+            lungo_inc(x_5);
+            lungo_dec_ref(x_2);
+            lungo_inc_ref(x_1);
+            x_6 = lungo_apply_1(x_1, x_4);
+            x_7 = (uint8_t)lungo_unbox(x_6);
+            switch (x_7) {
+                case 0: {
+                    {
+                        lungo_obj t_0 = x_1;
+                        lungo_obj t_1 = x_5;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        goto _start;
+                    }
+                }
+                default: {
+                    lungo_dec(x_5);
+                    lungo_dec_ref(x_1);
+                    x_9 = (uint8_t)lungo_unbox(x_6);
+                    return x_9;
+                }
+            }
+        }
+    }
+}
+
 /* Lean: List.drop._redArg */
 /* Compiled from: List.drop */
 /* Source: <lean>/Init/Data/List/Basic.lean:924:1 */
