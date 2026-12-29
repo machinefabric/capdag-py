@@ -166,9 +166,37 @@ def test_1907_the_newest_version_is_chosen_by_number_not_text(tmp_path):
     assert out[0].version == "1.174.414"
 
 
+# TEST7501: of a registry cartridge's versions a host takes the newest built for
+# its own fabric manifest, whatever lies beside it, so hosts of two manifests
+# share a folder; where all are for other manifests it shows the newest, as in
+# need of an update.
+def test_7501_a_host_takes_the_newest_version_of_its_own_manifest(tmp_path):
+    def shown(name, manifests):
+        root = tmp_path / name
+        root.mkdir()
+        store_test_charter(root, CARTRIDGES_SLUG)
+        for version, manifest in manifests.items():
+            json_str = _registry_cartridge_json(CARTRIDGES_ANCHOR, "nightly", manifest).replace(
+                '"version":"1.0.0"', f'"version":"{version}"'
+            )
+            _install_fixture(root, CARTRIDGES_SLUG, "nightly", "cart", version, json_str, "cart")
+        [found] = discover_cartridges(root, _nightly_dev_identity())
+        return found
+
+    # The fixture is no cartridge that answers, so one that is taken gets as
+    # far as its probe.
+    own = shown("own", {"1.98.0": 1, "1.99.0": 1, "1.174.414": 2})
+    assert own.version == "1.99.0"
+    assert own.error.kind == CartridgeAttachmentErrorKind.HANDSHAKE_FAILED
+    other = shown("other", {"1.99.0": 2, "1.174.414": 3})
+    assert other.version == "1.174.414"
+    assert other.error.kind == CartridgeAttachmentErrorKind.FABRIC_MANIFEST_VERSION_MISMATCH
+    assert other.error.message.endswith("It needs an update from its registry.")
+
+
 # TEST1908: a cartridge stamped for another fabric manifest is refused naming
 # it, its version, its manifest and the host's, with the remedy that fits
-# where it came from: a registry install is installed again, a dev cartridge
+# where it came from: a registry install needs an update, a dev cartridge
 # rebuilt, and a bundled one means the build is wrong.
 def test_1908_a_manifest_refusal_names_both_manifests_and_the_remedy():
 
@@ -203,7 +231,7 @@ def test_1908_a_manifest_refusal_names_both_manifests_and_the_remedy():
     assert installed.kind == CartridgeAttachmentErrorKind.FABRIC_MANIFEST_VERSION_MISMATCH
     assert installed.message == (
         "imagecartridge 1.174.414 was installed for fabric manifest 12, and this host reads "
-        "fabric manifest 13. Remove it and install it again from its registry."
+        "fabric manifest 13. It needs an update from its registry."
     )
     # Provenance other than `bundle` carries no meaning: a registry_url is
     # what makes it a registry install.

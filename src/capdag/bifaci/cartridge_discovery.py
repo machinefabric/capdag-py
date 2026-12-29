@@ -165,7 +165,7 @@ def admission(cj: Any, terms: AttachTerms) -> Union[Admission, Refusal]:
                 "cartridge for another fabric manifest."
             )
         elif cj.registry_url is not None:
-            remedy = "Remove it and install it again from its registry."
+            remedy = "It needs an update from its registry."
         else:
             remedy = f"Rebuild it with MFR_FABRIC_MANIFEST_VERSION={ours} and install it again."
         return Refusal(
@@ -221,12 +221,41 @@ def newest_version_dir(version_dirs: List[Path]) -> Optional[Path]:
     """The newest of a cartridge's installed version directories, by their
     names, in the order the registry gives versions (:func:`compare_versions`:
     dotted numbers compared as numbers, so ``1.174.0`` is newer than
-    ``1.99.0``). Every host attaches this one and only this one, so what a
-    roster shows for a cartridge is what a run uses. ``None`` for no
-    directories."""
+    ``1.99.0``). A host attaches this one of a dev cartridge's versions,
+    whatever it was built for. ``None`` for no directories."""
     if not version_dirs:
         return None
     return max(version_dirs, key=cmp_to_key(lambda a, b: compare_versions(a.name, b.name)))
+
+
+def held_version_dir(version_dirs: List[Path], folder: RegistryFolder, pin: int) -> Optional[Path]:
+    """The one of a registry cartridge's version directories in ``folder``
+    that a host reading fabric manifest ``pin`` shows, and runs when it is
+    admitted: the newest built for that manifest, whatever lies beside it;
+    else a version whose record cannot be read, which is refused and never
+    looked past; else the newest, which needs an update for this host. Which
+    one is the proved model's to say (``CapDAG.Registry.Held``). ``None`` for
+    no directories."""
+    from capdag import _formal
+
+    dirs = sorted(
+        version_dirs, key=cmp_to_key(lambda a, b: compare_versions(a.name, b.name)), reverse=True
+    )
+
+    def read(version_dir: Path) -> _formal.InstalledVersion:
+        try:
+            cj = read_cartridge_json_from_dir(version_dir, folder)
+        except CartridgeJsonError:
+            return _formal.InstalledVersionUnreadable()
+        if cj.installed_from == CartridgeInstallSource.BUNDLE:
+            # What a bundled one is held to is for ``admission`` to say.
+            return _formal.InstalledVersionUnreadable()
+        return _formal.InstalledVersionBuiltFor(cj.fabric_manifest_version)
+
+    taken = _formal.take_version([read(version_dir) for version_dir in dirs], pin)
+    if isinstance(taken, _formal.TakenVersionNothing):
+        return None
+    return dirs[taken.at]
 
 
 @dataclass
@@ -517,7 +546,10 @@ def _scan_channel_root(
             )
             continue
 
-        version_dir = newest_version_dir(version_dirs)
+        if folder is not None and folder.charter is not None:
+            version_dir = held_version_dir(version_dirs, folder, identity.fabric_manifest_version)
+        else:
+            version_dir = newest_version_dir(version_dirs)
 
         path_derived_name = name_dir.name or "unknown"
         path_derived_version = version_dir.name or "unknown"
