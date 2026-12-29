@@ -66,6 +66,23 @@ lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___dTaggedUrn_dExec_dleastUpper
     }
 }
 
+/* Lean: TaggedUrn.Exec.equivalent */
+/* Source: <package:tagged_urn_formal>/TaggedUrn/Exec.lean:73:1 */
+uint8_t capdagFormal__l_TaggedUrn_dExec_dequivalent(lungo_obj x_1, lungo_obj x_2) {
+    uint8_t x_3;
+    uint8_t x_4;
+    x_3 = capdagFormal__l_TaggedUrn_dExec_drefines(x_1, x_2);
+    switch (x_3) {
+        case 0: {
+            return x_3;
+        }
+        default: {
+            x_4 = capdagFormal__l_TaggedUrn_dExec_drefines(x_2, x_1);
+            return x_4;
+        }
+    }
+}
+
 /* Lean: TaggedUrn.Exec.make */
 /* Source: <package:tagged_urn_formal>/TaggedUrn/Exec.lean:28:1 */
 lungo_obj capdagFormal__l_TaggedUrn_dExec_dmake(lungo_obj x_1, lungo_obj x_2) {

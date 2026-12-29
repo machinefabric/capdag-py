@@ -23,6 +23,8 @@ add_library(capdagFormal_lean SHARED
   program/modules/CapDAG-Detect.c
   program/modules/CapDAG-Exec.c
   program/modules/CapDAG-Meet.c
+  program/modules/CapDAG-Offer-Flow.c
+  program/modules/CapDAG-Offer-Ways.c
   program/modules/CapDAG-PlanRank.c
   program/modules/CapDAG-Query.c
   program/modules/CapDAG-Ranking.c

@@ -2,6 +2,14 @@
 /* Compiled Lean module Init.Data.Array.Basic. */
 #include "capdagFormal_program.h"
 
+/* Lean: Array.pop */
+/* Source: <lean>/Init/Data/Array/Basic.lean:196:1 */
+lungo_obj capdagFormal__l_Array_dpop(lungo_obj x_1, lungo_obj x_2) {
+    (void)x_1;
+    lungo_obj r = lungo_lean_array_pop(x_2);
+    return r;
+}
+
 /* Lean: Array.ugetBorrowed */
 /* Source: <lean>/Init/Data/Array/Basic.lean:177:1 */
 lungo_obj capdagFormal__l_Array_dugetBorrowed(lungo_obj x_1, lungo_obj x_2, size_t x_3, lungo_obj x_4) {

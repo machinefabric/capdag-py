@@ -350,6 +350,51 @@ lungo_obj capdagFormal__l_List_deraseDupsBy_dloop_d__redArg(lungo_obj x_1, lungo
     }
 }
 
+/* Lean: List.getLast._redArg */
+/* Compiled from: List.getLast */
+/* Source: <lean>/Init/Data/List/Basic.lean:305:1 */
+lungo_obj capdagFormal__l_List_dgetLast_d__redArg(lungo_obj x_1) {
+    lungo_obj x_2;
+    lungo_obj x_3;
+    _start:
+    x_2 = lungo_ctor_get(x_1, 1);
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            x_3 = lungo_ctor_get(x_1, 0);
+            lungo_inc(x_3);
+            return x_3;
+        }
+        default: {
+            {
+                lungo_obj t_0 = x_2;
+                x_1 = t_0;
+                goto _start;
+            }
+        }
+    }
+}
+
+/* Lean: List.getLast?._redArg */
+/* Compiled from: List.getLast? */
+/* Source: <lean>/Init/Data/List/Basic.lean:319:1 */
+lungo_obj capdagFormal__l_List_dgetLast_x3f__d__redArg(lungo_obj x_1) {
+    lungo_obj x_2;
+    lungo_obj x_3;
+    lungo_obj x_4;
+    switch (lungo_obj_tag(x_1)) {
+        case 0: {
+            x_2 = lungo_box(0);
+            return x_2;
+        }
+        default: {
+            x_3 = capdagFormal__l_List_dgetLast_d__redArg(x_1);
+            x_4 = lungo_alloc_ctor(1, 1, 0);
+            lungo_ctor_set(x_4, 0, x_3);
+            return x_4;
+        }
+    }
+}
+
 /* Lean: List.head?._redArg */
 /* Compiled from: List.head? */
 /* Source: <lean>/Init/Data/List/Basic.lean:371:1 */
