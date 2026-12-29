@@ -1836,6 +1836,43 @@ def test_1897_unhealthy_master_inventory_retained_but_not_routable():
     )
 
 
+# TEST7502: a cartridge one host serves and another host refuses, as a copy
+# of it, stays in the inventory both ways: the attached record first, then the
+# refused one with its reason.
+def test_7502_a_refused_copy_of_a_served_cartridge_stays_in_the_inventory():
+    served = make_manifest(CAP_GENERIC)
+    copied = dict(served["installed_cartridges"][0])
+    copied["cap_groups"] = []
+    copied["attachment_error"] = {
+        "kind": "duplicate", "message": "there are two of it", "detected_at_unix_seconds": 0,
+    }
+    refused = {"installed_cartridges": [copied]}
+
+    def slave(read, write, manifest):
+        reader = FrameReader(read.makefile("rb"))
+        writer = FrameWriter(write.makefile("wb"))
+        send_notify(writer, manifest, Limits.default())
+        if manifest is served:
+            complete_identity_verification(reader, writer)
+        else:
+            reader.read()
+
+    # The host that refuses it is there first.
+    sockets = []
+    for name, manifest in (("refuses", refused), ("serves", served)):
+        engine_read, slave_write = socket.socketpair()
+        slave_read, engine_write = socket.socketpair()
+        threading.Thread(target=slave, args=(slave_read, slave_write, manifest), daemon=True).start()
+        sockets.append(SocketPair(id=name, read=engine_read.makefile("rb"), write=engine_write.makefile("wb")))
+    switch = RelaySwitch(sockets, _FULL_POLICY)
+
+    inventory = switch.installed_cartridges()
+    assert len(inventory) == 2, "the refusal is not hidden behind the served one"
+    assert inventory[0].attachment_error is None
+    assert inventory[1].attachment_error.message == "there are two of it"
+    assert inventory[0].sha256 == inventory[1].sha256
+
+
 # TEST1898: the routable-capability watch (subscribe_capabilities). A
 # subscriber must receive the CURRENT routable cap set on subscribe even
 # though it was rebuilt during construction — BEFORE any receiver existed

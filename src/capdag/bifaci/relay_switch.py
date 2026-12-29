@@ -1850,7 +1850,9 @@ class RelaySwitch:
         ``(registry_url, channel, id, version, sha256)``: two installs of the
         same id+version from different registries or channels are distinct
         cartridges with their own process and on-disk tree; collapsing them
-        would make the second invisible to the engine.
+        would make the second invisible to the engine. One host may refuse a
+        copy of a cartridge another host serves: both records stay, the
+        attached one first, or the refusal would be said nowhere.
         """
         records: List[InstalledCartridgeRecord] = []
         for master in self._masters:
@@ -1865,11 +1867,15 @@ class RelaySwitch:
             ic.id,
             ic.version,
             ic.sha256,
+            ic.attachment_error is not None,
         ))
         result: List[InstalledCartridgeRecord] = []
         seen: set = set()
         for ic in records:
-            key = (ic.registry_url, ic.channel, ic.id, ic.version, ic.sha256)
+            key = (
+                ic.registry_url, ic.channel, ic.id, ic.version, ic.sha256,
+                ic.attachment_error is not None,
+            )
             if key in seen:
                 continue
             seen.add(key)
