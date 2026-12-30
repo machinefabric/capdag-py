@@ -116,7 +116,10 @@ def _until_runs(installed, look, name, version, within):
 # other back: one that greets is found by the news within a few seconds of the
 # first look, which itself takes no longer than its patience, and each was
 # started once.
-def test_25076_however_many_are_silent_the_next_is_greeted(on_disk, looking):
+# Placed at once, it takes the place of the first that is silent; a little later
+# others have taken every place again.
+@pytest.mark.parametrize("placed_after", [0.0, 0.3])
+def test_25076_however_many_are_silent_the_next_is_greeted(on_disk, looking, placed_after):
     silent = [f"a-silent-{n}" for n in range(GREETED_TOGETHER * 2)]
     for name in silent:
         on_disk.place(name, "1.0.0", SILENT)
@@ -127,6 +130,7 @@ def test_25076_however_many_are_silent_the_next_is_greeted(on_disk, looking):
     assert len(first) == len(silent)
     assert all(isinstance(found, GreetingCartridge) and found.known is None for found in first)
 
+    time.sleep(placed_after)
     on_disk.place("good", "1.0.0", on_disk.greets())
     _until_runs(installed, look, "good", "1.0.0", GREETING_PATIENCE * 8)
     # Those already waited for cost a later look nothing.
