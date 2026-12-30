@@ -104,8 +104,11 @@ def _until_runs(installed, look, name, version, within):
     ends = time.monotonic() + within
     while True:
         seen = installed.news
-        if _runs(look(), name) == version:
+        looked = look()
+        if _runs(looked, name) == version:
             return
+        failed = [found for found in looked if not isinstance(found, GreetingCartridge) and found.known.id == name]
+        assert not failed, f"{name} {version} failed: {failed}"
         assert installed.wait_for_news(seen, max(0.0, ends - time.monotonic())), f"{name} {version} does not run"
 
 
@@ -124,13 +127,16 @@ def test_25076_however_many_are_silent_the_next_is_greeted(on_disk, looking):
     assert len(first) == len(silent)
     assert all(isinstance(found, GreetingCartridge) and found.known is None for found in first)
 
-    # Placed last, it waits behind those not started yet.
     on_disk.place("good", "1.0.0", on_disk.greets())
     _until_runs(installed, look, "good", "1.0.0", GREETING_PATIENCE * 8)
     # Those already waited for cost a later look nothing.
     began = time.monotonic()
     look()
     assert time.monotonic() - began < GREETING_PATIENCE / 2
+    # The disk's order says who comes first, so silent ones may be started after it.
+    ends = time.monotonic() + GREETING_PATIENCE * 5
+    while any(on_disk.starts(name) == 0 for name in silent) and time.monotonic() < ends:
+        time.sleep(0.05)
     assert {name: on_disk.starts(name) for name in [*silent, "good"]} == {name: 1 for name in [*silent, "good"]}
 
 
