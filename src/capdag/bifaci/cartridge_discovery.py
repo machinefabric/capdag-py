@@ -29,7 +29,7 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from functools import cmp_to_key, partial
+from functools import cmp_to_key
 from pathlib import Path
 from typing import Any, Callable, List, Optional, Union
 
@@ -360,11 +360,22 @@ def _with_stderr(message: str, tail: _StderrTail) -> str:
 
 
 #: How many cartridges are greeted at the same time.
-_GREETED_TOGETHER = 8
+GREETED_TOGETHER = 8
+
+
+@dataclass(frozen=True)
+class ToGreet:
+    """A cartridge a scan came to that has to be started to say what it can do."""
+
+    version_dir: Path
+    cartridge: CartridgeJson
 
 
 def probe_cartridge_cap_groups(
-    path: Path, interpreter: Optional[Path], limit: float = CARTRIDGE_START_TIMEOUT
+    path: Path,
+    interpreter: Optional[Path],
+    limit: float = CARTRIDGE_START_TIMEOUT,
+    started: Optional[Callable[[subprocess.Popen], None]] = None,
 ) -> List[Any]:
     """Probe a cartridge binary for its capability surface.
 
@@ -392,6 +403,8 @@ def probe_cartridge_cap_groups(
         )
     except OSError as e:
         raise RuntimeError(f"Failed to spawn cartridge {path}: {e}") from e
+    if started is not None:
+        started(child)
     stderr_tail = _StderrTail(child.stderr)
 
     if child.stdin is None or child.stdout is None:
@@ -488,7 +501,21 @@ def discover_cartridges(
     waited for together and not one after another; the roster keeps the scan's
     order.
     """
-    scanned: List[Union[DiscoveredCartridge, Callable[[], DiscoveredCartridge]]] = []
+    scanned = scan_cartridges(cartridges_root, identity)
+    with ThreadPoolExecutor(max_workers=GREETED_TOGETHER) as greeters:
+        greetings = [
+            greeters.submit(greet_cartridge, found, limit) if isinstance(found, ToGreet) else found
+            for found in scanned
+        ]
+        return [found.result() if isinstance(found, Future) else found for found in greetings]
+
+
+def scan_cartridges(
+    cartridges_root: Path, identity: DiscoveryIdentity
+) -> List[Union[DiscoveredCartridge, ToGreet]]:
+    """Every cartridge on disk under ``cartridges_root`` that a host of
+    ``identity`` has to do with, starting none."""
+    scanned: List[Union[DiscoveredCartridge, ToGreet]] = []
     if not cartridges_root.is_dir():
         return []
 
@@ -521,19 +548,20 @@ def discover_cartridges(
         if not scan_root.is_dir():
             # This slug has no subtree for the host's (version, channel) — skip.
             continue
-        _scan_channel_root(scan_root, slug_dir, folder, folder_error, identity, scanned, limit)
-
-    with ThreadPoolExecutor(max_workers=_GREETED_TOGETHER) as greeters:
-        greetings = [greeters.submit(found) if callable(found) else found for found in scanned]
-        return [found.result() if isinstance(found, Future) else found for found in greetings]
+        _scan_channel_root(scan_root, slug_dir, folder, folder_error, identity, scanned)
+    return scanned
 
 
-def _greet(version_dir: Path, cj: CartridgeJson, limit: float) -> DiscoveredCartridge:
-    """Start the cartridge in ``version_dir`` for what it can do, and classify
-    it by whether it says so."""
+def greet_cartridge(
+    found: ToGreet, limit: float, started: Optional[Callable[[subprocess.Popen], None]] = None
+) -> DiscoveredCartridge:
+    """Start the cartridge ``found`` for what it can do, and classify it by
+    whether it says so. ``started`` is given its process, which a caller that
+    no longer waits for the greeting kills."""
+    version_dir, cj = found.version_dir, found.cartridge
     entry_point = cj.resolve_entry_point(version_dir)
     try:
-        cap_groups = probe_cartridge_cap_groups(entry_point, cj.interpreter_path(), limit)
+        cap_groups = probe_cartridge_cap_groups(entry_point, cj.interpreter_path(), limit, started)
     except Exception as e:
         logger.error(
             "Failed to probe cartridge entry point (%s) — surfacing as incompatible: %s",
@@ -571,15 +599,13 @@ def _scan_channel_root(
     folder: Optional[RegistryFolder],
     folder_error: Optional[CharterError],
     identity: DiscoveryIdentity,
-    scanned: List[Union[DiscoveredCartridge, Callable[[], DiscoveredCartridge]]],
-    limit: float,
+    scanned: List[Union[DiscoveredCartridge, ToGreet]],
 ) -> None:
     """Scan one ``{slug}/{channel}/`` root: classify each cartridge name
     directory's newest version against the host identity and the registry
     folder it sits under — opened through the charter stored in it, or
     ``folder_error`` why it could not be. Appends results to
-    ``scanned``: a cartridge that has to be started to say what it can do as
-    the call that starts it."""
+    ``scanned``."""
     try:
         name_entries = sorted(scan_root.iterdir())
     except OSError as e:
@@ -738,6 +764,6 @@ def _scan_channel_root(
             )
             continue
 
-        scanned.append(partial(_greet, version_dir, cj, limit))
+        scanned.append(ToGreet(version_dir, cj))
 
 
