@@ -1323,7 +1323,9 @@ def test_487_relay_switch_identity_verification_succeeds():
     assert _master_for(switch, 'cap:in="media:void";test;out="media:void"') == 0
 
 
-# TEST488: RelaySwitch construction fails when master's identity verification fails
+# TEST488: a host whose only cartridge fails its identity check joins with
+# nothing attached: the cartridge is listed with why, and its cap is not
+# routed.
 def test_488_relay_switch_identity_verification_fails():
     engine_read, slave_write = socket.socketpair()
     slave_read, engine_write = socket.socketpair()
@@ -1341,9 +1343,12 @@ def test_488_relay_switch_identity_verification_fails():
 
     threading.Thread(target=slave_thread, daemon=True).start()
 
-    with pytest.raises(ProtocolError) as exc_info:
-        RelaySwitch([SocketPair(id="test-master-21", read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))], _FULL_POLICY)
-    assert "identity verification failed" in str(exc_info.value)
+    switch = RelaySwitch([SocketPair(id="test-master-21", read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))], _FULL_POLICY)
+    assert switch._masters[0].healthy
+    [row] = switch.installed_cartridges()
+    assert row.attachment_error is not None
+    assert "identity verification broken" in row.attachment_error.message
+    assert _master_for(switch, 'cap:in="media:void";test;out="media:void"') is None
 
 
 # TEST666: Preferred cap routing - routes to exact equivalent when multiple masters match
@@ -2056,10 +2061,10 @@ def test_1898_subscribe_capabilities_delivers_routable_set():
     )
 
 
-# Gap-5 lock: an add_master identity-probe FAILURE registers the master as
-# UNHEALTHY (inventory visible) rather than RAISING — matching the reference
-# add_master (and unlike the constructor, which raises; see test_488).
-def test_1904_add_master_probe_failure_registers_unhealthy_not_raises():
+# TEST1904: a host added while the switch runs, whose only cartridge fails its
+# identity check, joins with nothing attached: the cartridge is listed with why,
+# its caps are not routed, and the host that was there is unaffected.
+def test_1904_add_master_joins_a_host_without_its_broken_cartridge():
     # First master: a healthy, fully-verified slot.
     g_engine_read, g_slave_write = socket.socketpair()
     g_slave_read, g_engine_write = socket.socketpair()
@@ -2109,17 +2114,14 @@ def test_1904_add_master_probe_failure_registers_unhealthy_not_raises():
 
     with switch._lock:
         broken = switch._masters[1]
-        assert broken.healthy is False, (
-            "a master that fails its add-time identity probe must be unhealthy"
-        )
-        assert broken.last_error is not None, (
-            "an identity-probe failure must populate last_error"
-        )
+        assert broken.healthy, "the cartridge is at fault, not its host"
+        assert broken.last_error is None
+        [row] = broken.installed_cartridges
+        assert row.attachment_error is not None, "it is not attached"
+        assert "identity verification broken" in row.attachment_error.message
 
-    # The broken master's caps must not be routable (dispatch path).
-    assert _master_for(switch, DEFERRED_TEST_CAP) is None, (
-        "an unhealthy master's caps must not be routable"
-    )
+    # The broken cartridge's caps must not be routable (dispatch path).
+    assert _master_for(switch, DEFERRED_TEST_CAP) is None
     # The healthy master is unaffected.
     assert _master_for(switch, CAP_GENERIC) == 0
 
