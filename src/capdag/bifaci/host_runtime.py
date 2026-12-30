@@ -37,7 +37,7 @@ import time
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable, List, Optional, Tuple
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from capdag.bifaci import cartridge_log, launch
 from capdag.bifaci.frame import (
@@ -128,14 +128,6 @@ class ProcessExited(AsyncHostError):
 
 class Handshake(AsyncHostError):
     """Handshake failed"""
-    pass
-
-
-class CartridgeRefused(AsyncHostError):
-    """The host will not start this cartridge, and says why: a bundled
-    cartridge whose directory no longer matches its build's signed bundle
-    manifest. The request that would have started it is answered with this
-    reason, under CARTRIDGE_REFUSED; the host and its other cartridges go on."""
     pass
 
 
@@ -533,6 +525,21 @@ def _start_stderr_drain(cartridge: "_ManagedCartridge", stream: Any) -> threadin
     return thread
 
 
+@dataclass
+class _StartEnded:
+    """How the start of a cartridge ended: ready, with its process and what it
+    greeted with, or ``failure`` with what is recorded against it."""
+
+    cartridge_idx: int
+    failure: Optional[str] = None
+    kind: Optional[CartridgeAttachmentErrorKind] = None
+    process: Optional[subprocess.Popen] = None
+    result: Optional[Any] = None
+    cap_groups: List[Any] = field(default_factory=list)
+    reader: Optional[FrameReader] = None
+    writer: Optional[FrameWriter] = None
+
+
 class _ManagedCartridge:
     """A cartridge managed by the CartridgeHost."""
 
@@ -571,6 +578,10 @@ class _ManagedCartridge:
         # cartridge is advertised in the RelayNotify aggregate.
         self.installed_identity: Optional["InstalledCartridgeRecord"] = None
         self.running: bool = False
+        # Set while the cartridge is being started, beside the host's loop: the
+        # frames addressed to it since, in the order they came. It is given
+        # them once it is ready.
+        self.starting: Optional[List[Frame]] = None
         # Monotonic process identity. Reader events carry this generation so
         # a delayed event from a retired process cannot affect its replacement.
         self.generation: int = 0
@@ -1107,6 +1118,9 @@ class CartridgeHost:
 
             try:
                 event = self._event_queue.get_nowait()
+                if isinstance(event, _StartEnded):
+                    self._finish_start(event, relay_writer)
+                    continue
                 with self._lock:
                     is_current = (
                         0 <= event.cartridge_idx < len(self._cartridges)
@@ -1214,30 +1228,11 @@ class CartridgeHost:
                     return
                 cartridge = self._cartridges[cartridge_idx]
 
-                if not cartridge.running:
-                    try:
-                        err = self._spawn_cartridge_locked(cartridge_idx)
-                    except CartridgeRefused as refusal:
-                        # A bundled cartridge the host will not start is
-                        # refused by name, with why — Environment.
-                        err_frame = Frame.err(frame.id, "CARTRIDGE_REFUSED", AttributionClass.ENVIRONMENT, str(refusal))
-                        err_frame.routing_id = frame.routing_id
-                        relay_writer.write(err_frame)
-                        return
-                    if err is not None:
-                        # A cartridge that could not be started is told why:
-                        # CARTRIDGE_UNAVAILABLE, with the failure recorded
-                        # against it when there is one, which the next
-                        # RelayNotify carries. The host and its other
-                        # cartridges go on. Mirrors the reference host.
-                        record = cartridge.installed_cartridge_record()
-                        if record is not None and record.attachment_error is not None:
-                            err = record.attachment_error.message
-                        self._rebuild_capabilities(emit=True)
-                        err_frame = Frame.err(frame.id, "CARTRIDGE_UNAVAILABLE", AttributionClass.ENVIRONMENT, str(err))
-                        err_frame.routing_id = frame.routing_id
-                        relay_writer.write(err_frame)
-                        return
+                # Start it if it is not running. It is started beside this
+                # loop, and given this request and what follows once it is
+                # ready; a start that fails answers them (``_finish_start``).
+                if not cartridge.running and cartridge.starting is None:
+                    self._begin_start_locked(cartridge_idx)
 
                 self._request_routing[id_key] = _RoutingEntry(cartridge_idx=cartridge_idx, msg_id=frame.id)
                 self._send_to_cartridge(cartridge_idx, frame)
@@ -1471,8 +1466,12 @@ class CartridgeHost:
             self._rebuild_capabilities()
 
     def _send_to_cartridge(self, cartridge_idx: int, frame: Frame) -> None:
-        """Send a frame to a cartridge via its writer queue."""
+        """Send a frame to a cartridge via its writer queue, or keep it for a
+        cartridge that is being started."""
         cartridge = self._cartridges[cartridge_idx]
+        if cartridge.starting is not None:
+            cartridge.starting.append(frame)
+            return
         if cartridge.writer_queue is not None:
             try:
                 cartridge.writer_queue.put_nowait(frame)
@@ -1515,17 +1514,34 @@ class CartridgeHost:
                 ))
                 return
 
-    def _spawn_cartridge_locked(self, cartridge_idx: int) -> Optional[str]:
-        """Spawn a registered cartridge process (caller must hold lock).
-
-        Returns None on success, error message string on failure.
-        """
+    def _begin_start_locked(self, cartridge_idx: int) -> None:
+        """Begin to start a registered cartridge (caller must hold lock). The
+        start goes on beside the host's loop, on a thread of its own, and its
+        end comes back as a :class:`_StartEnded` event. Mirrors the reference
+        ``begin_start``."""
         cartridge = self._cartridges[cartridge_idx]
+        cartridge.starting = []
+
+        def run() -> None:
+            try:
+                ended = self._start_cartridge(cartridge_idx, cartridge)
+            except Exception as e:  # a start always ends, with why
+                ended = _StartEnded(cartridge_idx, failure=f"the cartridge could not be started: {e}")
+            self._event_queue.put(ended)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _start_cartridge(self, cartridge_idx: int, cartridge: "_ManagedCartridge") -> "_StartEnded":
+        """Start a registered cartridge: hold a bundled one to its recorded
+        hash, spawn its process, greet it, and check its identity. The host
+        goes on meanwhile: its lock is not held. Mirrors the reference
+        ``start_cartridge``."""
+
+        def failed(why: str, kind: Optional[CartridgeAttachmentErrorKind]) -> "_StartEnded":
+            return _StartEnded(cartridge_idx, failure=why, kind=kind)
 
         if not cartridge.path:
-            cartridge.hello_failed = True
-            cartridge.last_death_message = "cartridge has no path"
-            return "cartridge has no path"
+            return failed("cartridge has no path", None)
 
         # A bundled cartridge is held to the hash its build recorded each time
         # it is started: discovery took its caps from the signed manifest and
@@ -1543,13 +1559,7 @@ class CartridgeHost:
                     record.id, record.version, cartridge.cartridge_dir, cartridge.bundle_sha256
                 )
             except BundleError as refusal:
-                message = str(refusal)
-                cartridge.record_attachment_error(
-                    CartridgeAttachmentErrorKind.MISPLACED, message
-                )
-                raise CartridgeRefused(message)
-
-        generation = cartridge.generation + 1
+                return failed(str(refusal), CartridgeAttachmentErrorKind.MISPLACED)
 
         try:
             # Through the launcher: a dev cartridge's entry may be a
@@ -1566,12 +1576,15 @@ class CartridgeHost:
                 stderr=subprocess.PIPE,
             )
         except Exception as e:
-            message = f"failed to start cartridge: {e}"
-            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING, message)
-            cartridge.last_death_message = message
-            return message
+            return failed(f"failed to start cartridge: {e}", CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING)
 
-        cartridge.process = proc
+        # From here the host stops the process when it ends or gives the start
+        # up. One it gave up meanwhile is stopped here.
+        with self._lock:
+            if cartridge.starting is None:
+                proc.kill()
+                return failed("its start was given up", None)
+            cartridge.process = proc
         cartridge.take_stderr_tail()
         cartridge.stderr_thread = _start_stderr_drain(cartridge, proc.stderr)
 
@@ -1601,9 +1614,7 @@ class CartridgeHost:
                 f"within {int(CARTRIDGE_START_TIMEOUT)} s, so it was stopped"
                 + (f". stderr:\n{said}" if said else "")
             )
-            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, message)
-            cartridge.last_death_message = message
-            return message
+            return failed(message, CartridgeAttachmentErrorKind.HANDSHAKE_FAILED)
         if "error" in started:
             try:
                 ended = f"ended while starting ({describe_exit(proc.wait(timeout=EXIT_WAIT_LIMIT))})"
@@ -1612,45 +1623,80 @@ class CartridgeHost:
             message = _stopped_with_stderr(
                 cartridge, proc, f"Cartridge '{cartridge.path}' {ended}: HELLO failed: {started['error']}"
             )
-            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, message)
-            cartridge.last_death_message = message
-            return message
+            return failed(message, CartridgeAttachmentErrorKind.HANDSHAKE_FAILED)
         result = started["result"]
 
         try:
             cap_groups = _parse_cap_groups_from_manifest(result.manifest)
         except Exception as e:
-            cartridge.hello_failed = True
-            message = _stopped_with_stderr(cartridge, proc, f"failed to parse manifest: {e}")
-            cartridge.last_death_message = message
-            return message
+            return failed(_stopped_with_stderr(cartridge, proc, f"failed to parse manifest: {e}"), None)
 
-        cartridge.manifest = result.manifest
-        cartridge.limits = result.limits
-        cartridge.pool_states = result.pool_states
-        cartridge.cap_groups = cap_groups
-        cartridge.running = True
-        cartridge.generation = generation
-        cartridge.writer = writer
+        return _StartEnded(
+            cartridge_idx, process=proc, result=result, cap_groups=cap_groups, reader=reader, writer=writer
+        )
 
-        writer_q = queue.Queue(maxsize=64)
-        cartridge.writer_queue = writer_q
-        # Given before the request it was spawned for is forwarded: the
-        # writer queue is ordered, so the policy precedes it.
-        self._give_policy_locked(cartridge_idx)
+    def _finish_start(self, ended: "_StartEnded", relay_writer: FrameWriter) -> None:
+        """The start of a cartridge ended. One that is ready is given the
+        frames kept for it, after the policy; one that is not has the failure
+        recorded against it, and each request kept for it is told that
+        failure. Mirrors the reference ``finish_start``."""
+        with self._lock:
+            cartridge = self._cartridges[ended.cartridge_idx]
+            kept = cartridge.starting
+            cartridge.starting = None
+            # One whose start was given up (its install was retired) has been
+            # stopped, and its requests answered.
+            if kept is None:
+                return
+            if ended.failure is not None:
+                if ended.kind is not None:
+                    cartridge.record_attachment_error(ended.kind, ended.failure)
+                cartridge.hello_failed = True
+                cartridge.last_death_message = ended.failure
+                cartridge.process = None
+                # The RelayNotify goes first: it carries the failure against
+                # the cartridge, to a switch that reads the refusal next.
+                self._rebuild_capabilities(emit=True)
+                refused = ended.kind is CartridgeAttachmentErrorKind.MISPLACED
+                self._refuse_kept_locked(
+                    kept, "CARTRIDGE_REFUSED" if refused else "CARTRIDGE_UNAVAILABLE", ended.failure, relay_writer
+                )
+                return
 
-        self._rebuild_capabilities()
+            cartridge.manifest = ended.result.manifest
+            cartridge.limits = ended.result.limits
+            cartridge.pool_states = ended.result.pool_states
+            cartridge.cap_groups = ended.cap_groups
+            cartridge.running = True
+            cartridge.generation += 1
+            cartridge.writer = ended.writer
+            # Room for the policy and what was kept, beside what follows.
+            writer_q: queue.Queue = queue.Queue(maxsize=64 + 1 + len(kept))
+            cartridge.writer_queue = writer_q
+            # Given before the requests it was started for: the writer queue is
+            # ordered, so the policy precedes them.
+            self._give_policy_locked(ended.cartridge_idx)
+            for frame in kept:
+                self._send_to_cartridge(ended.cartridge_idx, frame)
+            self._rebuild_capabilities(emit=True)
 
-        threading.Thread(
-            target=self._writer_loop, args=(writer, writer_q),
-            daemon=True
-        ).start()
-        threading.Thread(
-            target=self._reader_loop, args=(cartridge_idx, generation, reader),
-            daemon=True
-        ).start()
+            threading.Thread(target=self._writer_loop, args=(ended.writer, writer_q), daemon=True).start()
+            threading.Thread(
+                target=self._reader_loop,
+                args=(ended.cartridge_idx, cartridge.generation, ended.reader),
+                daemon=True,
+            ).start()
 
-        return None
+    def _refuse_kept_locked(self, kept: List[Frame], code: str, why: str, relay_writer: FrameWriter) -> None:
+        """Answer each request among the frames kept for a cartridge with why
+        it will not be started, and forget it (caller must hold lock)."""
+        for frame in kept:
+            if frame.frame_type != FrameType.REQ:
+                continue
+            self._request_routing.pop(frame.id.to_string(), None)
+            err_frame = Frame.err(frame.id, code, AttributionClass.ENVIRONMENT, why)
+            err_frame.routing_id = frame.routing_id
+            relay_writer.write(err_frame)
 
     def _build_installed_cartridge_identities(self) -> List[dict]:
         """Build the ``installed_cartridges`` list for a RelayNotify
@@ -1787,6 +1833,8 @@ class CartridgeHost:
         """Stop all managed cartridges."""
         with self._lock:
             for cartridge in self._cartridges:
+                # One being started is stopped with it.
+                cartridge.starting = None
                 if cartridge.writer_queue is not None:
                     cartridge.writer_queue.put(None)
                     cartridge.writer_queue = None
@@ -1908,6 +1956,19 @@ class CartridgeHost:
                 # ``removed`` + ``hello_failed`` pair.
                 cartridge.removed = True
                 cartridge.hello_failed = True
+                # One being started is stopped, and the requests that wait for
+                # it are told why.
+                if cartridge.starting is not None:
+                    kept, cartridge.starting = cartridge.starting, None
+                    if cartridge.process is not None:
+                        cartridge.process.kill()
+                        cartridge.process = None
+                    self._refuse_kept_locked(
+                        kept,
+                        "CARTRIDGE_UNAVAILABLE",
+                        "the cartridge was removed while it was being started",
+                        self._relay_writer,
+                    )
                 if not cartridge.running:
                     continue
                 if self._in_flight_count_locked(cartridge) == 0:

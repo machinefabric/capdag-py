@@ -341,73 +341,16 @@ def test_7420_two_cartridges_on_one_master_serve_one_cap_and_each_call_is_addres
     assert reqs.empty(), "no second call reaches the master while the chosen cartridge's permit is held"
 
 
-# TEST7424: whether a host is ready, and which of its cartridges is checked
-# next. The first attached one is, in attach order, past those the host refused
-# (a twin of one identity among them); one that did not pass is not attached,
-# and the next is checked. The host is ready with the first that passes, and
-# with none left to check; it is not when it answered no check.
-def test_7424_a_host_is_checked_by_its_attached_cartridges_in_turn():
-    from capdag.bifaci.cartridge_address import Checked, HostReadiness, host_readiness
-    from capdag.bifaci.relay_switch import (
-        CartridgeAttachmentError,
-        CartridgeAttachmentErrorKind,
-        InstalledCartridgeRecord,
-        _FailedChecks,
-    )
-
-    def record(cartridge_id, sha, refused=None):
-        return InstalledCartridgeRecord(
-            registry_url=None,
-            id=cartridge_id,
-            channel="release",
-            version="1.0.0",
-            sha256=sha,
-            cap_groups=[],
-            attachment_error=None if refused is None else CartridgeAttachmentError(
-                kind=refused, message=f"{cartridge_id} is refused", detected_at_unix_seconds=0,
-            ),
-        )
-
-    twin = record("twin", "a" * 64, CartridgeAttachmentErrorKind.DUPLICATE)
-    first = record("first", "b" * 64)
-    second = record("second", "c" * 64)
-
-    host = [twin, twin, first, second]
-    assert host_readiness(host, []) == CartridgeAddress.of(first), "the first attached, past the refused twins"
-    assert host_readiness([second, first], []) == CartridgeAddress.of(second), "attach order decides"
-    assert host_readiness(host, [Checked.PASSED]) is HostReadiness.READY, "one that passes is enough"
-    assert host_readiness([twin, twin], []) is HostReadiness.READY, "nothing attached is not checked"
-
-    failed = _FailedChecks()
-    for outcome in (Checked.FAILED, Checked.SILENT):
-        failed.add(CartridgeAddress.of(first), "it answered wrongly")
-        failed.mark(host)
-        assert host_readiness(host, [outcome]) == CartridgeAddress.of(second), "the next, whatever the first came to"
-    assert first.attachment_error.message == "it answered wrongly"
-    assert twin.attachment_error.message == "twin is refused", "the host's own reason stands"
-    failed.add(CartridgeAddress.of(second), "it answered wrongly too")
-    failed.mark(host)
-    assert host_readiness(host, [Checked.SILENT, Checked.FAILED]) is HostReadiness.READY, "none is left"
-    assert host_readiness(host, [Checked.SILENT, Checked.SILENT]) is HostReadiness.UNANSWERED
-
-    again = [record("first", "b" * 64)]
-    failed.mark(again)
-    assert again[0].attachment_error is not None, "it stays failed while its host lists it"
-    back = [record("second", "c" * 64)]
-    failed.mark(back)
-    assert back[0].attachment_error is None, "one that was removed and comes back is checked anew"
-
-
 def _own_cap(cartridge_id):
     return f'cap:in="media:void";test-{cartridge_id};out="media:void"'
 
 
-def _host_of(ids, runs, joins_with, slot="host"):
+def _host_of(ids, runs, joins_with, slot="host", silent=()):
     """A connected host holding the cartridges ``ids``, in this attach order,
     each serving identity and a cap of its own name. It answers an identity
     probe with an echo for the cartridges of ``runs`` and with the ERR of a
-    broken one for the others, and goes on listing every one as attached. It
-    says what it holds as it joins (``joins_with``) or right after. Returns its
+    broken one for the others, or with nothing for those of ``silent``, and
+    goes on listing every one as attached. It says what it holds as it joins (``joins_with``) or right after. Returns its
     socket pair and the list of the ids it was asked for."""
     from capdag.bifaci.cartridge_address import TARGET_CARTRIDGE_META
 
@@ -444,7 +387,9 @@ def _host_of(ids, runs, joins_with, slot="host"):
             elif frame.frame_type == FrameType.END:
                 cartridge_id = CartridgeAddress.from_meta(call.meta[TARGET_CARTRIDGE_META]).id
                 asked.append(cartridge_id)
-                if cartridge_id in runs:
+                if cartridge_id in silent:
+                    answer = []
+                elif cartridge_id in runs:
                     said = bytes(nonce)
                     answer = [
                         Frame.stream_start(call.id, "echo", "media:"),
@@ -486,6 +431,28 @@ def test_25061_a_host_is_ready_with_the_first_of_its_cartridges_that_runs():
     for running in ("three", "four"):
         assert rows[running].attachment_error is None
         assert _master_for(switch, _own_cap(running)) == host
+
+
+# TEST25067: cartridges that never answer their check cost their host one
+# patience, however many there are: past it every one not yet asked is asked at
+# once, and the first that passes makes the host ready. A host whose first
+# cartridge passes asks no other.
+@pytest.mark.parametrize("ids, silent", [(["one", "two", "three", "four"], 3), (["four", "one"], 0)])
+def test_25067_silent_cartridges_cost_a_host_one_patience(ids, silent):
+    from capdag.bifaci.host_check import HOST_PATIENCE
+
+    pair, asked = _host_of(ids, runs={"four"}, joins_with=True, silent={"one", "two", "three"})
+    switch = _switch_with_a_host()
+    began = time.monotonic()
+    joined = []
+    joining = threading.Thread(target=lambda: joined.append(switch.add_master(pair)), daemon=True)
+    joining.start()
+    joining.join(timeout=HOST_PATIENCE * 2)
+    assert joined, "the silent ones are waited for once, not one after another"
+    assert (time.monotonic() - began >= HOST_PATIENCE) == (silent > 0)
+    assert switch._masters[joined[0]].healthy
+    assert asked == ids[:silent + 1], "in attach order, and no more than are needed"
+    assert _master_for(switch, _own_cap("four")) == joined[0]
 
 
 # TEST25062: the same of a host whose cartridges come after it has joined,

@@ -13,6 +13,7 @@ import json
 import logging
 import io
 import os
+import queue
 import socket
 import tempfile
 import threading
@@ -1001,6 +1002,42 @@ def test_1714_a_cartridge_that_ends_while_starting_answers_its_request_with_how(
     error = advertised[0]["attachment_error"]
     assert error["kind"] == CartridgeAttachmentErrorKind.HANDSHAKE_FAILED.value, error
     assert error["message"] == message, "the inventory says what the request was told"
+
+
+# TEST25066: a cartridge being started holds nothing else up. While one that
+# never greets its host is waited for, a request to another is answered; and when
+# the host ends, the one being started ends with it.
+def test_25066_a_cartridge_being_started_holds_no_other_request_up(tmp_path):
+    host = _policed_host()
+    started = tmp_path / "started"
+    _registered_script(host, tmp_path, "silentcartridge", f"echo $$ > '{started}'\nexec sleep 300\n", "cap:silent")
+    _registered_script(host, tmp_path, "endingcartridge", "exit 3\n", "cap:ending")
+    hr, hw, pr, pw, hs, ps = make_conn()
+    running = threading.Thread(target=lambda: host.run(hr, hw), daemon=True)
+    running.start()
+    w, answers = FrameWriter(pw), queue.Queue()
+
+    def engine():
+        r = FrameReader(pr)
+        while (frame := r.read()) is not None:
+            if frame.frame_type == FrameType.ERR:
+                answers.put(frame)
+
+    threading.Thread(target=engine, daemon=True).start()
+    ids = [MessageId.new_uuid(), MessageId.new_uuid()]
+    for idx, cap in enumerate(("cap:silent", "cap:ending")):
+        w.write(addressed(host, idx, Frame.req(ids[idx], cap, b"", "text/plain")))
+    answer = answers.get(timeout=10)
+    assert answer.id == ids[1], "the silent one's own request goes on waiting"
+    assert answers.empty()
+
+    process = host._cartridges[0].process
+    assert process.pid == int(started.read_text())
+    close_socks(ps)
+    running.join(timeout=10)
+    assert not running.is_alive(), "a host whose relay has closed does not wait for a start"
+    process.wait(timeout=5)  # the one being started ended with its host
+    cleanup(hs, ps)
 
 
 # TEST8082: a cartridge that dies while it handles a request is reported with

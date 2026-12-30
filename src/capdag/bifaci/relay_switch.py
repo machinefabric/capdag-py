@@ -40,7 +40,7 @@ from capdag.bifaci.frame import (
     Frame, FrameType, Limits, MessageId, compute_checksum, DropReason,
     DEFAULT_MAX_FRAME, DEFAULT_MAX_CHUNK, DEFAULT_MAX_REORDER_BUFFER,
 )
-from capdag.bifaci.io import FrameReader, FrameWriter, CborError, HandshakeError, IdentityEcho, identity_probe_frames
+from capdag.bifaci.io import FrameReader, FrameWriter, CborError, identity_probe_frames
 from capdag.bifaci.io import ProtocolError as FrameProtocolError
 from capdag.bifaci.request_state import (
     AdmissionController,
@@ -50,6 +50,7 @@ from capdag.bifaci.request_state import (
     PoolKey,
     FrameDirection,
     RequestState,
+    RequestKey,
     RequestStateError,
     RequestTable,
     RequestTableSnapshot,
@@ -67,12 +68,16 @@ from capdag.bifaci.stats import (
 from capdag.bifaci.cartridge_address import (
     CartridgeAddress,
     TARGET_CARTRIDGE_META,
-    Checked,
-    HostReadiness,
     has_attached,
-    host_readiness,
 )
-from capdag.bifaci.cartridge_start import IDENTITY_PROBE_TIMEOUT
+from capdag.bifaci.host_check import (
+    CheckCartridges,
+    CheckFailure,
+    HostCheck,
+    HostReady,
+    HostUnanswered,
+    ReadAhead,
+)
 from capdag.standard.caps import CAP_IDENTITY
 from capdag.urn.cap_urn import CapUrn
 
@@ -585,7 +590,8 @@ class RelaySwitch:
             # the deferred runtime probe. Mirrors the reference ``new`` (which
             # propagates a probe failure as a hard construction error).
             opening = _Opening(manifest, limits, caps, installed_cartridges, host_protocol_stats)
-            opening.check_host(reader, writer, master_idx)
+            reader = ReadAhead(reader)
+            self._end_checks(master_idx, opening.check_host(reader, writer, master_idx))
 
             # Build the reader thread but DO NOT start it until the master is
             # in ``self._masters``. A capless master's slave can send a
@@ -739,8 +745,11 @@ class RelaySwitch:
             # from routing. Mirrors the reference ``add_master``.
             identity_failure: Optional[str] = None
             opening = _Opening(manifest, limits, caps, installed_cartridges, host_protocol_stats)
+            reader = ReadAhead(reader)
             try:
-                opening.check_host(reader, writer, master_idx)
+                unanswered = opening.check_host(reader, writer, master_idx)
+                with self._lock:
+                    self._end_checks(master_idx, unanswered)
             except ProtocolError as e:
                 identity_failure = str(e)
             manifest, limits, caps = opening.manifest, opening.limits, opening.caps
@@ -835,7 +844,7 @@ class RelaySwitch:
                     return master.detached or not master.reader_handle.is_alive()
             return True
 
-    def _reader_loop(self, master_idx: int, reader: FrameReader):
+    def _reader_loop(self, master_idx: int, reader: ReadAhead):
         """Reader thread loop for a master"""
         while True:
             try:
@@ -1485,101 +1494,73 @@ class RelaySwitch:
                 self._rebuild_installed_cartridges()
                 self._rebuild_capabilities()
 
+    def _end_checks(self, master_idx: int, checks: List[Tuple[CartridgeAddress, RequestKey]]) -> None:
+        """Record the checks of a host that nothing had answered when it was
+        ready, as requests that ended: what still answers one, once the host's
+        start of a cartridge ends, is a straggler and not a frame of no
+        request. Caller must hold ``self._lock``, or be the constructor.
+        Mirrors the reference ``end_checks``."""
+        for _, key in checks:
+            routing = RoutingEntry(source_master_idx=None, destination_master_idx=master_idx)
+            state = RequestState(routing, None, None, False, Limits.default().initial_credit)
+            self._requests.register(key, state.with_cap_urn(CAP_IDENTITY))
+            self._requests.terminate(key, TerminalKind.ERR)
+
     def _run_identity_probe_via_relay(self, master_idx: int) -> Optional[str]:
-        """Check a master's cartridges until it is known whether it is ready
-        (``host_readiness``), marking each that does not pass in its
-        inventory. Returns ``None`` when it is, or why it is not (for
-        ``last_error``). Mirrors the reference
+        """Check a master's cartridges through the relay's own routing until it
+        is known whether it is ready (:class:`HostCheck`), marking each that
+        does not pass in its inventory. Returns ``None`` when it is, or why it
+        is not (for ``last_error``). Mirrors the reference
         ``run_identity_probe_via_relay``."""
-        checked: List[Checked] = []
-        reasons: List[str] = []
+        check = HostCheck()
+        # Every probe's answers come here, by its request id.
+        answers: "queue.Queue[Frame]" = queue.Queue()
+        try:
+            return self._check_master(master_idx, check, answers)
+        finally:
+            with self._lock:
+                for channel in [rid for rid, to in self._external_response_channels.items() if to is answers]:
+                    del self._external_response_channels[channel]
+                self._end_checks(master_idx, check.unanswered())
+
+    def _check_master(self, master_idx: int, check: HostCheck, answers: "queue.Queue[Frame]") -> Optional[str]:
         while True:
             with self._lock:
                 if not (0 <= master_idx < len(self._masters)):
                     return "identity probe: master index out of range"
-                target = host_readiness(self._masters[master_idx].installed_cartridges, checked)
-            if target is HostReadiness.READY:
+                step = check.next(self._masters[master_idx].installed_cartridges)
+            if isinstance(step, HostReady):
                 return None
-            if target is HostReadiness.UNANSWERED:
-                return "; ".join(reasons)
+            if isinstance(step, HostUnanswered):
+                return step.why
+            if isinstance(step, CheckCartridges):
+                for target in step.targets:
+                    key = (self._next_xid(), MessageId.new_uuid())
+                    frames = identity_probe_frames(key[1], key[0])
+                    target.stamp(frames[0])
+                    # The writes are made under the lock, so the frames of a
+                    # probe cannot interleave with an engine
+                    # ``send_to_master`` on the same socket.
+                    with self._lock:
+                        self._external_response_channels[key[1].to_string()] = answers
+                        try:
+                            for frame in frames:
+                                self._masters[master_idx].socket_writer.write(frame)
+                        except Exception as e:
+                            return f"identity probe send failed: {e}"
+                    check.asked(target, key)
+                continue
             try:
-                self._probe_identity_of(master_idx, target)
-                checked.append(Checked.PASSED)
-            except _CartridgeCheckFailed as failure:
-                _say_check_failed(target, str(failure))
+                failures = check.answered(answers.get(timeout=max(0.0, step.until - time.monotonic())))
+            except queue.Empty:
+                failures = check.overdue()
+            if failures:
                 with self._lock:
                     master = self._masters[master_idx]
-                    master.failed_checks.add(target, str(failure))
-                    master.failed_checks.mark(master.installed_cartridges)
+                    master.failed_checks.take(failures, master.installed_cartridges)
                     master.caps = _cap_urns_of(master.installed_cartridges)
                     self._rebuild_installed_cartridges()
                     self._rebuild_capabilities()
-                checked.append(failure.checked)
-                reasons.append(str(failure))
-            except ProtocolError as e:
-                return str(e)
-
-    def _probe_identity_of(self, master_idx: int, target: CartridgeAddress) -> None:
-        """Run an end-to-end identity probe against one cartridge of a master
-        via the relay.
-
-        Sends CAP_IDENTITY REQ + STREAM_START + CHUNK(nonce) + STREAM_END +
-        END on a fresh flow and awaits the echo, routed back through an
-        external response channel keyed by the request id. Raises
-        ``_CartridgeCheckFailed`` when the cartridge does not pass, and
-        ``ProtocolError`` when the host cannot be asked. Mirrors the reference
-        ``probe_identity_of``.
-        """
-        RUNTIME_PROBE_TIMEOUT = IDENTITY_PROBE_TIMEOUT
-
-        rid = MessageId.new_uuid()
-        rid_key = rid.to_string()
-        resp_q: "queue.Queue[Frame]" = queue.Queue()
-
-        # Register the response channel and snapshot the writer under the lock.
-        xid = self._next_xid()
-        with self._lock:
-            self._external_response_channels[rid_key] = resp_q
-            writer = self._masters[master_idx].socket_writer
-
-        try:
-
-            # Serialize the writes under the lock so the five probe frames
-            # cannot interleave with an engine ``send_to_master`` writing to
-            # the same master socket. The lock is released before the blocking
-            # echo wait below.
-            try:
-                frames = identity_probe_frames(rid, xid)
-                target.stamp(frames[0])
-                with self._lock:
-                    for fr in frames:
-                        writer.write(fr)
-            except Exception as e:
-                raise ProtocolError(f"identity probe send failed: {e}") from e
-
-            # Drain the echo, judged as the handshake judges it.
-            deadline = time.monotonic() + RUNTIME_PROBE_TIMEOUT
-            echo = IdentityEcho()
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise _CartridgeCheckFailed(
-                        Checked.SILENT, f"runtime identity probe timed out after {RUNTIME_PROBE_TIMEOUT}s"
-                    )
-                try:
-                    frame = resp_q.get(timeout=remaining)
-                except queue.Empty:
-                    raise _CartridgeCheckFailed(
-                        Checked.SILENT, f"runtime identity probe timed out after {RUNTIME_PROBE_TIMEOUT}s"
-                    )
-                try:
-                    if echo.accept(frame):
-                        return
-                except HandshakeError as e:
-                    raise _CartridgeCheckFailed(Checked.FAILED, str(e)) from e
-        finally:
-            with self._lock:
-                self._external_response_channels.pop(rid_key, None)
 
     def _find_route_for_cap(
         self, request: CapUrn, preferred: Optional[CapUrn] = None
@@ -2097,14 +2078,6 @@ class _MasterConnection:
     failed_checks: "_FailedChecks" = field(default_factory=lambda: _FailedChecks())
 
 
-class _CartridgeCheckFailed(Exception):
-    """A cartridge did not pass its identity check; its host goes on."""
-
-    def __init__(self, checked: Checked, why: str):
-        super().__init__(why)
-        self.checked = checked
-
-
 class _FailedChecks:
     """The cartridges of a master that did not pass the switch's identity
     check, with why. Their host may go on listing one as attached — it can
@@ -2120,6 +2093,14 @@ class _FailedChecks:
             message=why,
             detected_at_unix_seconds=int(time.time()),
         )
+
+    def take(self, failures: List[CheckFailure], cartridges: List[InstalledCartridgeRecord]) -> None:
+        """Take the cartridges that did not pass, and mark them in
+        ``cartridges``, what their host holds."""
+        for failure in failures:
+            _say_check_failed(failure.cartridge, failure.why)
+            self.add(failure.cartridge, failure.why)
+        self.mark(cartridges)
 
     def mark(self, cartridges: List[InstalledCartridgeRecord]) -> None:
         """Mark in ``cartridges`` those that failed: not attached, with no caps
@@ -2146,65 +2127,52 @@ class _Opening:
     host_protocol_stats: Optional[HostProtocolStats]
     failed: _FailedChecks = field(default_factory=_FailedChecks)
 
-    def check_host(self, reader: FrameReader, writer: FrameWriter, master_idx: int) -> None:
+    def check_host(
+        self, reader: ReadAhead, writer: FrameWriter, master_idx: int
+    ) -> List[Tuple[CartridgeAddress, RequestKey]]:
         """Check the host's cartridges until it is known whether it is ready
-        (``host_readiness``). Raises ``ProtocolError`` saying why it is not."""
-        checked: List[Checked] = []
-        reasons: List[str] = []
+        (:class:`HostCheck`). Raises ``ProtocolError`` saying why it is not.
+        Returns the checks made that nothing has answered yet."""
+        check = HostCheck()
         while True:
-            target = host_readiness(self.installed_cartridges, checked)
-            if target is HostReadiness.READY:
-                return
-            if target is HostReadiness.UNANSWERED:
-                raise ProtocolError("; ".join(reasons))
+            step = check.next(self.installed_cartridges)
+            if isinstance(step, HostReady):
+                return check.unanswered()
+            if isinstance(step, HostUnanswered):
+                raise ProtocolError(step.why)
+            if isinstance(step, CheckCartridges):
+                for target in step.targets:
+                    key = (MessageId(0), MessageId.new_uuid())
+                    frames = identity_probe_frames(key[1], key[0])
+                    target.stamp(frames[0])
+                    try:
+                        for frame in frames:
+                            writer.write(frame)
+                    except Exception as e:
+                        raise ProtocolError(f"identity verification send failed: {e}") from e
+                    check.asked(target, key)
+                continue
             try:
-                self._check_cartridge(target, reader, writer, master_idx)
-                checked.append(Checked.PASSED)
-            except _CartridgeCheckFailed as failure:
-                _say_check_failed(target, str(failure))
-                self.failed.add(target, str(failure))
-                self.failed.mark(self.installed_cartridges)
-                self.caps = _cap_urns_of(self.installed_cartridges)
-                checked.append(failure.checked)
-                reasons.append(str(failure))
-
-    def _check_cartridge(
-        self, target: CartridgeAddress, reader: FrameReader, writer: FrameWriter, master_idx: int
-    ) -> None:
-        rid = MessageId.new_uuid()
-        frames = identity_probe_frames(rid, MessageId(0))
-        target.stamp(frames[0])
-        try:
-            for frame in frames:
-                writer.write(frame)
-        except Exception as e:
-            raise ProtocolError(f"identity verification send failed: {e}") from e
-        echo = IdentityEcho()
-        while True:
-            try:
-                frame = reader.read()
+                frame = reader.read_until(step.until)
+            except queue.Empty:
+                failures = check.overdue()
             except Exception as e:
                 raise ProtocolError(f"identity verification read failed: {e}") from e
-            if frame is None:
-                raise ProtocolError("connection closed during identity verification")
-            # The host says again what it holds when a start it made for the
-            # check changed it, and says so before it answers the check.
-            if frame.frame_type == FrameType.RELAY_NOTIFY:
-                self.manifest, self.limits = _read_relay_notify(frame, master_idx)
-                _, self.installed_cartridges, self.host_protocol_stats = _parse_relay_notify_payload(self.manifest)
-                self.failed.mark(self.installed_cartridges)
-                self.caps = _cap_urns_of(self.installed_cartridges)
-                reader.set_limits(self.limits)
-                writer.set_limits(self.limits)
-                continue
-            # What answers an earlier check, too late, says nothing of this one.
-            if frame.id != rid:
-                continue
-            try:
-                if echo.accept(frame):
-                    return
-            except HandshakeError as e:
-                raise _CartridgeCheckFailed(Checked.FAILED, f"identity verification failed: {e}") from e
+            else:
+                if frame is None:
+                    raise ProtocolError("connection closed during identity verification")
+                # The host says again what it holds when a start it made for a
+                # check changed it, and says so before it answers the check.
+                if frame.frame_type == FrameType.RELAY_NOTIFY:
+                    self.manifest, self.limits = _read_relay_notify(frame, master_idx)
+                    _, self.installed_cartridges, self.host_protocol_stats = _parse_relay_notify_payload(self.manifest)
+                    reader.set_limits(self.limits)
+                    writer.set_limits(self.limits)
+                    failures = []
+                else:
+                    failures = check.answered(frame)
+            self.failed.take(failures, self.installed_cartridges)
+            self.caps = _cap_urns_of(self.installed_cartridges)
 
 
 # =============================================================================
