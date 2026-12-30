@@ -341,16 +341,18 @@ def test_7420_two_cartridges_on_one_master_serve_one_cap_and_each_call_is_addres
     assert reqs.empty(), "no second call reaches the master while the chosen cartridge's permit is held"
 
 
-# TEST7424: a master's identity probe is addressed to its first attached
-# cartridge in attach order. A cartridge its host refused — a twin of another
-# artifact of one identity among them — is not attached and is passed over; a
-# master with no attached cartridge is not probed.
-def test_7424_the_identity_probe_is_addressed_to_the_first_attached_cartridge():
-    from capdag.bifaci.cartridge_address import identity_probe_target
+# TEST7424: whether a host is ready, and which of its cartridges is checked
+# next. The first attached one is, in attach order, past those the host refused
+# (a twin of one identity among them); one that did not pass is not attached,
+# and the next is checked. The host is ready with the first that passes, and
+# with none left to check; it is not when it answered no check.
+def test_7424_a_host_is_checked_by_its_attached_cartridges_in_turn():
+    from capdag.bifaci.cartridge_address import Checked, HostReadiness, host_readiness
     from capdag.bifaci.relay_switch import (
         CartridgeAttachmentError,
         CartridgeAttachmentErrorKind,
         InstalledCartridgeRecord,
+        _FailedChecks,
     )
 
     def record(cartridge_id, sha, refused=None):
@@ -370,11 +372,137 @@ def test_7424_the_identity_probe_is_addressed_to_the_first_attached_cartridge():
     first = record("first", "b" * 64)
     second = record("second", "c" * 64)
 
-    assert identity_probe_target([twin, twin, first, second]) == CartridgeAddress.of(first), (
-        "the first attached cartridge is probed, past the refused twins"
-    )
-    assert identity_probe_target([second, first]) == CartridgeAddress.of(second), "attach order decides"
-    assert identity_probe_target([twin, twin]) is None, "nothing attached is probed"
+    host = [twin, twin, first, second]
+    assert host_readiness(host, []) == CartridgeAddress.of(first), "the first attached, past the refused twins"
+    assert host_readiness([second, first], []) == CartridgeAddress.of(second), "attach order decides"
+    assert host_readiness(host, [Checked.PASSED]) is HostReadiness.READY, "one that passes is enough"
+    assert host_readiness([twin, twin], []) is HostReadiness.READY, "nothing attached is not checked"
+
+    failed = _FailedChecks()
+    for outcome in (Checked.FAILED, Checked.SILENT):
+        failed.add(CartridgeAddress.of(first), "it answered wrongly")
+        failed.mark(host)
+        assert host_readiness(host, [outcome]) == CartridgeAddress.of(second), "the next, whatever the first came to"
+    assert first.attachment_error.message == "it answered wrongly"
+    assert twin.attachment_error.message == "twin is refused", "the host's own reason stands"
+    failed.add(CartridgeAddress.of(second), "it answered wrongly too")
+    failed.mark(host)
+    assert host_readiness(host, [Checked.SILENT, Checked.FAILED]) is HostReadiness.READY, "none is left"
+    assert host_readiness(host, [Checked.SILENT, Checked.SILENT]) is HostReadiness.UNANSWERED
+
+    again = [record("first", "b" * 64)]
+    failed.mark(again)
+    assert again[0].attachment_error is not None, "it stays failed while its host lists it"
+    back = [record("second", "c" * 64)]
+    failed.mark(back)
+    assert back[0].attachment_error is None, "one that was removed and comes back is checked anew"
+
+
+def _own_cap(cartridge_id):
+    return f'cap:in="media:void";test-{cartridge_id};out="media:void"'
+
+
+def _host_of(ids, runs, joins_with, slot="host"):
+    """A connected host holding the cartridges ``ids``, in this attach order,
+    each serving identity and a cap of its own name. It answers an identity
+    probe with an echo for the cartridges of ``runs`` and with the ERR of a
+    broken one for the others, and goes on listing every one as attached. It
+    says what it holds as it joins (``joins_with``) or right after. Returns its
+    socket pair and the list of the ids it was asked for."""
+    from capdag.bifaci.cartridge_address import TARGET_CARTRIDGE_META
+
+    engine_read, slave_write = socket.socketpair()
+    slave_read, engine_write = socket.socketpair()
+    asked = []
+    rows = []
+    for number, cartridge_id in enumerate(ids):
+        caps = [CAP_IDENTITY, _own_cap(cartridge_id)]
+        rows.append({
+            "registry_url": None,
+            "channel": "release",
+            "id": cartridge_id,
+            "version": "1.0.0",
+            "sha256": f"{number:064x}",
+            "runtime_stats": {"running": True, "pools": _test_pool_states_json(caps)},
+            "cap_groups": [{"name": "test", "adapter_urns": [], "caps": [
+                {"urn": urn, "title": "test", "aliases": ["test"], "args": []} for urn in caps
+            ]}],
+        })
+
+    def host():
+        reader = FrameReader(slave_read.makefile("rb"))
+        writer = FrameWriter(slave_write.makefile("wb"))
+        if not joins_with:
+            send_notify(writer, {"installed_cartridges": []}, Limits.default())
+        send_notify(writer, {"installed_cartridges": rows}, Limits.default())
+        call, nonce = None, bytearray()
+        while (frame := reader.read()) is not None:
+            if frame.frame_type == FrameType.REQ:
+                call, nonce = frame, bytearray()
+            elif frame.frame_type == FrameType.CHUNK:
+                nonce.extend(frame.payload)
+            elif frame.frame_type == FrameType.END:
+                cartridge_id = CartridgeAddress.from_meta(call.meta[TARGET_CARTRIDGE_META]).id
+                asked.append(cartridge_id)
+                if cartridge_id in runs:
+                    said = bytes(nonce)
+                    answer = [
+                        Frame.stream_start(call.id, "echo", "media:"),
+                        Frame.chunk(call.id, "echo", 0, said, 0, compute_checksum(said)),
+                        Frame.stream_end(call.id, "echo", 1),
+                        Frame.end(call.id, None),
+                    ]
+                else:
+                    answer = [Frame.err(call.id, "BROKEN", AttributionClass.ENVIRONMENT, f"{cartridge_id} is broken")]
+                for reply in answer:
+                    reply.routing_id = call.routing_id
+                    writer.write(reply)
+
+    threading.Thread(target=host, daemon=True).start()
+    return SocketPair(id=slot, read=engine_read.makefile("rb"), write=engine_write.makefile("wb")), asked
+
+
+def _switch_with_a_host():
+    """A switch is made with a host; this one runs, and is not what is tested."""
+    pair, _ = _host_of(["base"], runs={"base"}, joins_with=True, slot="base")
+    return RelaySwitch([pair], _FULL_POLICY)
+
+
+# TEST25061: a cartridge that does not pass the check made of a host as it joins
+# does not keep the host's others from running: the next attached one is
+# checked, and the first that passes makes the host ready. Each that did not is
+# listed with its reason and never routed to.
+def test_25061_a_host_is_ready_with_the_first_of_its_cartridges_that_runs():
+    pair, asked = _host_of(["one", "two", "three", "four"], runs={"three", "four"}, joins_with=True)
+    switch = _switch_with_a_host()
+    host = switch.add_master(pair)
+
+    assert switch._masters[host].healthy
+    assert asked == ["one", "two", "three"], "in attach order, until one passes"
+    rows = {row.id: row for row in switch.installed_cartridges()}
+    for broken in ("one", "two"):
+        assert f"{broken} is broken" in rows[broken].attachment_error.message
+        assert _master_for(switch, _own_cap(broken)) is None
+    for running in ("three", "four"):
+        assert rows[running].attachment_error is None
+        assert _master_for(switch, _own_cap(running)) == host
+
+
+# TEST25062: the same of a host whose cartridges come after it has joined,
+# checked at run time.
+def test_25062_a_running_host_is_ready_with_the_first_of_its_new_cartridges_that_runs():
+    pair, _ = _host_of(["one", "two"], runs={"two"}, joins_with=False)
+    switch = _switch_with_a_host()
+    host = switch.add_master(pair)
+    switch.start_background_pump()
+
+    deadline = time.monotonic() + 15
+    while _master_for(switch, _own_cap("two")) is None:
+        assert time.monotonic() < deadline, f"it is not ready: {switch._masters[host].last_error}"
+        time.sleep(0.02)
+    rows = {row.id: row for row in switch.installed_cartridges()}
+    assert "one is broken" in rows["one"].attachment_error.message
+    assert _master_for(switch, _own_cap("one")) is None
 
 
 # TEST426: Single master REQ/response routing
@@ -1681,6 +1809,8 @@ def _deferred_identity_slave(slave_read, slave_write, caps, succeed: bool, start
                 err = Frame.err(frame.id, "BROKEN", AttributionClass.INTERNAL, "test cartridge")
                 err.routing_id = frame.routing_id
                 writer.write(err)
+                while reader.read() is not None:
+                    pass
                 return
         elif frame.frame_type == FrameType.CHUNK:
             if frame.payload is not None:
@@ -1735,30 +1865,26 @@ def _build_deferred_switch(succeed: bool, starting: float = 0.0):
     return switch
 
 
-# TEST0131: empty→non-empty transition must run a runtime identity probe;
-# a master that fails it ends up unhealthy with last_error and its caps are
-# excluded from routing.
+# TEST0131: empty→non-empty transition must run a runtime identity probe; a
+# cartridge that fails it is not attached, says why, and its caps are excluded
+# from routing. Its host, which answers, is ready.
 def test_0131_runtime_identity_probe_required_on_empty_to_nonempty_transition():
     switch = _build_deferred_switch(succeed=False)
 
     deadline = time.monotonic() + 15
-    master_unhealthy = False
-    while time.monotonic() < deadline:
+    failed = None
+    while failed is None and time.monotonic() < deadline:
         with switch._lock:
-            if switch._masters:
-                m = switch._masters[0]
-                if (not m.healthy) and m.last_error is not None:
-                    master_unhealthy = True
-                    break
-        time.sleep(0.05)
-    assert master_unhealthy, (
-        "master must be marked unhealthy after the runtime identity probe fails"
-    )
+            rows = switch._masters[0].installed_cartridges
+            failed = rows[0].attachment_error if rows else None
+        time.sleep(0.02)
+    assert failed is not None, "the cartridge that failed the runtime identity probe is not attached"
+    assert "[BROKEN] test cartridge" in failed.message
 
-    # The unverified master's caps must NOT be routable — checked via the
+    # The unverified cartridge's caps must NOT be routable — checked via the
     # dispatch path, never by string-comparing URNs.
     assert _master_for(switch, DEFERRED_TEST_CAP) is None, (
-        "unverified master's caps must be excluded from routing"
+        "an unverified cartridge's caps must be excluded from routing"
     )
 
 
@@ -1806,10 +1932,10 @@ def test_1715_an_identity_probe_waits_for_its_cartridge_to_start():
 
 
 # TEST1897: the installed-cartridge INVENTORY is NOT health-filtered. A
-# master held unhealthy by a failed probe still has its cartridges visible in
+# master held unhealthy by its runtime probe still has its cartridges visible in
 # the inventory aggregate, even though its caps are excluded from routing.
 def test_1897_unhealthy_master_inventory_retained_but_not_routable():
-    switch = _build_deferred_switch(succeed=False)
+    switch = _build_deferred_switch(succeed=True, starting=3600.0)
 
     deadline = time.monotonic() + 15
     unhealthy = False
@@ -1821,7 +1947,7 @@ def test_1897_unhealthy_master_inventory_retained_but_not_routable():
                     unhealthy = True
                     break
         time.sleep(0.05)
-    assert unhealthy, "master must be unhealthy after the probe fails"
+    assert unhealthy, "a master is unhealthy until its probe is answered"
 
     # ROUTING: the unhealthy master's caps are excluded (dispatch path).
     assert _master_for(switch, DEFERRED_TEST_CAP) is None, (

@@ -939,15 +939,6 @@ def verify_identity(reader: FrameReader, writer: FrameWriter) -> None:
     _verify_identity_with(reader, writer, identity_probe_frames(MessageId.new_uuid(), MessageId(0)))
 
 
-def verify_addressed_identity(reader: FrameReader, writer: FrameWriter, target) -> None:
-    """``verify_identity`` through a host carrying several cartridges: the
-    probe's REQ names ``target`` (a ``CartridgeAddress``), the cartridge the
-    host delivers it to."""
-    frames = identity_probe_frames(MessageId.new_uuid(), MessageId(0))
-    target.stamp(frames[0])
-    _verify_identity_with(reader, writer, frames)
-
-
 def _verify_identity_with(reader: FrameReader, writer: FrameWriter, frames: list) -> None:
     for frame in frames:
         writer.write(frame)

@@ -11,6 +11,7 @@ earlier with MISPLACED).
 
 import stat
 import sys
+import time
 
 import pytest
 
@@ -485,3 +486,32 @@ def test_1932_a_bundled_cartridge_built_for_another_fabric_is_refused_unstarted(
     out = discover_cartridges(tmp_path, _bundled_identity(_recorded("a" * 64, 2)))
     _expect_incompatible(out, CartridgeAttachmentErrorKind.FABRIC_MANIFEST_VERSION_MISMATCH)
     assert "was built for fabric manifest 2, as its build's signed bundle manifest records" in out[0].error.message, out[0].error.message
+
+
+# TEST25063: discovery ends with a cartridge that is alive and never greets: it
+# is stopped at the limit and says so. Several are waited for together, not one
+# after another, and the others are found all the same.
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are shell scripts")
+def test_25063_cartridges_that_never_greet_do_not_hold_discovery_up(tmp_path):
+    def place(name, does):
+        json_text = _dev_cartridge_json("nightly", 1).replace('"name":"cart"', f'"name":"{name}"')
+        assert f'"{name}"' in json_text
+        _install_fixture(tmp_path, "dev", "nightly", name, "1.0.0", json_text, "cart")
+        entry = tmp_path / "dev" / f"v{CARTRIDGE_REGISTRY_VERSION}" / "nightly" / name / "1.0.0" / "cart"
+        entry.write_text(f"#!/bin/sh\n{does}\n")
+        entry.chmod(0o755)
+
+    silent = {"silent-a", "silent-b", "silent-c", "silent-d"}
+    for name in silent:
+        place(name, "exec sleep 300")
+    place("ends", "exit 3")
+
+    limit = 2.0
+    began = time.monotonic()
+    found = discover_cartridges(tmp_path, _nightly_dev_identity(), limit)
+    assert time.monotonic() - began < limit * 3, "waited for together"
+    assert {cartridge.id for cartridge in found} == silent | {"ends"}
+    for cartridge in found:
+        assert cartridge.error.kind == CartridgeAttachmentErrorKind.HANDSHAKE_FAILED
+        stopped = "did not greet its host within 2 s, so it was stopped" in cartridge.error.message
+        assert stopped == (cartridge.id in silent), cartridge.error.message

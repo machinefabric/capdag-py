@@ -27,10 +27,11 @@ import logging
 import subprocess
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from functools import cmp_to_key
+from functools import cmp_to_key, partial
 from pathlib import Path
-from typing import Any, List, Optional, Union
+from typing import Any, Callable, List, Optional, Union
 
 from capdag.bifaci.bundle_manifest import BundledCartridge, BundleError, BundleProof
 from capdag.bifaci.cartridge_json import (
@@ -41,6 +42,7 @@ from capdag.bifaci.cartridge_json import (
 )
 from capdag.bifaci import cartridge_log, launch
 from capdag.bifaci.cartridge_repo import CartridgeChannel, compare_versions
+from capdag.bifaci.cartridge_start import CARTRIDGE_START_TIMEOUT
 from capdag.bifaci.charter import CharterError, RegistryFolder
 from capdag.bifaci.io import FrameReader, FrameWriter, handshake, verify_identity
 from capdag.bifaci.relay_switch import (
@@ -357,13 +359,21 @@ def _with_stderr(message: str, tail: _StderrTail) -> str:
     )
 
 
-def probe_cartridge_cap_groups(path: Path, interpreter: Optional[Path]) -> List[Any]:
+#: How many cartridges are greeted at the same time.
+_GREETED_TOGETHER = 8
+
+
+def probe_cartridge_cap_groups(
+    path: Path, interpreter: Optional[Path], limit: float = CARTRIDGE_START_TIMEOUT
+) -> List[Any]:
     """Probe a cartridge binary for its capability surface.
 
     Spawns the binary, performs the bifaci HELLO handshake, parses the
     manifest, returns its full ``cap_groups``, then kills the process. A
     binary that fails to spawn, fails HELLO, or returns an unparseable
-    manifest raises — the caller surfaces it as ``HANDSHAKE_FAILED``.
+    manifest raises — the caller surfaces it as ``HANDSHAKE_FAILED``. So does
+    one that is alive and has not greeted within ``limit`` seconds, by default
+    the time a host gives a start: it is stopped.
     ``interpreter`` is the one its install recorded for a script entry, so the
     probe starts the cartridge as its host will.
     """
@@ -391,6 +401,16 @@ def probe_cartridge_cap_groups(path: Path, interpreter: Optional[Path]) -> List[
     reader = FrameReader(child.stdout)
     writer = FrameWriter(child.stdin)
 
+    # Stopping the process ends its output, which ends the read that waits on it.
+    late = threading.Event()
+
+    def stop() -> None:
+        late.set()
+        child.kill()
+
+    clock = threading.Timer(limit, stop)
+    clock.daemon = True
+    clock.start()
     try:
         result = handshake(reader, writer)
         verify_identity(reader, writer)
@@ -400,8 +420,14 @@ def probe_cartridge_cap_groups(path: Path, interpreter: Optional[Path]) -> List[
         except Exception:
             pass
         child.wait()
-        raise RuntimeError(_with_stderr(f"cartridge {path} HELLO failed: {e}", stderr_tail)) from e
+        why = (
+            f"cartridge {path} was started but did not greet its host within {limit:g} s, so it was stopped"
+            if late.is_set()
+            else f"cartridge {path} HELLO failed: {e}"
+        )
+        raise RuntimeError(_with_stderr(why, stderr_tail)) from e
     finally:
+        clock.cancel()
         # SIGKILL immediately — we have the manifest and don't wait for a
         # clean exit — then reap the process and release its pipes, so no
         # pipe outlives the probe. Bytes still buffered for a child that
@@ -436,6 +462,7 @@ def probe_cartridge_cap_groups(path: Path, interpreter: Optional[Path]) -> List[
 def discover_cartridges(
     cartridges_root: Path,
     identity: DiscoveryIdentity,
+    limit: float = CARTRIDGE_START_TIMEOUT,
 ) -> List[DiscoveredCartridge]:
     """Discover every cartridge under ``{cartridges_root}/{slug}/{channel}/``.
 
@@ -455,10 +482,15 @@ def discover_cartridges(
     ``dev/`` slot (null registry_url), and the engine's bundled cartridges
     all coexist and load together. The channel folder IS still pinned to
     the host's channel — release and nightly artefacts never mix.
+
+    Each cartridge started for what it can do has ``limit`` seconds to greet.
+    They are greeted side by side, so that cartridges that never answer are
+    waited for together and not one after another; the roster keeps the scan's
+    order.
     """
-    discovered: List[DiscoveredCartridge] = []
+    scanned: List[Union[DiscoveredCartridge, Callable[[], DiscoveredCartridge]]] = []
     if not cartridges_root.is_dir():
-        return discovered
+        return []
 
     try:
         slug_entries = sorted(cartridges_root.iterdir())
@@ -489,9 +521,48 @@ def discover_cartridges(
         if not scan_root.is_dir():
             # This slug has no subtree for the host's (version, channel) — skip.
             continue
-        _scan_channel_root(scan_root, slug_dir, folder, folder_error, identity, discovered)
+        _scan_channel_root(scan_root, slug_dir, folder, folder_error, identity, scanned, limit)
 
-    return discovered
+    with ThreadPoolExecutor(max_workers=_GREETED_TOGETHER) as greeters:
+        greetings = [greeters.submit(found) if callable(found) else found for found in scanned]
+        return [found.result() if isinstance(found, Future) else found for found in greetings]
+
+
+def _greet(version_dir: Path, cj: CartridgeJson, limit: float) -> DiscoveredCartridge:
+    """Start the cartridge in ``version_dir`` for what it can do, and classify
+    it by whether it says so."""
+    entry_point = cj.resolve_entry_point(version_dir)
+    try:
+        cap_groups = probe_cartridge_cap_groups(entry_point, cj.interpreter_path(), limit)
+    except Exception as e:
+        logger.error(
+            "Failed to probe cartridge entry point (%s) — surfacing as incompatible: %s",
+            version_dir,
+            e,
+        )
+        return DiscoveredCartridgeIncompatible(
+            version_dir=version_dir,
+            id=cj.name,
+            channel=CartridgeChannel(cj.channel),
+            registry_url=cj.registry_url,
+            version=cj.version,
+            error=CartridgeAttachmentError(
+                kind=CartridgeAttachmentErrorKind.HANDSHAKE_FAILED,
+                message=f"HELLO handshake / cap discovery probe failed: {e}",
+                detected_at_unix_seconds=_unix_seconds_now(),
+            ),
+        )
+    return DiscoveredCartridgeDirectory(
+        entry_point=entry_point,
+        interpreter=cj.interpreter_path(),
+        version_dir=version_dir,
+        id=cj.name,
+        channel=CartridgeChannel(cj.channel),
+        registry_url=cj.registry_url,
+        version=cj.version,
+        cap_groups=cap_groups,
+        bundle_sha256=None,
+    )
 
 
 def _scan_channel_root(
@@ -500,13 +571,15 @@ def _scan_channel_root(
     folder: Optional[RegistryFolder],
     folder_error: Optional[CharterError],
     identity: DiscoveryIdentity,
-    discovered: List[DiscoveredCartridge],
+    scanned: List[Union[DiscoveredCartridge, Callable[[], DiscoveredCartridge]]],
+    limit: float,
 ) -> None:
     """Scan one ``{slug}/{channel}/`` root: classify each cartridge name
     directory's newest version against the host identity and the registry
     folder it sits under — opened through the charter stored in it, or
     ``folder_error`` why it could not be. Appends results to
-    ``discovered``."""
+    ``scanned``: a cartridge that has to be started to say what it can do as
+    the call that starts it."""
     try:
         name_entries = sorted(scan_root.iterdir())
     except OSError as e:
@@ -565,7 +638,7 @@ def _scan_channel_root(
                 version_dir,
                 folder_error,
             )
-            discovered.append(
+            scanned.append(
                 DiscoveredCartridgeIncompatible(
                     version_dir=version_dir,
                     id=path_derived_name,
@@ -604,7 +677,7 @@ def _scan_channel_root(
                 version_dir,
                 e,
             )
-            discovered.append(
+            scanned.append(
                 DiscoveredCartridgeIncompatible(
                     version_dir=version_dir,
                     id=path_derived_name,
@@ -630,7 +703,7 @@ def _scan_channel_root(
                 cj.version,
                 refused.message,
             )
-            discovered.append(
+            scanned.append(
                 DiscoveredCartridgeIncompatible(
                     version_dir=version_dir,
                     id=cj.name,
@@ -648,7 +721,7 @@ def _scan_channel_root(
         # host holds its bytes to the recorded hash when it starts it, which
         # is when they are about to run.
         if admitted.bundled is not None:
-            discovered.append(
+            scanned.append(
                 DiscoveredCartridgeDirectory(
                     entry_point=cj.resolve_entry_point(version_dir),
                     interpreter=cj.interpreter_path(),
@@ -665,43 +738,6 @@ def _scan_channel_root(
             )
             continue
 
-        entry_point = cj.resolve_entry_point(version_dir)
-        try:
-            cap_groups = probe_cartridge_cap_groups(entry_point, cj.interpreter_path())
-        except Exception as e:
-            logger.error(
-                "Failed to probe cartridge entry point (%s) — surfacing as incompatible: %s",
-                version_dir,
-                e,
-            )
-            discovered.append(
-                DiscoveredCartridgeIncompatible(
-                    version_dir=version_dir,
-                    id=cj.name,
-                    channel=cj_channel,
-                    registry_url=cj.registry_url,
-                    version=cj.version,
-                    error=CartridgeAttachmentError(
-                        kind=CartridgeAttachmentErrorKind.HANDSHAKE_FAILED,
-                        message=f"HELLO handshake / cap discovery probe failed: {e}",
-                        detected_at_unix_seconds=detected_at,
-                    ),
-                )
-            )
-            continue
-
-        discovered.append(
-            DiscoveredCartridgeDirectory(
-                entry_point=entry_point,
-                interpreter=cj.interpreter_path(),
-                version_dir=version_dir,
-                id=cj.name,
-                channel=cj_channel,
-                registry_url=cj.registry_url,
-                version=cj.version,
-                cap_groups=cap_groups,
-                bundle_sha256=None,
-            )
-        )
+        scanned.append(partial(_greet, version_dir, cj, limit))
 
 
