@@ -3,7 +3,7 @@
 #include "capdagFormal_program.h"
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.ctorElim */
-/* Source: CapDAG/Bifaci/Greet.lean:185:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:197:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorElim(lungo_obj x_1, lungo_obj x_2, uint8_t x_3, lungo_obj x_4, lungo_obj x_5) {
     (void)x_1;
     (void)x_2;
@@ -15,7 +15,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorElim(lungo_obj x_1,
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.ctorElim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.ctorElim */
-/* Source: CapDAG/Bifaci/Greet.lean:185:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:197:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorElim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
     uint8_t x_6;
     lungo_obj x_7;
@@ -28,7 +28,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorElim_d__boxed(lungo
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.ctorElim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.ctorElim */
-/* Source: CapDAG/Bifaci/Greet.lean:185:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:197:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorElim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -36,7 +36,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorElim_d__redArg(lung
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.ctorElim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.ctorElim */
-/* Source: CapDAG/Bifaci/Greet.lean:185:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:197:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorElim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorElim_d__redArg(x_1);
@@ -78,7 +78,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dctorIdx_d__boxed(lungo_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.itsAnswer.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:187:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:199:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -89,7 +89,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim(lungo_o
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.itsAnswer.elim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.itsAnswer.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:187:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:199:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -101,7 +101,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim_d__boxe
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.itsAnswer.elim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.itsAnswer.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:187:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:199:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -109,7 +109,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.itsAnswer.elim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.itsAnswer.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:187:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:199:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim_d__redArg(x_1);
@@ -118,7 +118,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_ditsAnswer_delim_d__redA
 }
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.nothingYet.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:192:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:204:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dnothingYet_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -129,7 +129,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dnothingYet_delim(lungo_
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.nothingYet.elim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.nothingYet.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:192:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:204:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dnothingYet_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -141,7 +141,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dnothingYet_delim_d__box
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.nothingYet.elim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.nothingYet.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:192:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:204:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dnothingYet_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -149,7 +149,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dnothingYet_delim_d__red
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.nothingYet.elim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.nothingYet.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:192:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:204:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dnothingYet_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dnothingYet_delim_d__redArg(x_1);
@@ -204,7 +204,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dofNat_d__boxed(lungo_ob
 }
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.theLastAnswer.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:189:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:201:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -215,7 +215,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim(lun
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.theLastAnswer.elim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.theLastAnswer.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:189:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:201:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -227,7 +227,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim_d__
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.theLastAnswer.elim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.theLastAnswer.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:189:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:201:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -235,7 +235,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim_d__
 
 /* Lean: CapDAG.Bifaci.Greet.GoesBy.theLastAnswer.elim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.GoesBy.theLastAnswer.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:189:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:201:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim_d__redArg(x_1);
@@ -244,63 +244,70 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGoesBy_dtheLastAnswer_delim_d__
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Greeting.heard */
-/* Source: CapDAG/Bifaci/Greet.lean:63:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:75:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dheard(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
     lungo_obj x_5;
-    lungo_obj x_7;
-    uint8_t x_8;
-    lungo_obj x_9;
+    lungo_obj x_6;
+    lungo_obj x_8;
+    uint8_t x_9;
     lungo_obj x_10;
+    lungo_obj x_11;
     lungo_obj x_12;
-    lungo_obj x_13;
-    uint8_t x_14;
+    lungo_obj x_14;
+    lungo_obj x_15;
+    uint8_t x_16;
     x_3 = lungo_ctor_get(x_1, 0);
     x_4 = lungo_ctor_get(x_1, 1);
     x_5 = lungo_ctor_get(x_1, 2);
-    x_14 = !lungo_is_exclusive(x_1);
-    switch (x_14) {
+    x_6 = lungo_ctor_get(x_1, 3);
+    x_16 = !lungo_is_exclusive(x_1);
+    switch (x_16) {
         case 0: {
-            x_7 = x_1;
-            x_8 = x_14;
-            goto block_6;
+            x_8 = x_1;
+            x_9 = x_16;
+            goto block_7;
         }
         default: {
+            lungo_inc(x_6);
             lungo_inc(x_5);
             lungo_inc(x_4);
             lungo_inc(x_3);
             lungo_dec(x_1);
-            x_7 = lungo_box(0);
-            x_8 = x_14;
-            goto block_6;
+            x_8 = lungo_box(0);
+            x_9 = x_16;
+            goto block_7;
         }
     }
-    block_6:;
-    x_9 = lungo_box(0);
-    x_10 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dheard_dspec__0(x_2, x_5, x_9);
-    switch (x_8) {
+    block_7:;
+    x_10 = lungo_box(0);
+    x_11 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dlate_dspec__0(x_2, x_5, x_10);
+    x_12 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dlate_dspec__0(x_2, x_6, x_10);
+    switch (x_9) {
         case 0: {
-            lungo_ctor_set(x_7, 2, x_10);
-            x_12 = x_7;
-            goto block_11;
+            lungo_ctor_set(x_8, 3, x_12);
+            lungo_ctor_set(x_8, 2, x_11);
+            x_14 = x_8;
+            goto block_13;
         }
         default: {
-            x_13 = lungo_alloc_ctor(0, 3, 0);
-            lungo_ctor_set(x_13, 0, x_3);
-            lungo_ctor_set(x_13, 1, x_4);
-            lungo_ctor_set(x_13, 2, x_10);
-            x_12 = x_13;
-            goto block_11;
+            x_15 = lungo_alloc_ctor(0, 4, 0);
+            lungo_ctor_set(x_15, 0, x_3);
+            lungo_ctor_set(x_15, 1, x_4);
+            lungo_ctor_set(x_15, 2, x_11);
+            lungo_ctor_set(x_15, 3, x_12);
+            x_14 = x_15;
+            goto block_13;
         }
     }
-    block_11:;
-    return x_12;
+    block_13:;
+    return x_14;
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Greeting.heard._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Greeting.heard */
-/* Source: CapDAG/Bifaci/Greet.lean:63:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:75:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dheard_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dheard(x_1, x_2);
@@ -308,8 +315,100 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dheard_d__boxed(lungo_
     return x_3;
 }
 
+/* Lean: CapDAG.Bifaci.Greet.Greeting.late */
+/* Source: CapDAG/Bifaci/Greet.lean:69:1 */
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dlate(lungo_obj x_1, lungo_obj x_2) {
+    lungo_obj x_3;
+    lungo_obj x_4;
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    uint8_t x_8;
+    lungo_obj x_10;
+    uint8_t x_11;
+    lungo_obj x_12;
+    lungo_obj x_13;
+    lungo_obj x_14;
+    lungo_obj x_15;
+    lungo_obj x_17;
+    lungo_obj x_18;
+    uint8_t x_19;
+    lungo_obj x_20;
+    lungo_obj x_21;
+    lungo_obj x_22;
+    lungo_obj x_23;
+    x_3 = lungo_ctor_get(x_1, 0);
+    x_4 = lungo_ctor_get(x_1, 1);
+    x_5 = lungo_ctor_get(x_1, 2);
+    x_6 = lungo_ctor_get(x_1, 3);
+    x_7 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dofFound_dspec__1_d__closed__0();
+    lungo_inc(x_5);
+    lungo_inc_ref(x_2);
+    x_8 = capdagFormal__l_List_delem_d__redArg(x_7, x_2, x_5);
+    switch (x_8) {
+        case 0: {
+            lungo_dec_ref(x_2);
+            return x_1;
+        }
+        default: {
+            lungo_inc(x_6);
+            lungo_inc(x_5);
+            lungo_inc(x_4);
+            lungo_inc(x_3);
+            x_19 = !lungo_is_exclusive(x_1);
+            switch (x_19) {
+                case 0: {
+                    x_20 = lungo_ctor_get(x_1, 3);
+                    lungo_dec(x_20);
+                    x_21 = lungo_ctor_get(x_1, 2);
+                    lungo_dec(x_21);
+                    x_22 = lungo_ctor_get(x_1, 1);
+                    lungo_dec(x_22);
+                    x_23 = lungo_ctor_get(x_1, 0);
+                    lungo_dec(x_23);
+                    x_10 = x_1;
+                    x_11 = x_19;
+                    goto block_9;
+                }
+                default: {
+                    lungo_dec(x_1);
+                    x_10 = lungo_box(0);
+                    x_11 = x_19;
+                    goto block_9;
+                }
+            }
+            block_9:;
+            x_12 = lungo_box(0);
+            x_13 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dlate_dspec__0(x_2, x_5, x_12);
+            x_14 = lungo_alloc_ctor(1, 2, 0);
+            lungo_ctor_set(x_14, 0, x_2);
+            lungo_ctor_set(x_14, 1, x_12);
+            x_15 = capdagFormal__l_List_dappendTR_d__redArg(x_6, x_14);
+            switch (x_11) {
+                case 0: {
+                    lungo_ctor_set(x_10, 3, x_15);
+                    lungo_ctor_set(x_10, 2, x_13);
+                    x_17 = x_10;
+                    goto block_16;
+                }
+                default: {
+                    x_18 = lungo_alloc_ctor(0, 4, 0);
+                    lungo_ctor_set(x_18, 0, x_3);
+                    lungo_ctor_set(x_18, 1, x_4);
+                    lungo_ctor_set(x_18, 2, x_13);
+                    lungo_ctor_set(x_18, 3, x_15);
+                    x_17 = x_18;
+                    goto block_16;
+                }
+            }
+            block_16:;
+            return x_17;
+        }
+    }
+}
+
 /* Lean: CapDAG.Bifaci.Greet.Greeting.recover */
-/* Source: CapDAG/Bifaci/Greet.lean:76:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:88:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_drecover(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -318,83 +417,82 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_drecover(lungo_obj x_1
     lungo_obj x_6;
     lungo_obj x_7;
     lungo_obj x_8;
-    lungo_obj x_10;
-    uint8_t x_11;
-    lungo_obj x_12;
-    lungo_obj x_14;
+    lungo_obj x_9;
+    lungo_obj x_11;
+    uint8_t x_12;
+    lungo_obj x_13;
     lungo_obj x_15;
-    uint8_t x_16;
-    lungo_obj x_17;
+    lungo_obj x_16;
+    uint8_t x_17;
     lungo_obj x_18;
     lungo_obj x_19;
     lungo_obj x_20;
     lungo_obj x_21;
-    x_2 = lungo_ctor_get(x_1, 2);
+    x_2 = lungo_ctor_get(x_1, 1);
     lungo_inc(x_2);
-    switch (lungo_obj_tag(x_2)) {
+    x_3 = lungo_ctor_get(x_1, 2);
+    lungo_inc(x_3);
+    x_4 = lungo_ctor_get(x_1, 3);
+    lungo_inc(x_4);
+    lungo_dec_ref(x_1);
+    x_5 = capdagFormal__l_List_dappendTR_d__redArg(x_3, x_4);
+    switch (lungo_obj_tag(x_5)) {
         case 0: {
-            x_3 = lungo_ctor_get(x_1, 1);
-            lungo_inc(x_3);
-            lungo_dec_ref(x_1);
-            x_4 = lungo_box(0);
-            x_5 = lungo_alloc_ctor(0, 2, 0);
-            lungo_ctor_set(x_5, 0, x_4);
-            lungo_ctor_set(x_5, 1, x_3);
-            return x_5;
+            x_6 = lungo_box(0);
+            x_7 = lungo_alloc_ctor(0, 2, 0);
+            lungo_ctor_set(x_7, 0, x_6);
+            lungo_ctor_set(x_7, 1, x_2);
+            return x_7;
         }
         default: {
-            x_6 = lungo_ctor_get(x_2, 1);
-            switch (lungo_obj_tag(x_6)) {
+            x_8 = lungo_ctor_get(x_5, 1);
+            lungo_inc(x_8);
+            switch (lungo_obj_tag(x_8)) {
                 case 0: {
-                    x_7 = lungo_ctor_get(x_1, 1);
-                    lungo_inc(x_7);
-                    lungo_dec_ref(x_1);
-                    x_8 = lungo_ctor_get(x_2, 0);
-                    x_16 = !lungo_is_exclusive(x_2);
-                    switch (x_16) {
+                    x_9 = lungo_ctor_get(x_5, 0);
+                    x_17 = !lungo_is_exclusive(x_5);
+                    switch (x_17) {
                         case 0: {
-                            x_17 = lungo_ctor_get(x_2, 1);
-                            lungo_dec(x_17);
-                            x_10 = x_2;
-                            x_11 = x_16;
-                            goto block_9;
+                            x_18 = lungo_ctor_get(x_5, 1);
+                            lungo_dec(x_18);
+                            x_11 = x_5;
+                            x_12 = x_17;
+                            goto block_10;
                         }
                         default: {
-                            lungo_inc(x_8);
-                            lungo_dec(x_2);
-                            x_10 = lungo_box(0);
-                            x_11 = x_16;
-                            goto block_9;
+                            lungo_inc(x_9);
+                            lungo_dec(x_5);
+                            x_11 = lungo_box(0);
+                            x_12 = x_17;
+                            goto block_10;
                         }
                     }
-                    block_9:;
-                    x_12 = lungo_alloc_ctor(1, 1, 0);
-                    lungo_ctor_set(x_12, 0, x_8);
-                    switch (x_11) {
+                    block_10:;
+                    x_13 = lungo_alloc_ctor(1, 1, 0);
+                    lungo_ctor_set(x_13, 0, x_9);
+                    switch (x_12) {
                         case 0: {
-                            lungo_ctor_set_tag(x_10, 0);
-                            lungo_ctor_set(x_10, 1, x_7);
-                            lungo_ctor_set(x_10, 0, x_12);
-                            x_14 = x_10;
-                            goto block_13;
+                            lungo_ctor_set_tag(x_11, 0);
+                            lungo_ctor_set(x_11, 1, x_2);
+                            lungo_ctor_set(x_11, 0, x_13);
+                            x_15 = x_11;
+                            goto block_14;
                         }
                         default: {
-                            x_15 = lungo_alloc_ctor(0, 2, 0);
-                            lungo_ctor_set(x_15, 0, x_12);
-                            lungo_ctor_set(x_15, 1, x_7);
-                            x_14 = x_15;
-                            goto block_13;
+                            x_16 = lungo_alloc_ctor(0, 2, 0);
+                            lungo_ctor_set(x_16, 0, x_13);
+                            lungo_ctor_set(x_16, 1, x_2);
+                            x_15 = x_16;
+                            goto block_14;
                         }
                     }
-                    block_13:;
-                    return x_14;
+                    block_14:;
+                    return x_15;
                 }
                 default: {
-                    x_18 = lungo_ctor_get(x_1, 1);
-                    lungo_inc(x_18);
-                    lungo_dec_ref(x_1);
+                    lungo_dec(x_8);
                     x_19 = lungo_box(0);
-                    x_20 = capdagFormal__l_List_dappendTR_d__redArg(x_18, x_2);
+                    x_20 = capdagFormal__l_List_dappendTR_d__redArg(x_2, x_5);
                     x_21 = lungo_alloc_ctor(0, 2, 0);
                     lungo_ctor_set(x_21, 0, x_19);
                     lungo_ctor_set(x_21, 1, x_20);
@@ -406,128 +504,142 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_drecover(lungo_obj x_1
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Greeting.start */
-/* Source: CapDAG/Bifaci/Greet.lean:50:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:55:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
     lungo_obj x_5;
-    lungo_obj x_7;
-    uint8_t x_8;
-    lungo_obj x_9;
+    lungo_obj x_6;
+    lungo_obj x_8;
+    uint8_t x_9;
     lungo_obj x_10;
-    lungo_obj x_12;
-    uint8_t x_13;
-    lungo_obj x_15;
-    lungo_obj x_17;
+    lungo_obj x_11;
+    lungo_obj x_13;
+    uint8_t x_14;
+    lungo_obj x_16;
     lungo_obj x_18;
     lungo_obj x_19;
-    uint8_t x_20;
+    lungo_obj x_20;
     uint8_t x_21;
-    lungo_obj x_22;
+    uint8_t x_22;
     lungo_obj x_23;
     lungo_obj x_24;
     lungo_obj x_25;
     lungo_obj x_26;
+    lungo_obj x_27;
     lungo_obj x_28;
-    uint8_t x_29;
-    lungo_obj x_30;
+    lungo_obj x_29;
     lungo_obj x_31;
-    lungo_obj x_32;
+    uint8_t x_32;
     lungo_obj x_33;
     lungo_obj x_34;
     lungo_obj x_35;
+    lungo_obj x_36;
     lungo_obj x_37;
     lungo_obj x_38;
-    uint8_t x_39;
     lungo_obj x_40;
+    lungo_obj x_41;
+    uint8_t x_42;
+    lungo_obj x_43;
     x_3 = lungo_ctor_get(x_2, 0);
     switch (lungo_obj_tag(x_3)) {
         case 0: {
             x_4 = lungo_ctor_get(x_2, 2);
             switch (lungo_obj_tag(x_4)) {
                 case 0: {
-                    x_5 = lungo_ctor_get(x_2, 1);
-                    lungo_inc(x_5);
+                    x_5 = lungo_ctor_get(x_2, 3);
                     switch (lungo_obj_tag(x_5)) {
-                        case 1: {
-                            lungo_inc(x_4);
-                            x_21 = !lungo_is_exclusive(x_2);
-                            switch (x_21) {
-                                case 0: {
-                                    x_22 = lungo_ctor_get(x_2, 2);
-                                    lungo_dec(x_22);
-                                    x_23 = lungo_ctor_get(x_2, 1);
-                                    lungo_dec(x_23);
-                                    x_24 = lungo_ctor_get(x_2, 0);
-                                    lungo_dec(x_24);
-                                    x_7 = x_2;
-                                    x_8 = x_21;
-                                    goto block_6;
+                        case 0: {
+                            x_6 = lungo_ctor_get(x_2, 1);
+                            lungo_inc(x_6);
+                            switch (lungo_obj_tag(x_6)) {
+                                case 1: {
+                                    lungo_inc(x_5);
+                                    x_22 = !lungo_is_exclusive(x_2);
+                                    switch (x_22) {
+                                        case 0: {
+                                            x_23 = lungo_ctor_get(x_2, 3);
+                                            lungo_dec(x_23);
+                                            x_24 = lungo_ctor_get(x_2, 2);
+                                            lungo_dec(x_24);
+                                            x_25 = lungo_ctor_get(x_2, 1);
+                                            lungo_dec(x_25);
+                                            x_26 = lungo_ctor_get(x_2, 0);
+                                            lungo_dec(x_26);
+                                            x_8 = x_2;
+                                            x_9 = x_22;
+                                            goto block_7;
+                                        }
+                                        default: {
+                                            lungo_dec(x_2);
+                                            x_8 = lungo_box(0);
+                                            x_9 = x_22;
+                                            goto block_7;
+                                        }
+                                    }
+                                    block_7:;
+                                    x_10 = lungo_ctor_get(x_6, 0);
+                                    x_11 = lungo_ctor_get(x_6, 1);
+                                    x_21 = !lungo_is_exclusive(x_6);
+                                    switch (x_21) {
+                                        case 0: {
+                                            x_13 = x_6;
+                                            x_14 = x_21;
+                                            goto block_12;
+                                        }
+                                        default: {
+                                            lungo_inc(x_11);
+                                            lungo_inc(x_10);
+                                            lungo_dec(x_6);
+                                            x_13 = lungo_box(0);
+                                            x_14 = x_21;
+                                            goto block_12;
+                                        }
+                                    }
+                                    block_12:;
+                                    switch (x_14) {
+                                        case 0: {
+                                            lungo_ctor_set(x_13, 1, x_5);
+                                            x_16 = x_13;
+                                            goto block_15;
+                                        }
+                                        default: {
+                                            x_20 = lungo_alloc_ctor(1, 2, 0);
+                                            lungo_ctor_set(x_20, 0, x_10);
+                                            lungo_ctor_set(x_20, 1, x_5);
+                                            x_16 = x_20;
+                                            goto block_15;
+                                        }
+                                    }
+                                    block_15:;
+                                    switch (x_9) {
+                                        case 0: {
+                                            lungo_ctor_set(x_8, 2, x_16);
+                                            lungo_ctor_set(x_8, 1, x_11);
+                                            lungo_ctor_set(x_8, 0, x_5);
+                                            x_18 = x_8;
+                                            goto block_17;
+                                        }
+                                        default: {
+                                            x_19 = lungo_alloc_ctor(0, 4, 0);
+                                            lungo_ctor_set(x_19, 0, x_5);
+                                            lungo_ctor_set(x_19, 1, x_11);
+                                            lungo_ctor_set(x_19, 2, x_16);
+                                            lungo_ctor_set(x_19, 3, x_5);
+                                            x_18 = x_19;
+                                            goto block_17;
+                                        }
+                                    }
+                                    block_17:;
+                                    return x_18;
                                 }
                                 default: {
-                                    lungo_dec(x_2);
-                                    x_7 = lungo_box(0);
-                                    x_8 = x_21;
-                                    goto block_6;
+                                    lungo_dec(x_6);
+                                    return x_2;
                                 }
                             }
-                            block_6:;
-                            x_9 = lungo_ctor_get(x_5, 0);
-                            x_10 = lungo_ctor_get(x_5, 1);
-                            x_20 = !lungo_is_exclusive(x_5);
-                            switch (x_20) {
-                                case 0: {
-                                    x_12 = x_5;
-                                    x_13 = x_20;
-                                    goto block_11;
-                                }
-                                default: {
-                                    lungo_inc(x_10);
-                                    lungo_inc(x_9);
-                                    lungo_dec(x_5);
-                                    x_12 = lungo_box(0);
-                                    x_13 = x_20;
-                                    goto block_11;
-                                }
-                            }
-                            block_11:;
-                            switch (x_13) {
-                                case 0: {
-                                    lungo_ctor_set(x_12, 1, x_4);
-                                    x_15 = x_12;
-                                    goto block_14;
-                                }
-                                default: {
-                                    x_19 = lungo_alloc_ctor(1, 2, 0);
-                                    lungo_ctor_set(x_19, 0, x_9);
-                                    lungo_ctor_set(x_19, 1, x_4);
-                                    x_15 = x_19;
-                                    goto block_14;
-                                }
-                            }
-                            block_14:;
-                            switch (x_8) {
-                                case 0: {
-                                    lungo_ctor_set(x_7, 2, x_15);
-                                    lungo_ctor_set(x_7, 1, x_10);
-                                    lungo_ctor_set(x_7, 0, x_4);
-                                    x_17 = x_7;
-                                    goto block_16;
-                                }
-                                default: {
-                                    x_18 = lungo_alloc_ctor(0, 3, 0);
-                                    lungo_ctor_set(x_18, 0, x_4);
-                                    lungo_ctor_set(x_18, 1, x_10);
-                                    lungo_ctor_set(x_18, 2, x_15);
-                                    x_17 = x_18;
-                                    goto block_16;
-                                }
-                            }
-                            block_16:;
-                            return x_17;
                         }
                         default: {
-                            lungo_dec(x_5);
                             return x_2;
                         }
                     }
@@ -539,62 +651,65 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart(lungo_obj x_1, 
         }
         default: {
             lungo_inc_ref(x_3);
-            x_25 = lungo_ctor_get(x_2, 1);
-            x_26 = lungo_ctor_get(x_2, 2);
-            x_39 = !lungo_is_exclusive(x_2);
-            switch (x_39) {
+            x_27 = lungo_ctor_get(x_2, 1);
+            x_28 = lungo_ctor_get(x_2, 2);
+            x_29 = lungo_ctor_get(x_2, 3);
+            x_42 = !lungo_is_exclusive(x_2);
+            switch (x_42) {
                 case 0: {
-                    x_40 = lungo_ctor_get(x_2, 0);
-                    lungo_dec(x_40);
-                    x_28 = x_2;
-                    x_29 = x_39;
-                    goto block_27;
+                    x_43 = lungo_ctor_get(x_2, 0);
+                    lungo_dec(x_43);
+                    x_31 = x_2;
+                    x_32 = x_42;
+                    goto block_30;
                 }
                 default: {
-                    lungo_inc(x_26);
-                    lungo_inc(x_25);
+                    lungo_inc(x_29);
+                    lungo_inc(x_28);
+                    lungo_inc(x_27);
                     lungo_dec(x_2);
-                    x_28 = lungo_box(0);
-                    x_29 = x_39;
-                    goto block_27;
+                    x_31 = lungo_box(0);
+                    x_32 = x_42;
+                    goto block_30;
                 }
             }
-            block_27:;
-            x_30 = capdagFormal__l_List_dlengthTR_d__redArg(x_26);
-            x_31 = capdagFormal__l_Nat_dsub(x_1, x_30);
-            lungo_dec(x_30);
-            lungo_inc(x_31);
-            x_32 = capdagFormal__l_List_ddrop_d__redArg(x_31, x_3);
-            x_33 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart_d__closed__0();
+            block_30:;
+            x_33 = capdagFormal__l_List_dlengthTR_d__redArg(x_28);
+            x_34 = capdagFormal__l_Nat_dsub(x_1, x_33);
+            lungo_dec(x_33);
+            lungo_inc(x_34);
+            x_35 = capdagFormal__l_List_ddrop_d__redArg(x_34, x_3);
+            x_36 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart_d__closed__0();
             lungo_inc_ref(x_3);
-            x_34 = capdagFormal__l___private_dInit_dData_dList_dImpl_d0_dList_dtakeTR_dgo_d__redArg(x_3, x_3, x_31, x_33);
+            x_37 = capdagFormal__l___private_dInit_dData_dList_dImpl_d0_dList_dtakeTR_dgo_d__redArg(x_3, x_3, x_34, x_36);
             lungo_dec_ref(x_3);
-            x_35 = capdagFormal__l_List_dappendTR_d__redArg(x_26, x_34);
-            switch (x_29) {
+            x_38 = capdagFormal__l_List_dappendTR_d__redArg(x_28, x_37);
+            switch (x_32) {
                 case 0: {
-                    lungo_ctor_set(x_28, 2, x_35);
-                    lungo_ctor_set(x_28, 0, x_32);
-                    x_37 = x_28;
-                    goto block_36;
+                    lungo_ctor_set(x_31, 2, x_38);
+                    lungo_ctor_set(x_31, 0, x_35);
+                    x_40 = x_31;
+                    goto block_39;
                 }
                 default: {
-                    x_38 = lungo_alloc_ctor(0, 3, 0);
-                    lungo_ctor_set(x_38, 0, x_32);
-                    lungo_ctor_set(x_38, 1, x_25);
-                    lungo_ctor_set(x_38, 2, x_35);
-                    x_37 = x_38;
-                    goto block_36;
+                    x_41 = lungo_alloc_ctor(0, 4, 0);
+                    lungo_ctor_set(x_41, 0, x_35);
+                    lungo_ctor_set(x_41, 1, x_27);
+                    lungo_ctor_set(x_41, 2, x_38);
+                    lungo_ctor_set(x_41, 3, x_29);
+                    x_40 = x_41;
+                    goto block_39;
                 }
             }
-            block_36:;
-            return x_37;
+            block_39:;
+            return x_40;
         }
     }
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Greeting.start._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Greeting.start */
-/* Source: CapDAG/Bifaci/Greet.lean:50:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:55:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart(x_1, x_2);
@@ -604,7 +719,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart_d__boxed(lungo_
 
 /* Lean: CapDAG.Bifaci.Greet.Greeting.start._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.Greeting.start */
-/* Source: CapDAG/Bifaci/Greet.lean:50:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:55:1 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart_d__closed__0__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -618,7 +733,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart_d__closed__0(vo
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.answered */
-/* Source: CapDAG/Bifaci/Greet.lean:169:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:181:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_danswered(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
     lungo_obj x_5;
@@ -686,7 +801,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_danswered(lungo_obj x
             x_16 = lungo_box(0);
             x_17 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dInstalled_danswered_dspec__0(x_2, x_7, x_16);
             x_18 = capdagFormal__l_CapDAG_dBifaci_dGreet_dstartWaiting(x_1, x_17);
-            x_19 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dheard_dspec__0(x_15, x_9, x_16);
+            x_19 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dlate_dspec__0(x_15, x_9, x_16);
             x_20 = lungo_alloc_ctor(1, 2, 0);
             lungo_ctor_set(x_20, 0, x_15);
             lungo_ctor_set(x_20, 1, x_19);
@@ -744,7 +859,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_danswered(lungo_obj x
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.answered._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Installed.answered */
-/* Source: CapDAG/Bifaci/Greet.lean:169:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:181:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_danswered_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
     x_4 = capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_danswered(x_1, x_2, x_3);
@@ -754,7 +869,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_danswered_d__boxed(lu
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.awaited */
-/* Source: CapDAG/Bifaci/Greet.lean:165:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:177:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dawaited(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -766,7 +881,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dawaited(lungo_obj x_
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.awaited._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Installed.awaited */
-/* Source: CapDAG/Bifaci/Greet.lean:165:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:177:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dawaited_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dawaited(x_1, x_2);
@@ -775,7 +890,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dawaited_d__boxed(lun
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.goesBy */
-/* Source: CapDAG/Bifaci/Greet.lean:196:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:208:1 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dgoesBy(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     uint8_t x_4;
@@ -826,7 +941,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dgoesBy(lungo_obj x_1, 
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.goesBy._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Installed.goesBy */
-/* Source: CapDAG/Bifaci/Greet.lean:196:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:208:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dgoesBy_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -836,7 +951,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dgoesBy_d__boxed(lung
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.late */
-/* Source: CapDAG/Bifaci/Greet.lean:160:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:172:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlate(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
     lungo_obj x_5;
@@ -898,7 +1013,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlate(lungo_obj x_1, 
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.late._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Installed.late */
-/* Source: CapDAG/Bifaci/Greet.lean:160:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:172:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlate_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
     x_4 = capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlate(x_1, x_2, x_3);
@@ -908,7 +1023,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlate_d__boxed(lungo_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.look */
-/* Source: CapDAG/Bifaci/Greet.lean:148:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:160:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlook(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     lungo_obj x_5;
     lungo_obj x_6;
@@ -983,7 +1098,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlook(lungo_obj x_1, 
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.look._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Installed.look */
-/* Source: CapDAG/Bifaci/Greet.lean:148:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:160:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlook_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -994,7 +1109,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dlook_d__boxed(lungo_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.nothing */
-/* Source: CapDAG/Bifaci/Greet.lean:125:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:137:1 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dnothing__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dnothing_d__closed__0();
@@ -1007,7 +1122,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dnothing(void) {
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.nothing._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.Installed.nothing */
-/* Source: CapDAG/Bifaci/Greet.lean:125:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:137:1 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dnothing_d__closed__0__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -1027,7 +1142,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dnothing_d__closed__0
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.running */
-/* Source: CapDAG/Bifaci/Greet.lean:155:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:167:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_drunning(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -1041,7 +1156,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_drunning(lungo_obj x_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Installed.told */
-/* Source: CapDAG/Bifaci/Greet.lean:181:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:193:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dtold(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -1100,7 +1215,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dInstalled_dtold(lungo_obj x_1) 
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.answered.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:100:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:112:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -1111,7 +1226,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim(lungo_obj
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.answered.elim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.answered.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:100:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:112:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -1123,7 +1238,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim_d__boxed(
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.answered.elim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.answered.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:100:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:112:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -1131,7 +1246,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim_d__redArg
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.answered.elim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.answered.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:100:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:112:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim_d__redArg(x_1);
@@ -1140,7 +1255,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_danswered_delim_d__redArg
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.ctorElim */
-/* Source: CapDAG/Bifaci/Greet.lean:92:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:104:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dctorElim(lungo_obj x_1, lungo_obj x_2, uint8_t x_3, lungo_obj x_4, lungo_obj x_5) {
     (void)x_1;
     (void)x_2;
@@ -1152,7 +1267,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dctorElim(lungo_obj x_1, 
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.ctorElim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.ctorElim */
-/* Source: CapDAG/Bifaci/Greet.lean:92:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:104:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dctorElim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4, lungo_obj x_5) {
     uint8_t x_6;
     lungo_obj x_7;
@@ -1165,7 +1280,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dctorElim_d__boxed(lungo_
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.ctorElim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.ctorElim */
-/* Source: CapDAG/Bifaci/Greet.lean:92:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:104:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dctorElim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -1173,7 +1288,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dctorElim_d__redArg(lungo
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.ctorElim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.ctorElim */
-/* Source: CapDAG/Bifaci/Greet.lean:92:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:104:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dctorElim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dctorElim_d__redArg(x_1);
@@ -1279,7 +1394,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dofNat_d__boxed(lungo_obj
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.silent.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:98:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:110:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -1290,7 +1405,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim(lungo_obj x
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.silent.elim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.silent.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:98:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:110:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -1302,7 +1417,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim_d__boxed(lu
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.silent.elim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.silent.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:98:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:110:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -1310,7 +1425,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim_d__redArg(l
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.silent.elim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.silent.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:98:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:110:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim_d__redArg(x_1);
@@ -1319,7 +1434,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dsilent_delim_d__redArg_d
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.started.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:96:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:108:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -1330,7 +1445,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim(lungo_obj 
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.started.elim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.started.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:96:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:108:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -1342,7 +1457,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim_d__boxed(l
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.started.elim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.started.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:96:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:108:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -1350,7 +1465,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim_d__redArg(
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.started.elim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.started.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:96:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:108:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim_d__redArg(x_1);
@@ -1359,7 +1474,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dstarted_delim_d__redArg_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.waits.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:94:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:106:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim(lungo_obj x_1, uint8_t x_2, lungo_obj x_3, lungo_obj x_4) {
     (void)x_1;
     (void)x_2;
@@ -1370,7 +1485,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim(lungo_obj x_
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.waits.elim._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.waits.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:94:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:106:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -1382,7 +1497,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim_d__boxed(lun
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.waits.elim._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.waits.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:94:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:106:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim_d__redArg(lungo_obj x_1) {
     lungo_inc(x_1);
     return x_1;
@@ -1390,7 +1505,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim_d__redArg(lu
 
 /* Lean: CapDAG.Bifaci.Greet.Stage.waits.elim._redArg._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.Stage.waits.elim */
-/* Source: CapDAG/Bifaci/Greet.lean:94:3 */
+/* Source: CapDAG/Bifaci/Greet.lean:106:3 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim_d__redArg_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim_d__redArg(x_1);
@@ -1399,7 +1514,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dStage_dwaits_delim_d__redArg_d_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqAsked */
-/* Source: CapDAG/Bifaci/Greet.lean:112:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked_ddecEq(x_1, x_2);
@@ -1408,7 +1523,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked(lungo_obj x_
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqAsked._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqAsked */
-/* Source: CapDAG/Bifaci/Greet.lean:112:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1420,7 +1535,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked_d__boxed(l
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqAsked.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:112:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked_ddecEq(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -1484,7 +1599,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked_ddecEq(lungo
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqAsked.decEq._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqAsked.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:112:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked_ddecEq_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1496,7 +1611,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqAsked_ddecEq_d__
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqFound */
-/* Source: CapDAG/Bifaci/Greet.lean:90:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound_ddecEq(x_1, x_2);
@@ -1505,7 +1620,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound(lungo_obj x_
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqFound._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqFound */
-/* Source: CapDAG/Bifaci/Greet.lean:90:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1517,7 +1632,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound_d__boxed(l
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqFound.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:90:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound_ddecEq(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -1556,7 +1671,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound_ddecEq(lungo
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqFound.decEq._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqFound.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:90:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound_ddecEq_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1568,7 +1683,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqFound_ddecEq_d__
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqGoesBy */
-/* Source: CapDAG/Bifaci/Greet.lean:194:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGoesBy(uint8_t x_1, uint8_t x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -1583,7 +1698,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGoesBy(uint8_t x_1
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqGoesBy._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqGoesBy */
-/* Source: CapDAG/Bifaci/Greet.lean:194:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGoesBy_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     uint8_t x_4;
@@ -1597,7 +1712,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGoesBy_d__boxed(
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqGreeting */
-/* Source: CapDAG/Bifaci/Greet.lean:43:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting_ddecEq(x_1, x_2);
@@ -1606,7 +1721,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting(lungo_obj
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqGreeting._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqGreeting */
-/* Source: CapDAG/Bifaci/Greet.lean:43:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1616,7 +1731,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting_d__boxe
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqGreeting.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:43:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting_ddecEq(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -1625,48 +1740,71 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting_ddecEq(lu
     lungo_obj x_7;
     lungo_obj x_8;
     lungo_obj x_9;
-    uint8_t x_10;
-    uint8_t x_11;
+    lungo_obj x_10;
+    lungo_obj x_11;
     uint8_t x_12;
+    uint8_t x_13;
+    uint8_t x_14;
+    uint8_t x_15;
     x_3 = lungo_ctor_get(x_1, 0);
     lungo_inc(x_3);
     x_4 = lungo_ctor_get(x_1, 1);
     lungo_inc(x_4);
     x_5 = lungo_ctor_get(x_1, 2);
     lungo_inc(x_5);
-    lungo_dec_ref(x_1);
-    x_6 = lungo_ctor_get(x_2, 0);
+    x_6 = lungo_ctor_get(x_1, 3);
     lungo_inc(x_6);
-    x_7 = lungo_ctor_get(x_2, 1);
+    lungo_dec_ref(x_1);
+    x_7 = lungo_ctor_get(x_2, 0);
     lungo_inc(x_7);
-    x_8 = lungo_ctor_get(x_2, 2);
+    x_8 = lungo_ctor_get(x_2, 1);
     lungo_inc(x_8);
+    x_9 = lungo_ctor_get(x_2, 2);
+    lungo_inc(x_9);
+    x_10 = lungo_ctor_get(x_2, 3);
+    lungo_inc(x_10);
     lungo_dec_ref(x_2);
-    x_9 = lungo_alloc_closure((void *)capdagFormal__l_instDecidableEqString_d__boxed, 2, 0);
-    lungo_inc_ref(x_9);
-    x_10 = capdagFormal__l_instDecidableEqList_d__redArg(x_9, x_3, x_6);
-    switch (x_10) {
+    x_11 = lungo_alloc_closure((void *)capdagFormal__l_instDecidableEqString_d__boxed, 2, 0);
+    lungo_inc_ref(x_11);
+    x_12 = capdagFormal__l_instDecidableEqList_d__redArg(x_11, x_3, x_7);
+    switch (x_12) {
         case 0: {
-            lungo_dec_ref(x_9);
+            lungo_dec_ref(x_11);
+            lungo_dec(x_10);
+            lungo_dec(x_9);
             lungo_dec(x_8);
-            lungo_dec(x_7);
+            lungo_dec(x_6);
             lungo_dec(x_5);
             lungo_dec(x_4);
-            return x_10;
+            return x_12;
         }
         default: {
-            lungo_inc_ref(x_9);
-            x_11 = capdagFormal__l_instDecidableEqList_d__redArg(x_9, x_4, x_7);
-            switch (x_11) {
+            lungo_inc_ref(x_11);
+            x_13 = capdagFormal__l_instDecidableEqList_d__redArg(x_11, x_4, x_8);
+            switch (x_13) {
                 case 0: {
-                    lungo_dec_ref(x_9);
-                    lungo_dec(x_8);
+                    lungo_dec_ref(x_11);
+                    lungo_dec(x_10);
+                    lungo_dec(x_9);
+                    lungo_dec(x_6);
                     lungo_dec(x_5);
-                    return x_11;
+                    return x_13;
                 }
                 default: {
-                    x_12 = capdagFormal__l_instDecidableEqList_d__redArg(x_9, x_5, x_8);
-                    return x_12;
+                    lungo_inc_ref(x_11);
+                    x_14 = capdagFormal__l_instDecidableEqList_d__redArg(x_11, x_5, x_9);
+                    switch (x_14) {
+                        case 0: {
+                            lungo_dec_ref(x_11);
+                            lungo_dec(x_10);
+                            lungo_dec(x_6);
+                            return x_14;
+                        }
+                        default: {
+                            x_15 = capdagFormal__l_instDecidableEqList_d__redArg(x_11, x_6, x_10);
+                            return x_15;
+                        }
+                    }
                 }
             }
         }
@@ -1675,7 +1813,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting_ddecEq(lu
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqGreeting.decEq._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqGreeting.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:43:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting_ddecEq_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1685,7 +1823,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqGreeting_ddecEq_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqInstalled */
-/* Source: CapDAG/Bifaci/Greet.lean:123:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled_ddecEq(x_1, x_2);
@@ -1694,7 +1832,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled(lungo_ob
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqInstalled._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqInstalled */
-/* Source: CapDAG/Bifaci/Greet.lean:123:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1704,7 +1842,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled_d__box
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqInstalled.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:123:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled_ddecEq(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -1786,7 +1924,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled_ddecEq(l
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqInstalled.decEq._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqInstalled.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:123:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled_ddecEq_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1796,7 +1934,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqInstalled_ddecEq
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqRecovery */
-/* Source: CapDAG/Bifaci/Greet.lean:74:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery_ddecEq(x_1, x_2);
@@ -1805,7 +1943,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery(lungo_obj
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqRecovery._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqRecovery */
-/* Source: CapDAG/Bifaci/Greet.lean:74:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1815,7 +1953,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery_d__boxe
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqRecovery.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:74:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery_ddecEq(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -1853,7 +1991,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery_ddecEq(lu
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqRecovery.decEq._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqRecovery.decEq */
-/* Source: CapDAG/Bifaci/Greet.lean:74:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery_ddecEq_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -1863,7 +2001,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqRecovery_ddecEq_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqStage */
-/* Source: CapDAG/Bifaci/Greet.lean:102:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:18 */
 uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqStage(uint8_t x_1, uint8_t x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -1878,7 +2016,7 @@ uint8_t capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqStage(uint8_t x_1,
 
 /* Lean: CapDAG.Bifaci.Greet.instDecidableEqStage._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instDecidableEqStage */
-/* Source: CapDAG/Bifaci/Greet.lean:102:18 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:18 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqStage_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     uint8_t x_4;
@@ -1892,7 +2030,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqStage_d__boxed(l
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_d__closed__0();
@@ -1905,7 +2043,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked(void) {
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__boxed, 2, 0);
@@ -1917,7 +2055,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_d__closed__0(void
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr(lungo_obj x_1, lungo_obj x_2) {
     (void)x_2;
     lungo_obj x_3;
@@ -1927,7 +2065,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr(lungo_obj x
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr(x_1, x_2);
@@ -1937,7 +2075,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__boxed(lu
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -2088,12 +2226,12 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg(l
     x_46 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_46, 0, x_41);
     lungo_ctor_set(x_46, 1, x_45);
-    x_47 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__18();
-    x_48 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19();
+    x_47 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21();
+    x_48 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22();
     x_49 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_49, 0, x_48);
     lungo_ctor_set(x_49, 1, x_46);
-    x_50 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20();
+    x_50 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23();
     x_51 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_51, 0, x_49);
     lungo_ctor_set(x_51, 1, x_50);
@@ -2108,7 +2246,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg(l
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"found", 5, 5);
@@ -2121,7 +2259,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_1 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__1__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2137,7 +2275,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_10 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__10__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2153,7 +2291,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_11 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__11__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2168,7 +2306,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_2 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__2__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2187,7 +2325,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_3 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2206,7 +2344,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_4 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__4__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"nth", 3, 3);
@@ -2219,7 +2357,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_5 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__5__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2235,7 +2373,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_6 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__6__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2250,7 +2388,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_7 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__7__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"stage", 5, 5);
@@ -2263,7 +2401,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_8 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__8__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2279,7 +2417,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprAsked.repr._redArg._closed_9 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprAsked.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:112:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:124:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d__closed__9__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"owed", 4, 4);
@@ -2291,7 +2429,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprAsked_drepr_d__redArg_d
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_d__closed__0();
@@ -2304,7 +2442,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound(void) {
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__boxed, 2, 0);
@@ -2316,7 +2454,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_d__closed__0(void
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr(lungo_obj x_1, lungo_obj x_2) {
     (void)x_2;
     lungo_obj x_3;
@@ -2326,7 +2464,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr(lungo_obj x
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr(x_1, x_2);
@@ -2336,7 +2474,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__boxed(lu
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -2456,12 +2594,12 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg(l
     x_36 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_36, 0, x_31);
     lungo_ctor_set(x_36, 1, x_35);
-    x_37 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__18();
-    x_38 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19();
+    x_37 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21();
+    x_38 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22();
     x_39 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_39, 0, x_38);
     lungo_ctor_set(x_39, 1, x_36);
-    x_40 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20();
+    x_40 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23();
     x_41 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_41, 0, x_39);
     lungo_ctor_set(x_41, 1, x_40);
@@ -2476,7 +2614,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg(l
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"place", 5, 5);
@@ -2489,7 +2627,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_1 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__1__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2505,7 +2643,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_2 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__2__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2524,7 +2662,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_3 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2543,7 +2681,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_4 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__4__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"cartridge", 9, 9);
@@ -2556,7 +2694,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_5 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__5__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2572,7 +2710,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_6 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__6__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2587,7 +2725,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_7 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__7__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"files", 5, 5);
@@ -2600,7 +2738,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 
 /* Lean: CapDAG.Bifaci.Greet.instReprFound.repr._redArg._closed_8 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprFound.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:90:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d__closed__8__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2615,7 +2753,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprFound_drepr_d__redArg_d
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_d__closed__0();
@@ -2628,7 +2766,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy(void) {
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGoesBy */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__boxed, 2, 0);
@@ -2640,7 +2778,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_d__closed__0(voi
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr(uint8_t x_1, lungo_obj x_2) {
     lungo_obj x_4;
     lungo_obj x_5;
@@ -2762,7 +2900,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr(uint8_t x_
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy.repr._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGoesBy.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -2774,7 +2912,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__boxed(l
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy.repr._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGoesBy.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Bifaci.Greet.GoesBy.itsAnswer", 36, 36);
@@ -2787,7 +2925,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed_
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy.repr._closed_1 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGoesBy.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed__1__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2803,7 +2941,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed_
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy.repr._closed_2 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGoesBy.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed__2__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Bifaci.Greet.GoesBy.theLastAnswer", 40, 40);
@@ -2816,7 +2954,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed_
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy.repr._closed_3 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGoesBy.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2832,7 +2970,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed_
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy.repr._closed_4 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGoesBy.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed__4__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Bifaci.Greet.GoesBy.nothingYet", 37, 37);
@@ -2845,7 +2983,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed_
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGoesBy.repr._closed_5 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGoesBy.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:194:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:206:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed__5__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -2860,7 +2998,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGoesBy_drepr_d__closed_
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_d__closed__0();
@@ -2873,7 +3011,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting(void) {
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__boxed, 2, 0);
@@ -2885,7 +3023,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_d__closed__0(v
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr(lungo_obj x_1, lungo_obj x_2) {
     (void)x_2;
     lungo_obj x_3;
@@ -2895,7 +3033,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr(lungo_ob
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr(x_1, x_2);
@@ -2905,7 +3043,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__boxed
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -2915,8 +3053,8 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
     lungo_obj x_7;
     lungo_obj x_8;
     lungo_obj x_9;
-    uint8_t x_10;
-    lungo_obj x_11;
+    lungo_obj x_10;
+    uint8_t x_11;
     lungo_obj x_12;
     lungo_obj x_13;
     lungo_obj x_14;
@@ -2947,98 +3085,135 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
     lungo_obj x_39;
     lungo_obj x_40;
     lungo_obj x_41;
+    lungo_obj x_42;
+    lungo_obj x_43;
+    lungo_obj x_44;
+    lungo_obj x_45;
+    lungo_obj x_46;
+    lungo_obj x_47;
+    lungo_obj x_48;
+    lungo_obj x_49;
+    lungo_obj x_50;
+    lungo_obj x_51;
+    lungo_obj x_52;
     x_2 = lungo_ctor_get(x_1, 0);
     lungo_inc(x_2);
     x_3 = lungo_ctor_get(x_1, 1);
     lungo_inc(x_3);
     x_4 = lungo_ctor_get(x_1, 2);
     lungo_inc(x_4);
+    x_5 = lungo_ctor_get(x_1, 3);
+    lungo_inc(x_5);
     lungo_dec_ref(x_1);
-    x_5 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__5();
-    x_6 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__6();
-    x_7 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__7();
-    x_8 = capdagFormal__l_List_drepr_x27__d__at___dLean_dSyntax_dinstReprPreresolved_drepr_dspec__0_d__redArg(x_2);
-    x_9 = lungo_alloc_ctor(4, 2, 0);
-    lungo_ctor_set(x_9, 0, x_7);
-    lungo_ctor_set(x_9, 1, x_8);
-    x_10 = (uint8_t)0u;
-    x_11 = lungo_alloc_ctor(6, 1, 1);
-    lungo_ctor_set(x_11, 0, x_9);
-    lungo_ctor_set_uint8(x_11, 1 * sizeof(size_t), x_10);
-    x_12 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_12, 0, x_6);
-    lungo_ctor_set(x_12, 1, x_11);
-    x_13 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__9();
-    x_14 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_14, 0, x_12);
-    lungo_ctor_set(x_14, 1, x_13);
-    x_15 = lungo_box(1);
-    x_16 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_16, 0, x_14);
-    lungo_ctor_set(x_16, 1, x_15);
-    x_17 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__11();
-    x_18 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_18, 0, x_16);
-    lungo_ctor_set(x_18, 1, x_17);
+    x_6 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__5();
+    x_7 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__6();
+    x_8 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__7();
+    x_9 = capdagFormal__l_List_drepr_x27__d__at___dLean_dSyntax_dinstReprPreresolved_drepr_dspec__0_d__redArg(x_2);
+    x_10 = lungo_alloc_ctor(4, 2, 0);
+    lungo_ctor_set(x_10, 0, x_8);
+    lungo_ctor_set(x_10, 1, x_9);
+    x_11 = (uint8_t)0u;
+    x_12 = lungo_alloc_ctor(6, 1, 1);
+    lungo_ctor_set(x_12, 0, x_10);
+    lungo_ctor_set_uint8(x_12, 1 * sizeof(size_t), x_11);
+    x_13 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_13, 0, x_7);
+    lungo_ctor_set(x_13, 1, x_12);
+    x_14 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__9();
+    x_15 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_15, 0, x_13);
+    lungo_ctor_set(x_15, 1, x_14);
+    x_16 = lungo_box(1);
+    x_17 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_17, 0, x_15);
+    lungo_ctor_set(x_17, 1, x_16);
+    x_18 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__11();
     x_19 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_19, 0, x_18);
-    lungo_ctor_set(x_19, 1, x_5);
-    x_20 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__12();
-    x_21 = capdagFormal__l_List_drepr_x27__d__at___dLean_dSyntax_dinstReprPreresolved_drepr_dspec__0_d__redArg(x_3);
-    x_22 = lungo_alloc_ctor(4, 2, 0);
-    lungo_ctor_set(x_22, 0, x_20);
-    lungo_ctor_set(x_22, 1, x_21);
-    x_23 = lungo_alloc_ctor(6, 1, 1);
-    lungo_ctor_set(x_23, 0, x_22);
-    lungo_ctor_set_uint8(x_23, 1 * sizeof(size_t), x_10);
-    x_24 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_24, 0, x_19);
-    lungo_ctor_set(x_24, 1, x_23);
+    lungo_ctor_set(x_19, 0, x_17);
+    lungo_ctor_set(x_19, 1, x_18);
+    x_20 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_20, 0, x_19);
+    lungo_ctor_set(x_20, 1, x_6);
+    x_21 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__12();
+    x_22 = capdagFormal__l_List_drepr_x27__d__at___dLean_dSyntax_dinstReprPreresolved_drepr_dspec__0_d__redArg(x_3);
+    x_23 = lungo_alloc_ctor(4, 2, 0);
+    lungo_ctor_set(x_23, 0, x_21);
+    lungo_ctor_set(x_23, 1, x_22);
+    x_24 = lungo_alloc_ctor(6, 1, 1);
+    lungo_ctor_set(x_24, 0, x_23);
+    lungo_ctor_set_uint8(x_24, 1 * sizeof(size_t), x_11);
     x_25 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_25, 0, x_24);
-    lungo_ctor_set(x_25, 1, x_13);
+    lungo_ctor_set(x_25, 0, x_20);
+    lungo_ctor_set(x_25, 1, x_24);
     x_26 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_26, 0, x_25);
-    lungo_ctor_set(x_26, 1, x_15);
-    x_27 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__14();
-    x_28 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_28, 0, x_26);
-    lungo_ctor_set(x_28, 1, x_27);
+    lungo_ctor_set(x_26, 1, x_14);
+    x_27 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_27, 0, x_26);
+    lungo_ctor_set(x_27, 1, x_16);
+    x_28 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__14();
     x_29 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_29, 0, x_28);
-    lungo_ctor_set(x_29, 1, x_5);
-    x_30 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__15();
-    x_31 = capdagFormal__l_List_drepr_x27__d__at___dLean_dSyntax_dinstReprPreresolved_drepr_dspec__0_d__redArg(x_4);
-    x_32 = lungo_alloc_ctor(4, 2, 0);
-    lungo_ctor_set(x_32, 0, x_30);
-    lungo_ctor_set(x_32, 1, x_31);
-    x_33 = lungo_alloc_ctor(6, 1, 1);
-    lungo_ctor_set(x_33, 0, x_32);
-    lungo_ctor_set_uint8(x_33, 1 * sizeof(size_t), x_10);
-    x_34 = lungo_alloc_ctor(5, 2, 0);
-    lungo_ctor_set(x_34, 0, x_29);
-    lungo_ctor_set(x_34, 1, x_33);
-    x_35 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__18();
-    x_36 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19();
+    lungo_ctor_set(x_29, 0, x_27);
+    lungo_ctor_set(x_29, 1, x_28);
+    x_30 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_30, 0, x_29);
+    lungo_ctor_set(x_30, 1, x_6);
+    x_31 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__15();
+    x_32 = capdagFormal__l_List_drepr_x27__d__at___dLean_dSyntax_dinstReprPreresolved_drepr_dspec__0_d__redArg(x_4);
+    x_33 = lungo_alloc_ctor(4, 2, 0);
+    lungo_ctor_set(x_33, 0, x_31);
+    lungo_ctor_set(x_33, 1, x_32);
+    x_34 = lungo_alloc_ctor(6, 1, 1);
+    lungo_ctor_set(x_34, 0, x_33);
+    lungo_ctor_set_uint8(x_34, 1 * sizeof(size_t), x_11);
+    x_35 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_35, 0, x_30);
+    lungo_ctor_set(x_35, 1, x_34);
+    x_36 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_36, 0, x_35);
+    lungo_ctor_set(x_36, 1, x_14);
     x_37 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_37, 0, x_36);
-    lungo_ctor_set(x_37, 1, x_34);
-    x_38 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20();
+    lungo_ctor_set(x_37, 1, x_16);
+    x_38 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__17();
     x_39 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_39, 0, x_37);
     lungo_ctor_set(x_39, 1, x_38);
-    x_40 = lungo_alloc_ctor(4, 2, 0);
-    lungo_ctor_set(x_40, 0, x_35);
-    lungo_ctor_set(x_40, 1, x_39);
-    x_41 = lungo_alloc_ctor(6, 1, 1);
-    lungo_ctor_set(x_41, 0, x_40);
-    lungo_ctor_set_uint8(x_41, 1 * sizeof(size_t), x_10);
-    return x_41;
+    x_40 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_40, 0, x_39);
+    lungo_ctor_set(x_40, 1, x_6);
+    x_41 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__18();
+    x_42 = capdagFormal__l_List_drepr_x27__d__at___dLean_dSyntax_dinstReprPreresolved_drepr_dspec__0_d__redArg(x_5);
+    x_43 = lungo_alloc_ctor(4, 2, 0);
+    lungo_ctor_set(x_43, 0, x_41);
+    lungo_ctor_set(x_43, 1, x_42);
+    x_44 = lungo_alloc_ctor(6, 1, 1);
+    lungo_ctor_set(x_44, 0, x_43);
+    lungo_ctor_set_uint8(x_44, 1 * sizeof(size_t), x_11);
+    x_45 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_45, 0, x_40);
+    lungo_ctor_set(x_45, 1, x_44);
+    x_46 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21();
+    x_47 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22();
+    x_48 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_48, 0, x_47);
+    lungo_ctor_set(x_48, 1, x_45);
+    x_49 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23();
+    x_50 = lungo_alloc_ctor(5, 2, 0);
+    lungo_ctor_set(x_50, 0, x_48);
+    lungo_ctor_set(x_50, 1, x_49);
+    x_51 = lungo_alloc_ctor(4, 2, 0);
+    lungo_ctor_set(x_51, 0, x_46);
+    lungo_ctor_set(x_51, 1, x_50);
+    x_52 = lungo_alloc_ctor(6, 1, 1);
+    lungo_ctor_set(x_52, 0, x_51);
+    lungo_ctor_set_uint8(x_52, 1 * sizeof(size_t), x_11);
+    return x_52;
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"{ ", 2, 2);
@@ -3051,7 +3226,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_1 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__1__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"waiting", 7, 7);
@@ -3064,7 +3239,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_10 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__10__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"alone", 5, 5);
@@ -3077,7 +3252,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_11 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__11__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3093,7 +3268,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_12 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__12__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3108,7 +3283,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_13 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__13__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"greeting", 8, 8);
@@ -3121,7 +3296,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_14 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__14__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3137,7 +3312,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_15 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__15__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3152,10 +3327,10 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_16 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__16__init(void) {
     lungo_obj x_1;
-    x_1 = lungo_mk_string_unchecked((const uint8_t *)" }", 2, 2);
+    x_1 = lungo_mk_string_unchecked((const uint8_t *)"silent", 6, 6);
     return x_1;
 }
 static lungo_lazy_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__16__cell;
@@ -3165,12 +3340,13 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_17 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__17__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
-    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__0();
-    x_2 = capdagFormal__l_String_dInternal_dlength(x_1);
+    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__16();
+    x_2 = lungo_alloc_ctor(3, 1, 0);
+    lungo_ctor_set(x_2, 0, x_1);
     return x_2;
 }
 static lungo_lazy_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__17__cell;
@@ -3180,11 +3356,11 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_18 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__18__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
-    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__17();
+    x_1 = lungo_usize_to_nat(10u);
     x_2 = capdagFormal__l_Int_dofNat(x_1);
     return x_2;
 }
@@ -3195,14 +3371,11 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_19 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19__init(void) {
     lungo_obj x_1;
-    lungo_obj x_2;
-    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__0();
-    x_2 = lungo_alloc_ctor(3, 1, 0);
-    lungo_ctor_set(x_2, 0, x_1);
-    return x_2;
+    x_1 = lungo_mk_string_unchecked((const uint8_t *)" }", 2, 2);
+    return x_1;
 }
 static lungo_lazy_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19__cell;
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19(void) {
@@ -3211,7 +3384,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_2 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__2__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3227,13 +3400,12 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_20 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
-    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__16();
-    x_2 = lungo_alloc_ctor(3, 1, 0);
-    lungo_ctor_set(x_2, 0, x_1);
+    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__0();
+    x_2 = capdagFormal__l_String_dInternal_dlength(x_1);
     return x_2;
 }
 static lungo_lazy_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20__cell;
@@ -3241,9 +3413,56 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
     return lungo_lazy_obj_get(&capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20__cell, capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20__init);
 }
 
+/* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_21 */
+/* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
+static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21__init(void) {
+    lungo_obj x_1;
+    lungo_obj x_2;
+    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20();
+    x_2 = capdagFormal__l_Int_dofNat(x_1);
+    return x_2;
+}
+static lungo_lazy_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21__cell;
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21(void) {
+    return lungo_lazy_obj_get(&capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21__cell, capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21__init);
+}
+
+/* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_22 */
+/* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
+static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22__init(void) {
+    lungo_obj x_1;
+    lungo_obj x_2;
+    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__0();
+    x_2 = lungo_alloc_ctor(3, 1, 0);
+    lungo_ctor_set(x_2, 0, x_1);
+    return x_2;
+}
+static lungo_lazy_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22__cell;
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22(void) {
+    return lungo_lazy_obj_get(&capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22__cell, capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22__init);
+}
+
+/* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_23 */
+/* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
+static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23__init(void) {
+    lungo_obj x_1;
+    lungo_obj x_2;
+    x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19();
+    x_2 = lungo_alloc_ctor(3, 1, 0);
+    lungo_ctor_set(x_2, 0, x_1);
+    return x_2;
+}
+static lungo_lazy_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23__cell;
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23(void) {
+    return lungo_lazy_obj_get(&capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23__cell, capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23__init);
+}
+
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_3 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3262,7 +3481,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_4 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__4__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)" := ", 4, 4);
@@ -3275,7 +3494,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_5 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__5__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3291,7 +3510,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_6 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__6__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3310,7 +3529,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_7 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__7__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3325,7 +3544,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_8 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__8__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)",", 1, 1);
@@ -3338,7 +3557,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprGreeting.repr._redArg._closed_9 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprGreeting.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:43:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:48:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__9__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3353,7 +3572,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redAr
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_d__closed__0();
@@ -3366,7 +3585,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled(void) {
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__boxed, 2, 0);
@@ -3378,7 +3597,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_d__closed__0(
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr(lungo_obj x_1, lungo_obj x_2) {
     (void)x_2;
     lungo_obj x_3;
@@ -3388,7 +3607,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr(lungo_o
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr(x_1, x_2);
@@ -3398,7 +3617,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__boxe
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -3552,12 +3771,12 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
     x_46 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_46, 0, x_40);
     lungo_ctor_set(x_46, 1, x_45);
-    x_47 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__18();
-    x_48 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19();
+    x_47 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21();
+    x_48 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22();
     x_49 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_49, 0, x_48);
     lungo_ctor_set(x_49, 1, x_46);
-    x_50 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20();
+    x_50 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23();
     x_51 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_51, 0, x_49);
     lungo_ctor_set(x_51, 1, x_50);
@@ -3572,7 +3791,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"asked", 5, 5);
@@ -3585,7 +3804,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_1 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__1__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3601,7 +3820,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_2 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__2__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3620,7 +3839,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_3 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3639,7 +3858,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_4 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__4__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"count", 5, 5);
@@ -3652,7 +3871,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_5 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__5__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3668,7 +3887,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_6 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__6__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"answers", 7, 7);
@@ -3681,7 +3900,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_7 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__7__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3697,7 +3916,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_8 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__8__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"news", 4, 4);
@@ -3710,7 +3929,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 
 /* Lean: CapDAG.Bifaci.Greet.instReprInstalled.repr._redArg._closed_9 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprInstalled.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:123:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:135:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redArg_d__closed__9__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3725,7 +3944,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprInstalled_drepr_d__redA
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_d__closed__0();
@@ -3738,7 +3957,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery(void) {
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__boxed, 2, 0);
@@ -3750,7 +3969,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_d__closed__0(v
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr(lungo_obj x_1, lungo_obj x_2) {
     (void)x_2;
     lungo_obj x_3;
@@ -3760,7 +3979,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr(lungo_ob
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr(x_1, x_2);
@@ -3770,7 +3989,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__boxed
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._redArg */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redArg(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -3880,12 +4099,12 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
     x_28 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_28, 0, x_23);
     lungo_ctor_set(x_28, 1, x_27);
-    x_29 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__18();
-    x_30 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__19();
+    x_29 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__21();
+    x_30 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__22();
     x_31 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_31, 0, x_30);
     lungo_ctor_set(x_31, 1, x_28);
-    x_32 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__20();
+    x_32 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprGreeting_drepr_d__redArg_d__closed__23();
     x_33 = lungo_alloc_ctor(5, 2, 0);
     lungo_ctor_set(x_33, 0, x_31);
     lungo_ctor_set(x_33, 1, x_32);
@@ -3900,7 +4119,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._redArg._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redArg_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"quarantine", 10, 10);
@@ -3913,7 +4132,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._redArg._closed_1 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redArg_d__closed__1__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3929,7 +4148,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._redArg._closed_2 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redArg_d__closed__2__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3948,7 +4167,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._redArg._closed_3 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redArg_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3967,7 +4186,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._redArg._closed_4 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redArg_d__closed__4__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -3982,7 +4201,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._redArg._closed_5 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redArg_d__closed__5__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"suspects", 8, 8);
@@ -3995,7 +4214,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
 
 /* Lean: CapDAG.Bifaci.Greet.instReprRecovery.repr._redArg._closed_6 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprRecovery.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:74:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:86:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redArg_d__closed__6__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -4010,7 +4229,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprRecovery_drepr_d__redAr
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage__init(void) {
     lungo_obj x_1;
     x_1 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_d__closed__0();
@@ -4023,7 +4242,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage(void) {
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_alloc_closure((void *)capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__boxed, 2, 0);
@@ -4035,7 +4254,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_d__closed__0(void
 }
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr(uint8_t x_1, lungo_obj x_2) {
     lungo_obj x_4;
     lungo_obj x_5;
@@ -4195,7 +4414,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr(uint8_t x_1
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -4207,7 +4426,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__boxed(lu
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_0 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__0__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Bifaci.Greet.Stage.waits", 31, 31);
@@ -4220,7 +4439,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_1 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__1__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -4236,7 +4455,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_2 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__2__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Bifaci.Greet.Stage.started", 33, 33);
@@ -4249,7 +4468,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_3 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__3__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -4265,7 +4484,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_4 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__4__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Bifaci.Greet.Stage.silent", 32, 32);
@@ -4278,7 +4497,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_5 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__5__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -4294,7 +4513,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_6 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__6__init(void) {
     lungo_obj x_1;
     x_1 = lungo_mk_string_unchecked((const uint8_t *)"CapDAG.Bifaci.Greet.Stage.answered", 34, 34);
@@ -4307,7 +4526,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_7 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__7__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -4323,7 +4542,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_8 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__8__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -4338,7 +4557,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 
 /* Lean: CapDAG.Bifaci.Greet.instReprStage.repr._closed_9 */
 /* Compiled from: CapDAG.Bifaci.Greet.instReprStage.repr */
-/* Source: CapDAG/Bifaci/Greet.lean:102:12 */
+/* Source: CapDAG/Bifaci/Greet.lean:114:12 */
 static lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__9__init(void) {
     lungo_obj x_1;
     lungo_obj x_2;
@@ -4352,7 +4571,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dinstReprStage_drepr_d__closed__
 }
 
 /* Lean: CapDAG.Bifaci.Greet.ofFound */
-/* Source: CapDAG/Bifaci/Greet.lean:45:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:50:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dofFound(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -4363,15 +4582,16 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dofFound(lungo_obj x_1, lungo_ob
     lungo_inc(x_2);
     x_4 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dofFound_dspec__0(x_2, x_1, x_3);
     x_5 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dofFound_dspec__1(x_2, x_1, x_3);
-    x_6 = lungo_alloc_ctor(0, 3, 0);
+    x_6 = lungo_alloc_ctor(0, 4, 0);
     lungo_ctor_set(x_6, 0, x_4);
     lungo_ctor_set(x_6, 1, x_5);
     lungo_ctor_set(x_6, 2, x_3);
+    lungo_ctor_set(x_6, 3, x_3);
     return x_6;
 }
 
 /* Lean: CapDAG.Bifaci.Greet.placesAt */
-/* Source: CapDAG/Bifaci/Greet.lean:127:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:139:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dplacesAt(uint8_t x_1, lungo_obj x_2) {
     lungo_obj x_3;
     lungo_obj x_4;
@@ -4384,7 +4604,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dplacesAt(uint8_t x_1, lungo_obj
 
 /* Lean: CapDAG.Bifaci.Greet.placesAt._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.placesAt */
-/* Source: CapDAG/Bifaci/Greet.lean:127:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:139:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dplacesAt_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
@@ -4394,38 +4614,37 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dplacesAt_d__boxed(lungo_obj x_1
 }
 
 /* Lean: CapDAG.Bifaci.Greet.startWaiting */
-/* Source: CapDAG/Bifaci/Greet.lean:131:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:143:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dstartWaiting(lungo_obj x_1, lungo_obj x_2) {
     uint8_t x_3;
     lungo_obj x_4;
     lungo_obj x_5;
     uint8_t x_6;
     lungo_obj x_7;
-    lungo_obj x_8;
+    uint8_t x_8;
     lungo_obj x_9;
     lungo_obj x_10;
     lungo_obj x_11;
     x_3 = (uint8_t)0u;
-    lungo_inc_n(x_2, 2);
+    lungo_inc_n(x_2, 3);
     x_4 = capdagFormal__l_CapDAG_dBifaci_dGreet_dplacesAt(x_3, x_2);
     x_5 = lungo_box(0);
     x_6 = (uint8_t)1u;
     x_7 = capdagFormal__l_CapDAG_dBifaci_dGreet_dplacesAt(x_6, x_2);
-    x_8 = lungo_alloc_ctor(0, 3, 0);
-    lungo_ctor_set(x_8, 0, x_4);
-    lungo_ctor_set(x_8, 1, x_5);
-    lungo_ctor_set(x_8, 2, x_7);
-    x_9 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart(x_1, x_8);
-    x_10 = lungo_ctor_get(x_9, 2);
-    lungo_inc(x_10);
-    lungo_dec_ref(x_9);
-    x_11 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dstartWaiting_dspec__0(x_10, x_2, x_5);
+    x_8 = (uint8_t)2u;
+    x_9 = capdagFormal__l_CapDAG_dBifaci_dGreet_dplacesAt(x_8, x_2);
+    x_10 = lungo_alloc_ctor(0, 4, 0);
+    lungo_ctor_set(x_10, 0, x_4);
+    lungo_ctor_set(x_10, 1, x_5);
+    lungo_ctor_set(x_10, 2, x_7);
+    lungo_ctor_set(x_10, 3, x_9);
+    x_11 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dstartWaiting_dspec__0(x_1, x_10, x_2, x_5);
     return x_11;
 }
 
 /* Lean: CapDAG.Bifaci.Greet.startWaiting._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.startWaiting */
-/* Source: CapDAG/Bifaci/Greet.lean:131:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:143:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dstartWaiting_d__boxed(lungo_obj x_1, lungo_obj x_2) {
     lungo_obj x_3;
     x_3 = capdagFormal__l_CapDAG_dBifaci_dGreet_dstartWaiting(x_1, x_2);
@@ -4434,7 +4653,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dstartWaiting_d__boxed(lungo_obj
 }
 
 /* Lean: CapDAG.Bifaci.Greet.stillAsked */
-/* Source: CapDAG/Bifaci/Greet.lean:138:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:150:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dstillAsked(uint8_t x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
     x_4 = capdagFormal__l_List_dfind_x3f__d__at___dCapDAG_dBifaci_dGreet_dstillAsked_dspec__0(x_3, x_1, x_2);
@@ -4443,7 +4662,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dstillAsked(uint8_t x_1, lungo_o
 
 /* Lean: CapDAG.Bifaci.Greet.stillAsked._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.stillAsked */
-/* Source: CapDAG/Bifaci/Greet.lean:138:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:150:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dstillAsked_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     uint8_t x_4;
     lungo_obj x_5;
@@ -4455,7 +4674,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dstillAsked_d__boxed(lungo_obj x
 }
 
 /* Lean: CapDAG.Bifaci.Greet.takeUp */
-/* Source: CapDAG/Bifaci/Greet.lean:143:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:155:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dtakeUp(uint8_t x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     lungo_obj x_5;
     lungo_obj x_6;
@@ -4551,7 +4770,7 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dtakeUp(uint8_t x_1, lungo_obj x
 
 /* Lean: CapDAG.Bifaci.Greet.takeUp._boxed */
 /* Compiled from: CapDAG.Bifaci.Greet.takeUp */
-/* Source: CapDAG/Bifaci/Greet.lean:143:1 */
+/* Source: CapDAG/Bifaci/Greet.lean:155:1 */
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dtakeUp_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
     lungo_obj x_6;
@@ -4561,10 +4780,10 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dGreet_dtakeUp_d__boxed(lungo_obj x_1, 
     return x_6;
 }
 
-/* Lean: List.filterTR.loop._at_.CapDAG.Bifaci.Greet.Greeting.heard.spec_0 */
+/* Lean: List.filterTR.loop._at_.CapDAG.Bifaci.Greet.Greeting.late.spec_0 */
 /* Compiled from: List.filterTR.loop */
 /* Source: <lean>/Init/Data/List/Basic.lean:2472:17 */
-lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dheard_dspec__0(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dlate_dspec__0(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
     lungo_obj x_5;
     lungo_obj x_6;
@@ -4646,12 +4865,12 @@ lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dG
     }
 }
 
-/* Lean: List.filterTR.loop._at_.CapDAG.Bifaci.Greet.Greeting.heard.spec_0._boxed */
+/* Lean: List.filterTR.loop._at_.CapDAG.Bifaci.Greet.Greeting.late.spec_0._boxed */
 /* Compiled from: List.filterTR.loop */
 /* Source: <lean>/Init/Data/List/Basic.lean:2472:17 */
-lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dheard_dspec__0_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
+lungo_obj capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dlate_dspec__0_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
     lungo_obj x_4;
-    x_4 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dheard_dspec__0(x_1, x_2, x_3);
+    x_4 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dGreeting_dlate_dspec__0(x_1, x_2, x_3);
     lungo_dec_ref(x_1);
     return x_4;
 }
@@ -6004,155 +6223,173 @@ lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dplac
 /* Lean: List.mapTR.loop._at_.CapDAG.Bifaci.Greet.startWaiting.spec_0 */
 /* Compiled from: List.mapTR.loop */
 /* Source: <lean>/Init/Data/List/Basic.lean:2440:17 */
-lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dstartWaiting_dspec__0(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
-    lungo_obj x_4;
+lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dstartWaiting_dspec__0(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     lungo_obj x_5;
     lungo_obj x_6;
-    lungo_obj x_8;
-    uint8_t x_9;
-    lungo_obj x_11;
-    lungo_obj x_13;
-    lungo_obj x_15;
+    lungo_obj x_7;
+    lungo_obj x_9;
+    uint8_t x_10;
+    lungo_obj x_12;
+    lungo_obj x_14;
     lungo_obj x_16;
     lungo_obj x_17;
-    uint8_t x_18;
+    lungo_obj x_18;
     uint8_t x_19;
     uint8_t x_20;
     uint8_t x_21;
-    lungo_obj x_22;
+    uint8_t x_22;
     lungo_obj x_23;
-    uint8_t x_24;
+    lungo_obj x_24;
+    lungo_obj x_25;
     lungo_obj x_26;
     uint8_t x_27;
-    uint8_t x_28;
-    lungo_obj x_30;
-    lungo_obj x_31;
-    uint8_t x_32;
+    lungo_obj x_29;
+    uint8_t x_30;
+    uint8_t x_31;
     lungo_obj x_33;
     lungo_obj x_34;
     uint8_t x_35;
+    lungo_obj x_36;
+    lungo_obj x_37;
+    uint8_t x_38;
     _start:
-    switch (lungo_obj_tag(x_2)) {
+    switch (lungo_obj_tag(x_3)) {
         case 0: {
-            lungo_dec(x_1);
-            x_4 = capdagFormal__l_List_dreverse_d__redArg(x_3);
-            return x_4;
+            lungo_dec_ref(x_2);
+            x_5 = capdagFormal__l_List_dreverse_d__redArg(x_4);
+            return x_5;
         }
         default: {
-            x_5 = lungo_ctor_get(x_2, 0);
-            x_6 = lungo_ctor_get(x_2, 1);
-            x_35 = !lungo_is_exclusive(x_2);
-            switch (x_35) {
+            x_6 = lungo_ctor_get(x_3, 0);
+            x_7 = lungo_ctor_get(x_3, 1);
+            x_38 = !lungo_is_exclusive(x_3);
+            switch (x_38) {
                 case 0: {
-                    x_8 = x_2;
-                    x_9 = x_35;
-                    goto block_7;
+                    x_9 = x_3;
+                    x_10 = x_38;
+                    goto block_8;
                 }
                 default: {
+                    lungo_inc(x_7);
                     lungo_inc(x_6);
-                    lungo_inc(x_5);
-                    lungo_dec(x_2);
-                    x_8 = lungo_box(0);
-                    x_9 = x_35;
-                    goto block_7;
+                    lungo_dec(x_3);
+                    x_9 = lungo_box(0);
+                    x_10 = x_38;
+                    goto block_8;
                 }
             }
-            block_7:;
-            x_16 = lungo_ctor_get(x_5, 0);
-            x_17 = lungo_ctor_get(x_5, 1);
-            x_18 = lungo_ctor_get_uint8(x_5, 2 * sizeof(size_t));
-            x_19 = lungo_ctor_get_uint8(x_5, 2 * sizeof(size_t) + 1);
-            x_20 = (uint8_t)0u;
-            x_21 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqStage(x_18, x_20);
-            switch (x_21) {
+            block_8:;
+            x_17 = lungo_ctor_get(x_6, 0);
+            x_18 = lungo_ctor_get(x_6, 1);
+            x_19 = lungo_ctor_get_uint8(x_6, 2 * sizeof(size_t));
+            x_20 = lungo_ctor_get_uint8(x_6, 2 * sizeof(size_t) + 1);
+            x_21 = (uint8_t)0u;
+            x_22 = capdagFormal__l_CapDAG_dBifaci_dGreet_dinstDecidableEqStage(x_19, x_21);
+            switch (x_22) {
                 case 0: {
-                    x_11 = x_5;
-                    goto block_10;
+                    x_12 = x_6;
+                    goto block_11;
                 }
                 default: {
-                    x_22 = lungo_ctor_get(x_16, 0);
-                    x_23 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dofFound_dspec__1_d__closed__0();
-                    lungo_inc(x_1);
-                    lungo_inc_ref(x_22);
-                    x_24 = capdagFormal__l_List_delem_d__redArg(x_23, x_22, x_1);
-                    switch (x_24) {
+                    x_23 = lungo_ctor_get(x_17, 0);
+                    lungo_inc_ref(x_2);
+                    x_24 = capdagFormal__l_CapDAG_dBifaci_dGreet_dGreeting_dstart(x_1, x_2);
+                    x_25 = lungo_ctor_get(x_24, 2);
+                    lungo_inc(x_25);
+                    lungo_dec_ref(x_24);
+                    x_26 = capdagFormal__l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dofFound_dspec__1_d__closed__0();
+                    lungo_inc_ref(x_23);
+                    x_27 = capdagFormal__l_List_delem_d__redArg(x_26, x_23, x_25);
+                    switch (x_27) {
                         case 0: {
-                            x_11 = x_5;
-                            goto block_10;
+                            x_12 = x_6;
+                            goto block_11;
                         }
                         default: {
-                            lungo_inc(x_17);
-                            lungo_inc_ref(x_16);
-                            x_32 = !lungo_is_exclusive(x_5);
-                            switch (x_32) {
+                            lungo_inc(x_18);
+                            lungo_inc_ref(x_17);
+                            x_35 = !lungo_is_exclusive(x_6);
+                            switch (x_35) {
                                 case 0: {
-                                    x_33 = lungo_ctor_get(x_5, 1);
-                                    lungo_dec(x_33);
-                                    x_34 = lungo_ctor_get(x_5, 0);
-                                    lungo_dec(x_34);
-                                    x_26 = x_5;
-                                    x_27 = x_32;
-                                    goto block_25;
+                                    x_36 = lungo_ctor_get(x_6, 1);
+                                    lungo_dec(x_36);
+                                    x_37 = lungo_ctor_get(x_6, 0);
+                                    lungo_dec(x_37);
+                                    x_29 = x_6;
+                                    x_30 = x_35;
+                                    goto block_28;
                                 }
                                 default: {
-                                    lungo_dec(x_5);
-                                    x_26 = lungo_box(0);
-                                    x_27 = x_32;
-                                    goto block_25;
+                                    lungo_dec(x_6);
+                                    x_29 = lungo_box(0);
+                                    x_30 = x_35;
+                                    goto block_28;
                                 }
                             }
-                            block_25:;
-                            x_28 = (uint8_t)1u;
-                            switch (x_27) {
+                            block_28:;
+                            x_31 = (uint8_t)1u;
+                            switch (x_30) {
                                 case 0: {
-                                    x_30 = x_26;
-                                    goto block_29;
+                                    x_33 = x_29;
+                                    goto block_32;
                                 }
                                 default: {
-                                    x_31 = lungo_alloc_ctor(0, 2, 2);
-                                    lungo_ctor_set(x_31, 0, x_16);
-                                    lungo_ctor_set(x_31, 1, x_17);
-                                    lungo_ctor_set_uint8(x_31, 2 * sizeof(size_t) + 1, x_19);
-                                    x_30 = x_31;
-                                    goto block_29;
+                                    x_34 = lungo_alloc_ctor(0, 2, 2);
+                                    lungo_ctor_set(x_34, 0, x_17);
+                                    lungo_ctor_set(x_34, 1, x_18);
+                                    lungo_ctor_set_uint8(x_34, 2 * sizeof(size_t) + 1, x_20);
+                                    x_33 = x_34;
+                                    goto block_32;
                                 }
                             }
-                            block_29:;
-                            lungo_ctor_set_uint8(x_30, 2 * sizeof(size_t), x_28);
-                            x_11 = x_30;
-                            goto block_10;
+                            block_32:;
+                            lungo_ctor_set_uint8(x_33, 2 * sizeof(size_t), x_31);
+                            x_12 = x_33;
+                            goto block_11;
                         }
                     }
                 }
             }
-            block_10:;
-            switch (x_9) {
+            block_11:;
+            switch (x_10) {
                 case 0: {
-                    lungo_ctor_set(x_8, 1, x_3);
-                    lungo_ctor_set(x_8, 0, x_11);
-                    x_13 = x_8;
-                    goto block_12;
+                    lungo_ctor_set(x_9, 1, x_4);
+                    lungo_ctor_set(x_9, 0, x_12);
+                    x_14 = x_9;
+                    goto block_13;
                 }
                 default: {
-                    x_15 = lungo_alloc_ctor(1, 2, 0);
-                    lungo_ctor_set(x_15, 0, x_11);
-                    lungo_ctor_set(x_15, 1, x_3);
-                    x_13 = x_15;
-                    goto block_12;
+                    x_16 = lungo_alloc_ctor(1, 2, 0);
+                    lungo_ctor_set(x_16, 0, x_12);
+                    lungo_ctor_set(x_16, 1, x_4);
+                    x_14 = x_16;
+                    goto block_13;
                 }
             }
-            block_12:;
+            block_13:;
             {
                 lungo_obj t_0 = x_1;
-                lungo_obj t_1 = x_6;
-                lungo_obj t_2 = x_13;
+                lungo_obj t_1 = x_2;
+                lungo_obj t_2 = x_7;
+                lungo_obj t_3 = x_14;
                 x_1 = t_0;
                 x_2 = t_1;
                 x_3 = t_2;
+                x_4 = t_3;
                 goto _start;
             }
         }
     }
+}
+
+/* Lean: List.mapTR.loop._at_.CapDAG.Bifaci.Greet.startWaiting.spec_0._boxed */
+/* Compiled from: List.mapTR.loop */
+/* Source: <lean>/Init/Data/List/Basic.lean:2440:17 */
+lungo_obj capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dstartWaiting_dspec__0_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    lungo_obj x_5;
+    x_5 = capdagFormal__l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dGreet_dstartWaiting_dspec__0(x_1, x_2, x_3, x_4);
+    lungo_dec(x_1);
+    return x_5;
 }
 
 /* Lean: List.repr._at_.CapDAG.Bifaci.Greet.instReprInstalled.repr.spec_0 */

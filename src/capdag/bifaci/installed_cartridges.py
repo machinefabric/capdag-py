@@ -244,7 +244,7 @@ class InstalledCartridges:
 
     def _late(self, nth: int) -> None:
         with self._changed:
-            self._carry_out(_formal.late(GREETED_TOGETHER, nth, self._installed))
+            self._carry_out(_formal.installed_late(GREETED_TOGETHER, nth, self._installed))
 
     def _greet(self, nth: int, greeted: ToGreet, going: _Going) -> None:
         """The ``nth`` greeting."""
