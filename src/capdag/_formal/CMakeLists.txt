@@ -16,6 +16,7 @@ add_library(capdagFormal_lean SHARED
   program/capdagFormal_program.c
   program/modules/CapDAG-Bifaci-Credit.c
   program/modules/CapDAG-Bifaci-Flow.c
+  program/modules/CapDAG-Bifaci-Greet.c
   program/modules/CapDAG-Bifaci-Hold.c
   program/modules/CapDAG-Bifaci-Pools.c
   program/modules/CapDAG-Bifaci-Ready.c

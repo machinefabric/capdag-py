@@ -134,3 +134,61 @@ lungo_obj capdagFormal__l___private_dInit_dData_dArray_dBasic_d0_dArray_dfoldrMU
     }
 }
 
+/* Lean: _private.Init.Data.List.Impl.0.List.takeTR.go._redArg */
+/* Compiled from: _private.Init.Data.List.Impl.0.List.takeTR.go */
+/* Source: <lean>/Init/Data/List/Impl.lean:205:17 */
+lungo_obj capdagFormal__l___private_dInit_dData_dList_dImpl_d0_dList_dtakeTR_dgo_d__redArg(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
+    lungo_obj x_5;
+    lungo_obj x_6;
+    lungo_obj x_7;
+    uint8_t x_8;
+    lungo_obj x_9;
+    lungo_obj x_10;
+    lungo_obj x_11;
+    lungo_obj x_12;
+    _start:
+    switch (lungo_obj_tag(x_2)) {
+        case 0: {
+            lungo_dec_ref(x_4);
+            lungo_dec(x_3);
+            lungo_inc(x_1);
+            return x_1;
+        }
+        default: {
+            x_5 = lungo_ctor_get(x_2, 0);
+            lungo_inc(x_5);
+            x_6 = lungo_ctor_get(x_2, 1);
+            lungo_inc(x_6);
+            lungo_dec_ref(x_2);
+            x_7 = lungo_usize_to_nat(0u);
+            x_8 = capdagFormal__l_Nat_ddecEq(x_3, x_7);
+            switch (x_8) {
+                case 1: {
+                    lungo_dec(x_6);
+                    lungo_dec(x_5);
+                    lungo_dec(x_3);
+                    x_9 = capdagFormal__l_Array_dtoList(lungo_box(0), x_4);
+                    return x_9;
+                }
+                default: {
+                    x_10 = lungo_usize_to_nat(1u);
+                    x_11 = capdagFormal__l_Nat_dsub(x_3, x_10);
+                    lungo_dec(x_3);
+                    x_12 = capdagFormal__l_Array_dpush(lungo_box(0), x_4, x_5);
+                    {
+                        lungo_obj t_0 = x_1;
+                        lungo_obj t_1 = x_6;
+                        lungo_obj t_2 = x_11;
+                        lungo_obj t_3 = x_12;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        x_3 = t_2;
+                        x_4 = t_3;
+                        goto _start;
+                    }
+                }
+            }
+        }
+    }
+}
+
