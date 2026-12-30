@@ -322,9 +322,14 @@ def _unix_seconds_now() -> int:
 PROBE_STDERR_TAIL = 4096
 
 
+# How long the drain is given to read the last lines a stopped cartridge wrote,
+# in seconds. Mirrors the reference STDERR_DRAIN_GRACE.
+STDERR_DRAIN_GRACE = 0.5
+
+
 class _StderrTail:
     """A probed cartridge's stderr, drained by a thread to its end, keeping
-    the last :data:`PROBE_STDERR_TAIL` bytes."""
+    the last :data:`PROBE_STDERR_TAIL` bytes. The thread closes it."""
 
     def __init__(self, stream: Any) -> None:
         self._bytes = b""
@@ -340,10 +345,14 @@ class _StderrTail:
                 self._bytes = (self._bytes + chunk)[-PROBE_STDERR_TAIL:]
         except (OSError, ValueError):
             return
+        finally:
+            stream.close()
 
     def text(self) -> str:
-        """What was drained, once the process has ended and its stderr with it."""
-        self._thread.join()
+        """What was drained, once the process has been stopped, whose end ends its
+        stderr. A descendant that still holds it keeps it open: what was read
+        within :data:`STDERR_DRAIN_GRACE` is the text then."""
+        self._thread.join(STDERR_DRAIN_GRACE)
         return self._bytes.decode("utf-8", errors="replace")
 
 
@@ -419,7 +428,7 @@ def probe_cartridge_cap_groups(
 
     def stop() -> None:
         late.set()
-        child.kill()
+        launch.stop_group(child)
 
     clock = threading.Timer(limit, stop)
     clock.daemon = True
@@ -428,10 +437,7 @@ def probe_cartridge_cap_groups(
         result = handshake(reader, writer)
         verify_identity(reader, writer)
     except Exception as e:
-        try:
-            child.kill()
-        except Exception:
-            pass
+        launch.stop_group(child)
         child.wait()
         why = (
             f"cartridge {path} was started but did not greet its host within {limit:g} s, so it was stopped"
@@ -446,18 +452,13 @@ def probe_cartridge_cap_groups(
         # pipe outlives the probe. Bytes still buffered for a child that
         # already died cannot be delivered, and need not be: the probe is
         # over either way.
-        try:
-            child.kill()
-        except Exception:
-            pass
+        launch.stop_group(child)
         child.wait()
         try:
             child.stdin.close()
         except BrokenPipeError:
             pass
         child.stdout.close()
-        stderr_tail.text()
-        child.stderr.close()
 
     manifest = result.manifest
     try:

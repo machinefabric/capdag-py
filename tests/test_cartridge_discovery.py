@@ -9,6 +9,7 @@ scan-all tests prove discovery REACHED a cartridge (vs. rejecting it
 earlier with MISPLACED).
 """
 
+import os
 import stat
 import sys
 import time
@@ -515,3 +516,32 @@ def test_25063_cartridges_that_never_greet_do_not_hold_discovery_up(tmp_path):
         assert cartridge.error.kind == CartridgeAttachmentErrorKind.HANDSHAKE_FAILED
         stopped = "did not greet its host within 2 s, so it was stopped" in cartridge.error.message
         assert stopped == (cartridge.id in silent), cartridge.error.message
+
+
+# TEST25081: a cartridge that started a helper of its own, which holds its output
+# open, is reported as soon as another is: one that answers wrongly at once, one
+# that never answers at the limit, each with what it wrote. The helper is stopped
+# with it.
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are shell scripts")
+@pytest.mark.parametrize("says, at_most", [("echo nonsense", 2.0), ("true", 4.0)])
+def test_25081_a_broken_cartridges_helper_does_not_hold_its_report_back(tmp_path, says, at_most):
+    _install_fixture(tmp_path, "dev", "nightly", "cart", "1.0.0", _dev_cartridge_json("nightly", 1), "cart")
+    entry = tmp_path / "dev" / f"v{CARTRIDGE_REGISTRY_VERSION}" / "nightly" / "cart" / "1.0.0" / "cart"
+    kept = tmp_path / "helper"
+    entry.write_text(f"#!/bin/sh\nsleep 300 &\necho $! > '{kept}'\necho 'no model file' >&2\n{says}\nwait\n")
+    entry.chmod(0o755)
+
+    began = time.monotonic()
+    [found] = discover_cartridges(tmp_path, _nightly_dev_identity(), 2.0)
+    assert time.monotonic() - began < at_most, "its helper holds it back"
+    assert found.error.kind == CartridgeAttachmentErrorKind.HANDSHAKE_FAILED
+    assert "no model file" in found.error.message
+
+    helper, ends = int(kept.read_text()), time.monotonic() + 2.0
+    while True:
+        try:
+            os.kill(helper, 0)
+        except ProcessLookupError:
+            break
+        assert time.monotonic() < ends, f"its helper {helper} is left running"
+        time.sleep(0.05)

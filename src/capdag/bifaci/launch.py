@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -132,6 +133,22 @@ def spawn(argv: list[str], env: dict, **popen_args) -> subprocess.Popen:
             proc.wait()
             raise
     return proc
+
+
+def stop_group(child: subprocess.Popen) -> None:
+    """Kill a cartridge started only to be asked who it is, with whatever it
+    started itself: its process group is its own (:func:`own_group`). On Windows
+    the cartridge alone is stopped. One that was waited for is left alone: its
+    id may be another's."""
+    if child.returncode is not None:
+        return
+    if os.name == "nt":
+        child.kill()
+        return
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 def own_group() -> dict:

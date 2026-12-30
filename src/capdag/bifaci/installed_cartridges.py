@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Union
 
 from capdag import _formal
+from capdag.bifaci import launch
 from capdag.bifaci.cartridge_discovery import (
     GREETED_TOGETHER,
     DiscoveredCartridge,
@@ -101,13 +102,13 @@ class _Going:
         with self._lock:
             self._process = process
             if self._stopped:
-                process.kill()
+                launch.stop_group(process)
 
     def stop(self) -> None:
         with self._lock:
             self._stopped = True
             if self._process is not None:
-                self._process.kill()
+                launch.stop_group(self._process)
         self.done()
 
     def done(self) -> None:
