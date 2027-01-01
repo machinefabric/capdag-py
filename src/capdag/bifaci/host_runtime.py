@@ -406,12 +406,14 @@ class CartridgeProcessHandle:
 
 def _refusal_said(why: CartridgeAttachmentError) -> Tuple[str, str]:
     """What a call addressed to a cartridge refused for ``why`` is told: the ERR's
-    code and words. One that did not greet, or that cannot be started at all, is
+    code and words. One that did not greet, or has not yet, or that cannot be started
+    at all, is
     ``CARTRIDGE_UNAVAILABLE``; one the host refused — a twin of another artifact of
     its identity, a failed identity check, a disabled, misplaced or changed install
     — is ``CARTRIDGE_REFUSED``. Either way with the refusal's words."""
     unavailable = why.kind in (
         CartridgeAttachmentErrorKind.HANDSHAKE_FAILED,
+        CartridgeAttachmentErrorKind.AWAITS_GREETING,
         CartridgeAttachmentErrorKind.MANIFEST_INVALID,
         CartridgeAttachmentErrorKind.INCOMPATIBLE,
         CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING,

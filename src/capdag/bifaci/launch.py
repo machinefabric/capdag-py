@@ -121,13 +121,15 @@ def spawn(argv: list[str], env: dict, **popen_args) -> subprocess.Popen:
       between fork and exec, which is not safe in a threaded process.
     - On Windows it is put in one job object this process holds, made to end
       every process in it when its last handle closes: when this process
-      ends, however it ends, Windows ends the cartridge.
+      ends, however it ends, Windows ends the cartridge. Nested in it is a job
+      object of the cartridge's own, which :func:`end` closes: what the cartridge
+      left running ends with it.
     """
     env = {**env, HOST_PID_ENV: str(os.getpid())}
     proc = subprocess.Popen(argv, env=env, **own_group(), **popen_args)
     if os.name == "nt":
         try:
-            _assign_to_host_job(proc)
+            _assign_to_jobs(proc)
         except OSError:
             proc.kill()
             proc.wait()
@@ -139,16 +141,21 @@ def end(proc: subprocess.Popen) -> None:
     """End a cartridge's process at once, one :func:`spawn` started, and with it
     every process it left in its group: one of those may hold its output or its
     stderr open, and would outlive it. One that has left the group goes on, so
-    nothing waits for an end of a pipe without a limit. On Windows, which ends no
-    group by its leader, what is left is in this process's job object and ends
-    with this process."""
+    nothing waits for an end of a pipe without a limit. On Windows its own job object
+    takes the place of the group, and nothing leaves it."""
     end_group(proc)
     proc.kill()
 
 
 def end_group(proc: subprocess.Popen) -> None:
-    """End what is left of the process group that ``proc`` leads."""
-    if os.name != "nt":
+    """End what is left of the process group that ``proc`` leads, or, on Windows, of
+    its own job object."""
+    if os.name == "nt":
+        with _JOBS_LOCK:
+            own = _OWN_JOBS.pop(proc.pid, None)
+        if own is not None:
+            _kernel32().CloseHandle(own)
+    else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
@@ -164,91 +171,107 @@ def own_group() -> dict:
     return {"process_group": 0}
 
 
-_HOST_JOB = None
-_HOST_JOB_LOCK = threading.Lock()
-
-
-def _host_job():
-    """The job object every cartridge of this process is in: made on first
-    use with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``, never closed by this
-    process."""
-    global _HOST_JOB
-    import ctypes
-    from ctypes import wintypes
-
-    with _HOST_JOB_LOCK:
-        if _HOST_JOB is not None:
-            return _HOST_JOB
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-        kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
-        kernel32.SetInformationJobObject.restype = wintypes.BOOL
-        kernel32.SetInformationJobObject.argtypes = [
-            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
-        ]
-
-        class _BasicLimits(ctypes.Structure):
-            _fields_ = [
-                ("PerProcessUserTimeLimit", ctypes.c_int64),
-                ("PerJobUserTimeLimit", ctypes.c_int64),
-                ("LimitFlags", wintypes.DWORD),
-                ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", wintypes.DWORD),
-                ("Affinity", ctypes.c_size_t),
-                ("PriorityClass", wintypes.DWORD),
-                ("SchedulingClass", wintypes.DWORD),
-            ]
-
-        class _IoCounters(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_uint64) for name in (
-                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
-            )]
-
-        class _ExtendedLimits(ctypes.Structure):
-            _fields_ = [
-                ("BasicLimitInformation", _BasicLimits),
-                ("IoInfo", _IoCounters),
-                ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t),
-                ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t),
-            ]
-
-        job = kernel32.CreateJobObjectW(None, None)
-        if not job:
-            raise OSError(
-                "the host's job object, which ends its cartridges with it, could not be made: "
-                f"{ctypes.WinError(ctypes.get_last_error())}"
-            )
-        limits = _ExtendedLimits()
-        limits.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not kernel32.SetInformationJobObject(
-            job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(limits), ctypes.sizeof(limits),
-        ):
-            raise OSError(
-                "the host's job object could not be made to end its cartridges with it: "
-                f"{ctypes.WinError(ctypes.get_last_error())}"
-            )
-        _HOST_JOB = job
-        return job
-
-
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 
+_JOBS_LOCK = threading.Lock()
+#: The job object every cartridge of this process is in: made on first use, and never
+#: closed by this process.
+_HOST_JOB = None
+#: The job object of each cartridge that has not been ended, by its process id. It is
+#: nested in the host's, and holds what the cartridge leaves running too.
+_OWN_JOBS: dict = {}
 
-def _assign_to_host_job(proc: subprocess.Popen) -> None:
-    """Put ``proc`` in the job object every cartridge of this process is in."""
+
+def _kernel32():
     import ctypes
     from ctypes import wintypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    kernel32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+    ]
     kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
     kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    if not kernel32.AssignProcessToJobObject(_host_job(), int(proc._handle)):
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    return kernel32
+
+
+def _new_job():
+    """A job object made with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``: when its last
+    handle closes, every process in it ends."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class _IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_uint64) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+        )]
+
+    class _ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _BasicLimits),
+            ("IoInfo", _IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    kernel32 = _kernel32()
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
         raise OSError(
-            "the cartridge could not be put in the host's job object, which ends it with the host: "
+            "a job object, which ends cartridges with their host, could not be made: "
             f"{ctypes.WinError(ctypes.get_last_error())}"
         )
+    limits = _ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not kernel32.SetInformationJobObject(
+        job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(limits), ctypes.sizeof(limits),
+    ):
+        why = ctypes.WinError(ctypes.get_last_error())
+        kernel32.CloseHandle(job)
+        raise OSError(f"a job object could not be made to end the cartridges in it: {why}")
+    return job
+
+
+def _assign_to_jobs(proc: subprocess.Popen) -> None:
+    """Put ``proc`` in the job object every cartridge of this process is in, and in
+    one of its own nested in it."""
+    global _HOST_JOB
+    import ctypes
+
+    kernel32 = _kernel32()
+    with _JOBS_LOCK:
+        if _HOST_JOB is None:
+            _HOST_JOB = _new_job()
+        own = _new_job()
+        # The host's first: a job object is nested in the one its process is in.
+        for job in (_HOST_JOB, own):
+            if not kernel32.AssignProcessToJobObject(job, int(proc._handle)):
+                why = ctypes.WinError(ctypes.get_last_error())
+                kernel32.CloseHandle(own)
+                raise OSError(
+                    "the cartridge could not be put in a job object, which ends it with its host and what it "
+                    f"leaves with it: {why}"
+                )
+        _OWN_JOBS[proc.pid] = own

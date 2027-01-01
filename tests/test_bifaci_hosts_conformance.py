@@ -331,12 +331,14 @@ def test_25155_discovery_follows_the_model_of_where_a_cartridge_stands(tmp_path)
         name="c", version="1.0.0", channel="release", registry_url=None, entry="not-there",
         installed_at="2026-01-01T00:00:00Z", fabric_manifest_version=1,
     )
+    (tmp_path / "cartridge.json").write_text("{}")
     rows = _rows("standing")
     wrong = []
     for n, row in enumerate(rows):
         if row["kind"] == "decide":
             scanned = discovery._Scanned(
-                discovery.FoundCartridge(tmp_path, "c", CartridgeChannel.RELEASE, None, "1.0.0", "aa"), cartridge=cartridge
+                discovery.FoundCartridge(tmp_path, "c", CartridgeChannel.RELEASE, None, "1.0.0", discovery._hash_of(tmp_path)),
+                cartridge=cartridge, record=discovery._record_in(tmp_path),
             )
             if row["faulty"]:
                 scanned.fault = CartridgeAttachmentError(Kind.MANIFEST_INVALID, "unreadable", 0)

@@ -10,7 +10,7 @@ import pytest
 
 from capdag.bifaci import launch
 from capdag.bifaci.cartridge_address import CartridgeAddress
-from capdag.bifaci.cartridge_discovery import DiscoveryPolicy
+from capdag.bifaci.cartridge_discovery import DiscoveryPolicy, discover_cartridges
 from capdag.bifaci.cartridge_greetings import GREETINGS_FILE, GreetingKey, Greetings, KeptGreeting
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION, CartridgeChannel
@@ -110,6 +110,11 @@ def test_25256_a_cartridge_that_never_greets_holds_back_itself_alone(tmp_path, h
     h.place("sound", "1.0.0")
     h.looks(h.installed.look)
     h.comes_to(2.5, sound="1.0.0 attached", silent="1.0.0 awaits_greeting")
+
+    told = h.answers(_address_in(silent))
+    assert (told.error_code(), told.error_message()) == (
+        "CARTRIDGE_UNAVAILABLE", "It is being started for the first time, to see what it can do."
+    )
 
     h.place("later", "1.0.0")
     h.looks(h.installed.look)
@@ -268,3 +273,39 @@ def test_25255_a_file_of_greetings_that_cannot_be_read_is_begun_anew(tmp_path, u
     assert greetings._kept == {}
     greetings.keep(GreetingKey("aa", "cart", None), KeptGreeting(cap_groups=cap_groups_of(CAP_IDENTITY)))
     assert len(Greetings(tmp_path)._kept) == 1
+
+
+# TEST25265: a cartridge that writes in its own folder as it is started, a cache or a
+# log, is known by the bytes the folder has after its greeting, whether it greeted or
+# not: no look starts it again. Where an update lands in the folder during the
+# greeting, what was said is not taken for the update's: the host looks again by
+# itself.
+def test_25265_a_cartridge_that_writes_in_its_folder_greets_once(tmp_path, host_of_installed):
+    h = host_of_installed(tmp_path)
+
+    def writes(cartridge_id, then=""):
+        log = h.tree / cartridge_id / "1.0.0" / "log"
+        return h.place(cartridge_id, "1.0.0", f"date +%N >> '{log}'\n{then}")
+
+    sound, broken = writes("sound"), writes("broken", "exit 3")
+    h.looks(h.installed.look)
+    want = {"sound": "1.0.0 attached", "broken": "1.0.0 handshake_failed"}
+    h.comes_to(6, **want)
+    for _ in range(2):
+        h.looks(h.installed.look)
+        h.comes_to(1, **want)
+    h.serves(_address_in(sound))  # by the bytes it has now
+    time.sleep(0.2)
+    assert (_times_started(sound), _times_started(broken)) == (2, 1), "greeted once; and one call"
+    discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), h.installed._greetings)
+    assert _times_started(broken) == 1, "nor does a command"
+
+    updated = h.place("updated", "1.0.0", "sleep 2")
+    h.looks(h.installed.look)
+    until(lambda: _times_started(updated) == 1, 5)
+    before = hash_cartridge_directory(updated)
+    h.place("updated", "1.0.0")  # nobody tells the host
+    h.comes_to(8, **want, updated="1.0.0 attached")
+    h.serves(_address_in(updated))
+    assert h.installed._greetings.of(GreetingKey(before, "cart", None)) is None
+    assert _times_started(updated) == 3, "two greetings and a call"

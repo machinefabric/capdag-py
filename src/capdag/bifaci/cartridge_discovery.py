@@ -34,10 +34,10 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cmp_to_key
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from capdag import _formal as model
 from capdag.bifaci.bundle_manifest import BundledCartridge, BundleError, BundleProof
@@ -579,11 +579,23 @@ class _Scanned:
     fault: Optional[CartridgeAttachmentError] = None
     cartridge: Optional[CartridgeJson] = None
     recorded: Optional[BundledCartridge] = None
+    #: The file its ``cartridge.json`` was when it was read (:func:`_record_in`).
+    record: Any = None
 
     def greets_as(self) -> GreetingKey:
         """What the greeting of a cartridge whose ``cartridge.json`` reads is kept
         under."""
         return GreetingKey(self.found.sha256, self.cartridge.entry, self.cartridge.interpreter)
+
+
+def _record_in(version_dir: Path) -> Optional[Tuple[int, ...]]:
+    """Which file a version folder's ``cartridge.json`` is, and as it was left;
+    ``None`` when there is none. An installation writes another."""
+    try:
+        record = (version_dir / "cartridge.json").stat()
+    except OSError:
+        return None
+    return record.st_dev, record.st_ino, record.st_size, record.st_mtime_ns
 
 
 def _error_now(kind: CartridgeAttachmentErrorKind, message: str) -> CartridgeAttachmentError:
@@ -625,18 +637,41 @@ def discover_cartridges(
     :class:`~capdag.bifaci.installed_cartridges.InstalledCartridges` waits for
     none.
     """
-    found = look(cartridges_root, identity)
-    found.retain_greetings(greetings)
-    awaiting = found.await_greeting(policy, greetings)
-    ended = threading.Semaphore(0)
-    Greeter(greetings, limit).greet(awaiting, ended.release)
+    greeter = Greeter(greetings, limit)
     # The first of them have all of the limit, and end a moment after it when they
     # say nothing.
     until = time.monotonic() + limit + 2 * STDERR_DRAIN_GRACE
-    for _ in awaiting:
-        if not ended.acquire(timeout=max(0.0, until - time.monotonic())):
-            break
-    return found.stands(policy, greetings)
+    while True:
+        found = look(cartridges_root, identity)
+        found.retain_greetings(greetings)
+        awaiting = found.await_greeting(policy, greetings)
+        ended: "queue.SimpleQueue[GreetingEnd]" = queue.SimpleQueue()
+        greeter.greet(awaiting, ended.put)
+        replaced = over = False
+        for _ in awaiting:
+            try:
+                end = ended.get(timeout=max(0.001, until - time.monotonic()))
+            except queue.Empty:
+                over = True
+                break
+            replaced = replaced or end.replaced
+            found.greeted(end)
+        if over or not replaced:
+            return found.stands(policy, greetings)
+
+
+@dataclass(frozen=True)
+class GreetingEnd:
+    """What the end of a cartridge's greeting came to for its folder."""
+
+    version_dir: Path
+    #: The hash the folder had when the cartridge was started, and the one it has
+    #: now: a cartridge may write beside itself as it greets.
+    before: str
+    now: str
+    #: The folder holds another installation by now, of which the greeting says
+    #: nothing.
+    replaced: bool
 
 
 class Greeter:
@@ -651,7 +686,7 @@ class Greeter:
         self._lock = threading.Lock()
         self._under_way: Set[GreetingKey] = set()
 
-    def greet(self, awaiting: List["_Scanned"], ended: Callable[[], Any]) -> None:
+    def greet(self, awaiting: List["_Scanned"], ended: Callable[[GreetingEnd], Any]) -> None:
         """Have each of these cartridges greeted that is not under way already, and
         call ``ended`` as each greeting has ended and is kept. It waits for none."""
         with self._lock:
@@ -662,12 +697,13 @@ class Greeter:
                         target=self._greet, args=(scanned, ended), name="cartridge-greeter", daemon=True
                     ).start()
 
-    def _greet(self, scanned: "_Scanned", ended: Callable[[], Any]) -> None:
+    def _greet(self, scanned: "_Scanned", ended: Callable[[GreetingEnd], Any]) -> None:
+        key = scanned.greets_as()
         with self._places:
-            _greet(scanned, self._greetings, self._limit)
+            end = _greet(scanned, self._greetings, self._limit)
         with self._lock:
-            self._under_way.discard(scanned.greets_as())
-        ended()
+            self._under_way.discard(key)
+        ended(end)
 
 
 @dataclass
@@ -701,6 +737,14 @@ class Look:
             if awaits_greeting(_decide(scanned, original, policy, greetings).standing):
                 awaiting.setdefault(scanned.greets_as(), scanned)
         return list(awaiting.values())
+
+    def greeted(self, end: GreetingEnd) -> None:
+        """Know the folder of a cartridge that has greeted by the hash it has
+        now."""
+        for scanned in self.scanned:
+            found = scanned.found
+            if not end.replaced and (found.version_dir, found.sha256) == (end.version_dir, end.before):
+                found.sha256 = end.now
 
     def retain_greetings(self, greetings: Greetings) -> None:
         """Drop the greetings of bytes that no installed version has. The versions
@@ -940,9 +984,12 @@ def _refuse_twins(roster: List[DiscoveredCartridge]) -> None:
         )
 
 
-def _greet(scanned: _Scanned, greetings: Greetings, limit: float) -> None:
-    """Start a cartridge for what it can do, and keep what it said, or why it did
-    not greet."""
+def _greet(scanned: _Scanned, greetings: Greetings, limit: float) -> GreetingEnd:
+    """Start a cartridge for what it can do, and keep what it said, or why it did not
+    greet, for the bytes its folder has by then: a cartridge may write beside itself,
+    a cache or a log, and would else be another one at the next look, to be greeted
+    again for ever. Of an installation that landed meanwhile it says nothing, and
+    nothing is kept."""
     found, cj = scanned.found, scanned.cartridge
     try:
         said = KeptGreeting(cap_groups=probe_cartridge_cap_groups(
@@ -955,7 +1002,13 @@ def _greet(scanned: _Scanned, greetings: Greetings, limit: float) -> None:
         said = KeptGreeting(failed=_error_now(
             CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, str(e)
         ))
-    greetings.keep(scanned.greets_as(), said)
+    before, now = found.sha256, _hash_of(found.version_dir)
+    # The record is looked at after the bytes, so that an installation that lands
+    # while they are read is seen.
+    replaced = not now or scanned.record is None or _record_in(found.version_dir) != scanned.record
+    if not replaced:
+        greetings.keep(replace(scanned.greets_as(), sha256=now), said)
+    return GreetingEnd(found.version_dir, before, now, replaced)
 
 
 def _recorded_versions(version_dirs: List[Path]) -> List[Path]:
@@ -1065,6 +1118,7 @@ def _scan_channel_root(
         # incompatible and logged, never hosted. A null registry_url is valid
         # only under the reserved ``dev/`` slot.
         try:
+            record = _record_in(version_dir)
             cj = read_cartridge_json_from_dir(version_dir, folder)
         except CartridgeJsonError as e:
             # A folder mismatch is a bad INSTALL CONTEXT, distinct from an
@@ -1111,4 +1165,4 @@ def _scan_channel_root(
             )
             look.scanned.append(_Scanned(found, fault=admitted.at(_unix_seconds_now())))
             continue
-        look.scanned.append(_Scanned(found, cartridge=cj, recorded=admitted.bundled))
+        look.scanned.append(_Scanned(found, cartridge=cj, recorded=admitted.bundled, record=record))

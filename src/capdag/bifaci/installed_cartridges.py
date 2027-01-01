@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from pathlib import Path
 from typing import Any, Callable, List, Optional
@@ -13,6 +14,7 @@ from capdag.bifaci.cartridge_discovery import (
     DiscoveryIdentity,
     DiscoveryPolicy,
     Greeter,
+    GreetingEnd,
     Look,
     awaits_greeting,
     look,
@@ -21,6 +23,8 @@ from capdag.bifaci.cartridge_greetings import Greetings
 from capdag.bifaci.cartridge_start import CARTRIDGE_START_TIMEOUT
 from capdag.bifaci.host_runtime import CartridgeProcessHandle, Roster
 from capdag.bifaci.relay_switch import CartridgeAttachmentErrorKind
+
+logger = logging.getLogger(__name__)
 
 
 class InstalledCartridges:
@@ -67,6 +71,9 @@ class InstalledCartridges:
         and waits for none. ``RuntimeError`` when a folder that is there cannot be
         read: the picture stands as it was."""
         with self._looking:
+            with self._lock:
+                if self._closed:
+                    return
             found = look(self._root, self._identity)
             found.retain_greetings(self._greetings)
             with self._lock:
@@ -102,7 +109,23 @@ class InstalledCartridges:
             now = self._look.stands(self._policy, self._greetings)
         self._picture = beside_former(self._picture, now, self._still_callable)
         self._host.sync_roster(Roster.of(self._picture))
-        self._greeter.greet(self._look.await_greeting(self._policy, self._greetings), self.policy_changed)
+        self._greeter.greet(self._look.await_greeting(self._policy, self._greetings), self._greeted)
+
+    def _greeted(self, end: GreetingEnd) -> None:
+        """The greeting of a cartridge has ended: it is decided. Where another
+        installation has landed in its folder meanwhile, the host looks again."""
+        if end.replaced:
+            try:
+                self.look()
+            except RuntimeError as e:
+                logger.error(
+                    "the installed cartridges cannot be looked at again after one was replaced while it was being "
+                    "started: %s", e,
+                )
+            return
+        with self._lock:
+            self._look.greeted(end)
+            self._settle_locked()
 
     def _still_callable(self, former: DiscoveredCartridge) -> bool:
         """Whether a cartridge that stood before can still be called; it is made to
