@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from capdag import _formal as model
+from capdag.bifaci.installed_cartridges import beside_former
 from capdag.bifaci import cartridge_discovery as discovery
 from capdag.bifaci.cartridge_address import CartridgeAddress, take_target_cartridge
 from capdag.bifaci.cartridge_json import CartridgeJson
@@ -313,8 +314,17 @@ class _StatedPolicy(discovery.DiscoveryPolicy):
 def test_25155_discovery_follows_the_model_of_where_a_cartridge_stands(tmp_path):
     decisions = {
         Kind.DUPLICATE: "copy", Kind.MANIFEST_INVALID: "faulty", Kind.QUARANTINED: "quarantined",
-        Kind.DISABLED: "disabled", Kind.NOT_LISTED: "not_listed", Kind.REGISTRY_UNVERIFIED: "held_back",
+        Kind.DISABLED: "disabled", Kind.NOT_LISTED: "not_listed", Kind.REGISTRY_UNVERIFIED: "awaits_registry", Kind.AWAITS_GREETING: "awaits_greeting",
         Kind.HANDSHAKE_FAILED: "no_greeting",
+    }
+    standings = {
+        "attached": model.StandingAttached(), "awaits_registry": model.StandingHeldBack(model.HeldForRegistry()),
+        "awaits_greeting": model.StandingHeldBack(model.HeldForGreeting()),
+        "copy": model.StandingRefused(model.RefusedForCopy()), "faulty": model.StandingRefused(model.RefusedForFaulty()),
+        "quarantined": model.StandingRefused(model.RefusedForQuarantined()),
+        "disabled": model.StandingRefused(model.RefusedForDisabled()),
+        "not_listed": model.StandingRefused(model.RefusedForNotListed()),
+        "no_greeting": model.StandingRefused(model.RefusedForNoGreeting()),
     }
     listings = {None: None, "listed": model.RegistryListingListed(), "not_listed": model.RegistryListingNotListed()}
     cartridge = CartridgeJson(
@@ -332,19 +342,25 @@ def test_25155_discovery_follows_the_model_of_where_a_cartridge_stands(tmp_path)
                 scanned.fault = CartridgeAttachmentError(Kind.MANIFEST_INVALID, "unreadable", 0)
             greetings = discovery.Greetings()
             if row["greeting"] == "greeted":
-                greetings._remember("aa", discovery._Greeting(Path(tmp_path, "not-there"), None, cap_groups_of("cap:echo")))
-            stands = discovery._decide(scanned, None, _StatedPolicy(row), greetings)
-            if stands is None and row["greeting"] == "failed":
+                greetings.keep(scanned.greets_as(), discovery.KeptGreeting(cap_groups=cap_groups_of("cap:echo")))
+            elif row["greeting"] == "failed":
                 # Nothing is there to start, so it does not greet.
-                stands = discovery._greet(scanned, greetings, 1.0)
-            if stands is None:
-                decision = "greet"
-            elif isinstance(stands, discovery.DiscoveredCartridgeDirectory):
-                decision = "attached"
-            else:
-                decision = decisions[stands.error.kind]
-            if decision != row["decision"]:
-                wrong.append(f"row {n} {row}: {decision}")
+                discovery._greet(scanned, greetings, 1.0)
+            stands = discovery._decide(scanned, None, _StatedPolicy(row), greetings)
+            attached = isinstance(stands, discovery.DiscoveredCartridgeDirectory)
+            standing = "attached" if attached else decisions[stands.error.kind]
+            if standing != row["standing"]:
+                wrong.append(f"row {n} {row}: {standing}")
+        elif row["kind"] == "stays":
+            def stood(standing, version, sha256):
+                found = discovery.FoundCartridge(tmp_path, "c", CartridgeChannel.RELEASE, None, version, sha256)
+                return discovery._incompatible(found, [], None, standings[standing])
+
+            now = stood(row["now"], "2", "bb")
+            former = row["former"] and stood(row["former"], *(("2", "bb") if row["same"] else ("1", "aa")))
+            [picture] = beside_former([former] if former else [], [now], lambda _: row["callable"])
+            if (picture is former) != row["stays"]:
+                wrong.append(f"row {n} {row}: {picture is former}")
         elif row["kind"] == "answer":
             then = model.verdict_after(listings[row["held"]], model.listing_of(row["lists"], row["since"]))
             if then != listings[row["then"]]:

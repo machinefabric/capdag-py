@@ -1,11 +1,14 @@
 """Shared cartridge discovery.
 
-The on-disk scan, the identity checks, what the host's policy says
-(:class:`DiscoveryPolicy`) and the HELLO probe, that classify each installed
-cartridge version directory as attachable (``Directory``) or ``Incompatible``.
-Only a cartridge that nothing refuses or holds back is started. A bundled cartridge is not probed: its build's signed bundle
-manifest records what the probe would learn, and its bytes are held to that
-manifest when a host starts it. This is the single source of truth used by
+A look at the folder (:func:`look`) reads what is installed, asks the host's
+policy (:class:`DiscoveryPolicy`) and what each cartridge said when it greeted
+(:class:`~capdag.bifaci.cartridge_greetings.Greetings`), and classifies each
+installed version as attachable (``Directory``) or ``Incompatible``. It starts no
+cartridge, so it waits for none. One that nothing refuses or holds back, and that
+has not greeted yet, is held back for that alone, and greeted apart
+(:class:`Greeter`). A bundled cartridge needs no greeting: its build's signed
+bundle manifest records what it would say, and its bytes are held to that manifest
+when a host starts it. This is the single source of truth used by
 both the engine (for the bundled ``bundled-cartridges/`` tree next to its
 binary) and the daemon (for the user-installed cartridge tree).
 
@@ -31,14 +34,15 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cmp_to_key
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 from capdag import _formal as model
 from capdag.bifaci.bundle_manifest import BundledCartridge, BundleError, BundleProof
 from capdag.bifaci.cartridge_address import CartridgeAddress
+from capdag.bifaci.cartridge_greetings import GreetingKey, Greetings, KeptGreeting
 from capdag.bifaci.cartridge_json import (
     CartridgeInstallSource,
     CartridgeJson,
@@ -293,6 +297,15 @@ class DiscoveredCartridgeDirectory:
     #: time it starts it (:func:`capdag.bifaci.bundle_manifest.verify_content`),
     #: and refuses to start one that was changed.
     bundled: bool
+    #: Where it stands, as the model says it.
+    standing: Any = None
+    #: Its directory holds other files by now, those of an update that has not
+    #: greeted yet, or is gone.
+    files_gone: bool = False
+
+    def address(self) -> CartridgeAddress:
+        """Its full identity."""
+        return CartridgeAddress(self.registry_url, self.channel, self.id, self.version, self.sha256)
 
 
 @dataclass
@@ -315,6 +328,12 @@ class DiscoveredCartridgeIncompatible:
     #: by them; they name the cartridge that would have served.
     declared_caps: List[str]
     error: CartridgeAttachmentError
+    #: Where it stands, as the model says it.
+    standing: Any = None
+
+    def address(self) -> CartridgeAddress:
+        """Its full identity."""
+        return CartridgeAddress(self.registry_url, self.channel, self.id, self.version, self.sha256)
 
 
 # A discovered cartridge is one of the two classified shapes above.
@@ -413,43 +432,6 @@ class DiscoveryPolicy:
     def listing(self, cartridge: FoundCartridge) -> Listing:
         """What its registry has said of it."""
         return Listed()
-
-
-@dataclass(frozen=True)
-class _Greeting:
-    entry_point: Path
-    interpreter: Optional[Path]
-    cap_groups: List[Any]
-
-
-class Greetings:
-    """The cartridges that have greeted this host, by the SHA-256 of their
-    directory, with what each said it can do: a discovery starts none of them
-    again. One that failed is not remembered, and is tried at every discovery."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._held: Dict[str, _Greeting] = {}
-
-    def _of(self, sha256: str, entry_point: Path, interpreter: Optional[Path]) -> Optional[List[Any]]:
-        """What the cartridge of these bytes said when it greeted, started the
-        same way: how it is started is in ``cartridge.json``, which the hash
-        leaves out."""
-        with self._lock:
-            said = self._held.get(sha256)
-        if said is None or said.entry_point != entry_point or said.interpreter != interpreter:
-            return None
-        return said.cap_groups
-
-    def _declared(self, sha256: str) -> List[str]:
-        """The caps the cartridge of these bytes declared when it greeted."""
-        with self._lock:
-            said = self._held.get(sha256)
-        return [] if said is None else cap_urns_of(said.cap_groups)
-
-    def _remember(self, sha256: str, greeting: _Greeting) -> None:
-        with self._lock:
-            self._held[sha256] = greeting
 
 
 def _unix_seconds_now() -> int:
@@ -596,6 +578,11 @@ class _Scanned:
     cartridge: Optional[CartridgeJson] = None
     recorded: Optional[BundledCartridge] = None
 
+    def greets_as(self) -> GreetingKey:
+        """What the greeting of a cartridge whose ``cartridge.json`` reads is kept
+        under."""
+        return GreetingKey(self.found.sha256, self.cartridge.entry, self.cartridge.interpreter)
+
 
 def _error_now(kind: CartridgeAttachmentErrorKind, message: str) -> CartridgeAttachmentError:
     """An attachment error of now."""
@@ -629,14 +616,130 @@ def discover_cartridges(
     all coexist and load together. The channel folder IS still pinned to
     the host's channel — release and nightly artefacts never mix.
 
-    Each cartridge started for what it can do has ``limit`` seconds to greet.
-    They are greeted side by side, so that cartridges that never answer are
-    waited for together and not one after another; the roster keeps the scan's
-    order.
+    This is one whole answer, for who wants to wait for it: the greetings are
+    waited for together, ``limit`` seconds, as long as one of them has, and a
+    cartridge not reached by then awaits its greeting still. The roster keeps the
+    order of the folders.
+    :class:`~capdag.bifaci.installed_cartridges.InstalledCartridges` waits for
+    none.
     """
-    scanned: List[_Scanned] = []
+    found = look(cartridges_root, identity)
+    found.retain_greetings(greetings)
+    awaiting = found.await_greeting(policy, greetings)
+    ended = threading.Semaphore(0)
+    Greeter(greetings, limit).greet(awaiting, ended.release)
+    # The first of them have all of the limit, and end a moment after it when they
+    # say nothing.
+    until = time.monotonic() + limit + 2 * STDERR_DRAIN_GRACE
+    for _ in awaiting:
+        if not ended.acquire(timeout=max(0.0, until - time.monotonic())):
+            break
+    return found.stands(policy, greetings)
+
+
+class Greeter:
+    """Greets cartridges beside everything else, :data:`_TOGETHER` at most at a
+    time, ``limit`` seconds each, and never the same bytes, started the same way,
+    twice at once."""
+
+    def __init__(self, greetings: Greetings, limit: float) -> None:
+        self._greetings = greetings
+        self._limit = limit
+        self._places = threading.Semaphore(_TOGETHER)
+        self._lock = threading.Lock()
+        self._under_way: Set[GreetingKey] = set()
+
+    def greet(self, awaiting: List["_Scanned"], ended: Callable[[], Any]) -> None:
+        """Have each of these cartridges greeted that is not under way already, and
+        call ``ended`` as each greeting has ended and is kept. It waits for none."""
+        with self._lock:
+            for scanned in awaiting:
+                if scanned.greets_as() not in self._under_way:
+                    self._under_way.add(scanned.greets_as())
+                    threading.Thread(
+                        target=self._greet, args=(scanned, ended), name="cartridge-greeter", daemon=True
+                    ).start()
+
+    def _greet(self, scanned: "_Scanned", ended: Callable[[], Any]) -> None:
+        with self._places:
+            _greet(scanned, self._greetings, self._limit)
+        with self._lock:
+            self._under_way.discard(scanned.greets_as())
+        ended()
+
+
+@dataclass
+class Look:
+    """What a look at the folder of installed cartridges found, in the order of
+    their folders."""
+
+    scanned: List["_Scanned"] = field(default_factory=list)
+    #: For each, the folder of the installed cartridge it is a copy of.
+    originals: List[Optional[Path]] = field(default_factory=list)
+    #: The version folders a host takes no cartridge from, another version of theirs
+    #: being taken.
+    others: List[Path] = field(default_factory=list)
+    #: The hashes of the folders :meth:`holds` has read, by folder.
+    read: Dict[Path, str] = field(default_factory=dict)
+
+    def stands(self, policy: DiscoveryPolicy, greetings: Greetings) -> List[DiscoveredCartridge]:
+        """Where each cartridge of the look stands, by what ``policy`` says now and
+        what each said when it greeted."""
+        roster = [
+            _decide(scanned, original, policy, greetings) for scanned, original in zip(self.scanned, self.originals)
+        ]
+        _refuse_twins(roster)
+        return roster
+
+    def await_greeting(self, policy: DiscoveryPolicy, greetings: Greetings) -> List["_Scanned"]:
+        """The cartridges of the look that are held back for their greeting alone:
+        one of each that greet alike."""
+        awaiting = {}
+        for scanned, original in zip(self.scanned, self.originals):
+            if awaits_greeting(_decide(scanned, original, policy, greetings).standing):
+                awaiting.setdefault(scanned.greets_as(), scanned)
+        return list(awaiting.values())
+
+    def retain_greetings(self, greetings: Greetings) -> None:
+        """Drop the greetings of bytes that no installed version has. The versions
+        that are not taken are read only when one of them may be meant."""
+        installed = {scanned.found.sha256 for scanned in self.scanned}
+        if greetings.within(installed):
+            return
+        with ThreadPoolExecutor(max_workers=_TOGETHER) as workers:
+            installed.update(workers.map(_hash_of, self.others))
+        greetings.retain(installed)
+
+    def holds(self, former: DiscoveredCartridge) -> bool:
+        """Whether the folder of a cartridge that stood before holds the same files
+        still. Each folder is read once for a look."""
+        for scanned in self.scanned:
+            if scanned.found.version_dir == former.version_dir:
+                return scanned.found.sha256 == former.sha256
+        if former.version_dir not in self.read:
+            self.read[former.version_dir] = _hash_of(former.version_dir)
+        return self.read[former.version_dir] == former.sha256
+
+
+def _hash_of(version_dir: Path) -> str:
+    """The hash of a version folder; empty when it is gone or cannot be read."""
+    try:
+        return hash_cartridge_directory(version_dir)
+    except (OSError, CartridgeJsonError):
+        return ""
+
+
+def awaits_greeting(standing: Any) -> bool:
+    """Whether a cartridge is held back because it has not greeted yet."""
+    return isinstance(standing, model.StandingHeldBack) and isinstance(standing.awaits, model.HeldForGreeting)
+
+
+def look(cartridges_root: Path, identity: DiscoveryIdentity) -> Look:
+    """Look at the folder, starting no cartridge. ``RuntimeError`` when a folder
+    that is there cannot be read."""
+    found = Look()
     if not cartridges_root.is_dir():
-        return []
+        return found
 
     try:
         slug_entries = sorted(cartridges_root.iterdir(), key=lambda entry: entry.name)
@@ -667,29 +770,20 @@ def discover_cartridges(
         if not scan_root.is_dir():
             # This slug has no subtree for the host's (version, channel) — skip.
             continue
-        _scan_channel_root(scan_root, slug_dir, folder, folder_error, identity, scanned)
+        _scan_channel_root(scan_root, slug_dir, folder, folder_error, identity, found)
 
+    # Each one's hash, which is part of what it is.
     with ThreadPoolExecutor(max_workers=_TOGETHER) as workers:
-        # Each one's hash, which is part of what it is.
-        list(workers.map(_hash, scanned))
-        # Decided, but for those that have to greet first: they are greeted side
-        # by side.
-        decided = [
-            _decide(found, original, policy, greetings) for found, original in zip(scanned, _originals(scanned))
-        ]
-        greeted = [
-            workers.submit(_greet, found, greetings, limit) if stands is None else None
-            for found, stands in zip(scanned, decided)
-        ]
-        roster = [stands if greeting is None else greeting.result() for stands, greeting in zip(decided, greeted)]
-    _refuse_twins(roster)
-    return roster
+        list(workers.map(_hash, found.scanned))
+    found.originals = _originals(found.scanned)
+    return found
 
 
 def _hash(scanned: _Scanned) -> None:
     """Take the hash of a scanned cartridge's directory. A bundled one's is the
     one its build recorded."""
     found = scanned.found
+    found.arrived_unix_seconds = _arrived(found.version_dir)
     if scanned.recorded is not None:
         found.sha256 = scanned.recorded.sha256
         return
@@ -706,15 +800,13 @@ def _hash(scanned: _Scanned) -> None:
 
 def _decide(
     scanned: _Scanned, original: Optional[Path], policy: DiscoveryPolicy, greetings: Greetings
-) -> Optional[DiscoveredCartridge]:
-    """Where a cartridge stands, by what is on disk, what ``policy`` says and who
-    has greeted, decided by the proved model
-    (``CapDAG.Registry.Standing.standingOf``); ``None`` when it is to be started
-    first. ``original`` is the folder of the installed cartridge this one is a
-    copy of."""
+) -> DiscoveredCartridge:
+    """Where a cartridge stands, by what is on disk, what ``policy`` says and what it
+    said when it greeted, decided by the proved model
+    (``CapDAG.Registry.Standing.standingOf``). ``original`` is the folder of the
+    installed cartridge this one is a copy of."""
     Kind = CartridgeAttachmentErrorKind
     found = scanned.found
-    found.arrived_unix_seconds = _arrived(found.version_dir)
 
     # Everything asked is asked here, and the model says what decides.
     copy = policy.copy_of_own(found)
@@ -723,17 +815,16 @@ def _decide(
             f"{found.id} {found.version} is installed in {original}, and there is a copy of it in "
             f"{found.version_dir}. Remove the copy."
         )
-    entry_point = interpreter = quarantined = known = None
+    entry_point = quarantined = said = None
     if scanned.fault is None:
         entry_point = scanned.cartridge.resolve_entry_point(found.version_dir)
-        interpreter = scanned.cartridge.interpreter_path()
         quarantined = policy.quarantined(found, entry_point)
         if scanned.recorded is not None:
             # The wire shape a HELLO probe yields, so a bundled cartridge's caps
             # reach the host as a probed one's do.
-            known = [group.to_dict() for group in scanned.recorded.cap_groups]
+            said = KeptGreeting(cap_groups=[group.to_dict() for group in scanned.recorded.cap_groups])
         else:
-            known = greetings._of(found.sha256, entry_point, interpreter)
+            said = greetings.of(scanned.greets_as())
     disabled = policy.disabled(found)
     listing = policy.listing(found)
     held = {
@@ -741,32 +832,36 @@ def _decide(
         NotListed: model.RegistryListingNotListed(),
         NoAnswer: None,
     }[type(listing)]
-    decision = model.standing_of(model.CartridgeFacts(
+    if said is None:
+        greeting = model.CartridgeGreetingNotYet()
+    else:
+        greeting = model.CartridgeGreetingGreeted() if said.failed is None else model.CartridgeGreetingFailed()
+    standing = model.standing_of(model.CartridgeFacts(
         copy=copy is not None,
         faulty=scanned.fault is not None,
         quarantined=quarantined is not None,
         disabled=disabled is not None,
         voucher=model.CartridgeVoucherRegistry(held),
-        greeting=model.CartridgeGreetingNotYet() if known is None else model.CartridgeGreetingGreeted(),
+        greeting=greeting,
     ))
-    if isinstance(decision, model.StandingDecisionGreet):
-        return None
 
-    standing = decision.standing
     if isinstance(standing, model.StandingAttached):
         return DiscoveredCartridgeDirectory(
             entry_point=entry_point,
-            interpreter=interpreter,
+            interpreter=scanned.cartridge.interpreter_path(),
             version_dir=found.version_dir,
             id=found.id,
             channel=found.channel,
             registry_url=found.registry_url,
             version=found.version,
-            cap_groups=known,
+            cap_groups=said.cap_groups,
             sha256=found.sha256,
             bundled=scanned.recorded is not None,
+            standing=standing,
         )
-    if isinstance(standing, model.StandingHeldBack):
+    if awaits_greeting(standing):
+        error = _error_now(Kind.AWAITS_GREETING, "It is being started for the first time, to see what it can do.")
+    elif isinstance(standing, model.StandingHeldBack):
         error = _error_now(Kind.REGISTRY_UNVERIFIED, listing.message)
     elif isinstance(standing.why, model.RefusedForFaulty):
         error = scanned.fault
@@ -778,13 +873,16 @@ def _decide(
         error = _error_now(Kind.DISABLED, disabled)
     elif isinstance(standing.why, model.RefusedForNotListed):
         error = _error_now(Kind.NOT_LISTED, listing.message)
+    elif isinstance(standing.why, model.RefusedForNoGreeting):
+        error = said.failed
     else:
-        raise RuntimeError("BUG: a cartridge not started yet has not failed to greet")
-    return _incompatible(found, greetings._declared(found.sha256) if known is None else cap_urns_of(known), error)
+        raise RuntimeError(f"BUG: a cartridge stands as {standing!r}, and nothing says why")
+    declared = greetings.declared(found.sha256) if said is None or said.failed is not None else cap_urns_of(said.cap_groups)
+    return _incompatible(found, declared, error, standing)
 
 
 def _incompatible(
-    found: FoundCartridge, declared_caps: List[str], error: CartridgeAttachmentError
+    found: FoundCartridge, declared_caps: List[str], error: CartridgeAttachmentError, standing: Any
 ) -> DiscoveredCartridgeIncompatible:
     return DiscoveredCartridgeIncompatible(
         version_dir=found.version_dir,
@@ -795,6 +893,7 @@ def _incompatible(
         sha256=found.sha256,
         declared_caps=declared_caps,
         error=error,
+        standing=standing,
     )
 
 
@@ -835,42 +934,26 @@ def _refuse_twins(roster: List[DiscoveredCartridge]) -> None:
             addresses[place],
             cap_urns_of(roster[attached[place]].cap_groups),
             _error_now(CartridgeAttachmentErrorKind.DUPLICATE, message),
+            roster[attached[place]].standing,
         )
 
 
-def _greet(scanned: _Scanned, greetings: Greetings, limit: float) -> DiscoveredCartridge:
-    """Start a cartridge for what it can do, classify it by whether it says so,
-    and remember its greeting."""
+def _greet(scanned: _Scanned, greetings: Greetings, limit: float) -> None:
+    """Start a cartridge for what it can do, and keep what it said, or why it did
+    not greet."""
     found, cj = scanned.found, scanned.cartridge
-    entry_point, interpreter = cj.resolve_entry_point(found.version_dir), cj.interpreter_path()
     try:
-        cap_groups = probe_cartridge_cap_groups(entry_point, interpreter, limit)
+        said = KeptGreeting(cap_groups=probe_cartridge_cap_groups(
+            cj.resolve_entry_point(found.version_dir), cj.interpreter_path(), limit
+        ))
     except Exception as e:
         logger.error(
-            "Failed to probe cartridge entry point (%s) — surfacing as incompatible: %s",
-            found.version_dir,
-            e,
+            "Failed to probe cartridge entry point (%s) — surfacing as incompatible: %s", found.version_dir, e
         )
-        return _incompatible(
-            found,
-            greetings._declared(found.sha256),
-            _error_now(
-                CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, f"HELLO handshake / cap discovery probe failed: {e}"
-            ),
-        )
-    greetings._remember(found.sha256, _Greeting(entry_point, interpreter, cap_groups))
-    return DiscoveredCartridgeDirectory(
-        entry_point=entry_point,
-        interpreter=interpreter,
-        version_dir=found.version_dir,
-        id=found.id,
-        channel=found.channel,
-        registry_url=found.registry_url,
-        version=found.version,
-        cap_groups=cap_groups,
-        sha256=found.sha256,
-        bundled=False,
-    )
+        said = KeptGreeting(failed=_error_now(
+            CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, f"HELLO handshake / cap discovery probe failed: {e}"
+        ))
+    greetings.keep(scanned.greets_as(), said)
 
 
 def _recorded_versions(version_dirs: List[Path]) -> List[Path]:
@@ -897,13 +980,13 @@ def _scan_channel_root(
     folder: Optional[RegistryFolder],
     folder_error: Optional[CharterError],
     identity: DiscoveryIdentity,
-    scanned: List[_Scanned],
+    look: Look,
 ) -> None:
     """Scan one ``{slug}/{channel}/`` root: look at the version a host takes of
     each cartridge name directory against the host identity and the registry
     folder it sits under — opened through the charter stored in it, or
-    ``folder_error`` why it could not be. Appends results to
-    ``scanned``; starts none."""
+    ``folder_error`` why it could not be. Appends what it
+    finds to ``look``; starts none."""
     try:
         name_entries = sorted(scan_root.iterdir(), key=lambda entry: entry.name)
     except OSError as e:
@@ -949,6 +1032,7 @@ def _scan_channel_root(
         else:
             version_dir = newest_version_dir(version_dirs)
 
+        look.others.extend(each for each in version_dirs if each != version_dir)
         path_derived_name = name_dir.name or "unknown"
         path_derived_version = version_dir.name or "unknown"
         placed = FoundCartridge(
@@ -966,7 +1050,7 @@ def _scan_channel_root(
                 version_dir,
                 folder_error,
             )
-            scanned.append(_Scanned(placed, fault=_error_now(
+            look.scanned.append(_Scanned(placed, fault=_error_now(
                 CartridgeAttachmentErrorKind.MISPLACED,
                 f"the registry folder {slug_dir} has no charter that reads: {folder_error}",
             )))
@@ -1001,7 +1085,7 @@ def _scan_channel_root(
                 e,
             )
             placed.registry_url = identity.registry_url
-            scanned.append(_Scanned(placed, fault=_error_now(kind, message)))
+            look.scanned.append(_Scanned(placed, fault=_error_now(kind, message)))
             continue
 
         found = FoundCartridge(
@@ -1023,6 +1107,6 @@ def _scan_channel_root(
                 cj.version,
                 admitted.message,
             )
-            scanned.append(_Scanned(found, fault=admitted.at(_unix_seconds_now())))
+            look.scanned.append(_Scanned(found, fault=admitted.at(_unix_seconds_now())))
             continue
-        scanned.append(_Scanned(found, cartridge=cj, recorded=admitted.bundled))
+        look.scanned.append(_Scanned(found, cartridge=cj, recorded=admitted.bundled))

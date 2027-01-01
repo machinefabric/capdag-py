@@ -493,13 +493,9 @@ def test_1932_a_bundled_cartridge_built_for_another_fabric_is_refused_unstarted(
 
 # TEST25063: discovery ends with a cartridge that is alive and never greets: it
 # is stopped at the limit and says so. Several are waited for together, not one
-# after another, and the others are found all the same. Nor does discovery wait for
-# a process a cartridge left behind that holds its output, whether the cartridge
-# failed or greeted.
+# after another, and the others are found all the same.
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are shell scripts")
 def test_25063_cartridges_that_never_greet_do_not_hold_discovery_up(tmp_path):
-    from tests.test_host_start import ESCAPES, _place as place_stand_in, ended
-
     def place(name, does):
         json_text = _dev_cartridge_json("nightly", 1).replace('"name":"cart"', f'"name":"{name}"')
         assert f'"{name}"' in json_text
@@ -507,35 +503,18 @@ def test_25063_cartridges_that_never_greet_do_not_hold_discovery_up(tmp_path):
         entry = tmp_path / "dev" / f"v{CARTRIDGE_REGISTRY_VERSION}" / "nightly" / name / "1.0.0" / "cart"
         entry.write_text(f"#!/bin/sh\n{does}\n")
         entry.chmod(0o755)
-        return entry.parent
 
     silent = {"silent-a", "silent-b", "silent-c", "silent-d"}
     for name in silent:
         place(name, "exec sleep 300")
     place("ends", "exit 3")
-    place("stubborn", "trap '' TERM INT HUP\nwhile :; do sleep 1; done")
-    # Each leaves a process that has left its group, so that nothing ends it.
-    place("leaves-out", f"echo it is broken >&2\n{ESCAPES} sleep 30 2>/dev/null </dev/null &\nexec sleep 30")
-    silent |= {"stubborn", "leaves-out"}
-    place("leaves-err", f"echo it is broken >&2\n{ESCAPES} sleep 30 >/dev/null </dev/null &\nexit 3")
-    child = tmp_path / "child"
-    place_stand_in(
-        place("greets", ""), "serves",
-        f"{ESCAPES} sleep 30 >/dev/null </dev/null &\nsleep 30 >/dev/null </dev/null &\necho $! > '{child}'",
-    )
 
     limit = 2.0
     began = time.monotonic()
     found = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings(), limit)
     assert time.monotonic() - began < limit * 3, "waited for together"
-    assert {cartridge.id for cartridge in found} == silent | {"ends", "leaves-err", "greets"}
+    assert {cartridge.id for cartridge in found} == silent | {"ends"}
     for cartridge in found:
-        if cartridge.id == "greets":
-            assert isinstance(cartridge, DiscoveredCartridgeDirectory), cartridge
-            continue
-        if cartridge.id.startswith("leaves-"):
-            assert "it is broken" in cartridge.error.message, "what it wrote is still said"
         assert cartridge.error.kind == CartridgeAttachmentErrorKind.HANDSHAKE_FAILED
         stopped = "did not greet its host within 2 s, so it was stopped" in cartridge.error.message
         assert stopped == (cartridge.id in silent), cartridge.error.message
-    ended(child)

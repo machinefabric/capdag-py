@@ -305,6 +305,10 @@ class RegisteredDirSpec:
     #: It is a bundled cartridge, whose directory is held to ``sha256`` each
     #: time it is started.
     bundled: bool = False
+    #: Its folder holds other files by now, those of an update that has not greeted
+    #: yet, or is gone: a process it has goes on being called, and none is started
+    #: for it.
+    files_gone: bool = False
 
     def address(self) -> CartridgeAddress:
         """The cartridge's full identity."""
@@ -344,6 +348,7 @@ class Roster:
                     cap_groups=found.cap_groups,
                     sha256=found.sha256,
                     bundled=found.bundled,
+                    files_gone=found.files_gone,
                 ))
             else:
                 roster.refused.append(InstalledCartridgeRecord(
@@ -377,13 +382,22 @@ class CartridgeProcessHandle:
     ``CartridgeHost``, each applied in the host's own loop. Obtained via
     ``process_handle()``."""
 
-    def __init__(self, deliver: Callable[[tuple], None]):
-        self._deliver = deliver
+    def __init__(self, host: "CartridgeHost"):
+        self._host = host
+        self._deliver = host._deliver
 
     def sync_roster(self, roster: Roster) -> None:
         """Replace everything the host holds of the installed cartridges, in one
         step, and announce it once (:meth:`CartridgeHost.take_roster`)."""
         self._deliver(("roster", roster))
+
+    def runs(self, cartridge: CartridgeAddress) -> bool:
+        """Whether the cartridge of this identity has a process."""
+        with self._host._lock:
+            return any(
+                each.running and each.installed_identity is not None and cartridge.names(each.installed_identity)
+                for each in self._host._cartridges
+            )
 
     def kill_cartridge(self, pid: int) -> None:
         """Request that the host kill a specific cartridge process by PID."""
@@ -421,6 +435,9 @@ class _ManagedCartridge:
         # one its build's signed bundle manifest records, each time it is
         # started, and one that was changed is refused there.
         self.bundled: bool = False
+        # Its directory holds other files by now, those of an update that has not
+        # greeted yet: no process is started from it.
+        self.files_gone: bool = False
         # Where the cartridge stands with this host, its process and the calls it
         # serves (hosted.py): one state, decided by the model.
         self.hosted: model.Hosted = model.hosted_taken(True)
@@ -677,7 +694,7 @@ class CartridgeHost:
     def process_handle(self) -> CartridgeProcessHandle:
         """A thread-safe handle for sending commands to this host's loop. It
         stays valid for the lifetime of ``run()``."""
-        return CartridgeProcessHandle(self._deliver)
+        return CartridgeProcessHandle(self)
 
     def _deliver(self, item: tuple) -> None:
         """Hand ``item`` to the loop, waiting for room; once the host has ended it
@@ -807,6 +824,7 @@ class CartridgeHost:
         cartridge.interpreter = spec.interpreter
         cartridge.cartridge_dir = str(spec.version_dir)
         cartridge.bundled = spec.bundled
+        cartridge.files_gone = spec.files_gone
         cartridge.installed_identity = InstalledCartridgeRecord(
             registry_url=spec.registry_url,
             id=spec.id,
@@ -1283,6 +1301,16 @@ class CartridgeHost:
                     return
             refuse("CARTRIDGE_NOT_FOUND", AttributionClass.ENVIRONMENT, f"Cartridge '{target}' not found on this host")
             return
+        called = self._cartridges[idx]
+        if called.attached and called.files_gone and not called.running:
+            # It would have to be started, and its files are not there: the call is
+            # not kept for the update, which is another cartridge.
+            identity = called.installed_identity
+            refuse(
+                "CARTRIDGE_UNAVAILABLE", AttributionClass.ENVIRONMENT,
+                f"{identity.id} {identity.version} is being replaced by an update. Try again in a moment.",
+            )
+            return
         act = self._hosted_on_locked(idx, model.HostedEventCall())
         if isinstance(act, model.HostedActRefuseCall):
             code, message = self._cartridges[idx].unusable()
@@ -1615,6 +1643,7 @@ class CartridgeHost:
                     # identity leaves out: its next start is as it is installed
                     # now.
                     cartridge.path, cartridge.interpreter = spec.entry_point, spec.interpreter
+                    cartridge.files_gone = spec.files_gone
                     if not cartridge.running:
                         cartridge.cap_groups = list(spec.cap_groups)
                     # One refused as a twin is attached again when its twin has

@@ -219,6 +219,10 @@ class CartridgeAttachmentErrorKind(str, Enum):
     #: REGISTRY_UNREACHABLE, and so reported a signature the build could not
     #: read as a network outage with "check your connection" as the remedy.
     REGISTRY_UNVERIFIED = "registry_unverified"
+    #: The cartridge has not greeted its host yet: it is being started for the first
+    #: time, to see what it can do, and is held back until it has said so. Nothing is
+    #: to be done.
+    AWAITS_GREETING = "awaits_greeting"
     #: The cartridge was built against a different fabric registry manifest
     #: version than this engine is pinned to.
     FABRIC_MANIFEST_VERSION_MISMATCH = "fabric_manifest_version_mismatch"
@@ -308,9 +312,9 @@ class InstalledCartridgeRecord:
     alongside them on the wire.
 
     ``attachment_error`` is why this cartridge may not be used, and absent
-    when it is attached and may be called. Held back, for want of its
-    registry's answer, is the kind ``registry_unverified``; every other kind is
-    a refusal. Such a record carries no ``cap_groups``; ``declared_caps`` are
+    when it is attached and may be called. Held back is the kind
+    ``registry_unverified``, for want of its registry's answer, and
+    ``awaits_greeting``, for its own; every other kind is a refusal. Such a record carries no ``cap_groups``; ``declared_caps`` are
     the caps its host knows it declares, as URNs, which name the cartridge that
     would have served and route nothing. An attached one carries no
     ``declared_caps``. ``runtime_stats`` carries live host-side stats. These

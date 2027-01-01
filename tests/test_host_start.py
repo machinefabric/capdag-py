@@ -23,6 +23,7 @@ from capdag.bifaci.cartridge_discovery import (
     NoAnswer,
     NotListed,
     discover_cartridges,
+    probe_cartridge_cap_groups,
 )
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION, CartridgeChannel
@@ -117,9 +118,10 @@ def _stand_in(tmp_path, cartridge_id, how, before=""):
 class _RelayedHost:
     """A host that runs, with a test at the other end of its relay."""
 
-    def __init__(self, *specs):
-        self.host = CartridgeHost()
-        self.host.take_roster(Roster(attached=list(specs)))
+    def __init__(self, *specs, host=None):
+        self.host = host or CartridgeHost()
+        if host is None:
+            self.host.take_roster(Roster(attached=list(specs)))
         self.handle = self.host.process_handle()
         self._socks = socket.socketpair()
         ours, theirs = self._socks
@@ -139,9 +141,12 @@ class _RelayedHost:
             pass
 
     def call(self, spec):
+        return self.call_at(spec.address())
+
+    def call_at(self, target):
         rid = MessageId.new_uuid()
         frames = identity_probe_frames(rid, MessageId(time.monotonic_ns()))
-        spec.address().stamp(frames[0])
+        target.stamp(frames[0])
         for frame in frames:
             self.writer.write(frame)
         return rid
@@ -184,9 +189,7 @@ def test_25156_another_cartridge_answers_while_one_starts_for_long(tmp_path, rel
 
 # TEST25157: a cartridge that greets its host and then does not pass the identity
 # check is refused at its start, with what was wrong, and the call that started it
-# is told. One that hangs is refused when its time is over, whatever it does not
-# heed and whatever process it left holds its output; and what it left in its group
-# ends with it.
+# is told.
 def test_25157_a_cartridge_with_a_wrong_echo_is_refused_at_its_start(tmp_path, relayed):
     spec = _stand_in(tmp_path, "garbled", "garbles")
     relay = relayed(spec)
@@ -203,23 +206,6 @@ def test_25157_a_cartridge_with_a_wrong_echo_is_refused_at_its_start(tmp_path, r
     relay.call(spec)
     assert relay.ends.get(timeout=5).error_code() == "CARTRIDGE_REFUSED"
     assert _times_started(tmp_path / "garbled") == 1
-
-    child = tmp_path / "child"
-    for leaves in (
-        "trap '' TERM INT HUP\nwhile :; do sleep 1; done",
-        f"{ESCAPES} sleep 30 </dev/null &\nexec sleep 30",
-        f"{ESCAPES} sleep 30 >/dev/null </dev/null &\nexec sleep 30",
-        f"{ESCAPES} sleep 30 2>/dev/null </dev/null &\nexec sleep 30",
-    ):
-        leaving = _stand_in(
-            tmp_path, "leaving", "serves", f"echo it is broken >&2\nsleep 30 </dev/null &\necho $! > '{child}'\n{leaves}"
-        )
-        began = time.monotonic()
-        outcome = start_hosted(StartSpec(leaving.entry_point), CartridgeStart(), lambda manifest: [], limit=1.0)
-        assert time.monotonic() - began < 15, leaves
-        assert outcome.refused.kind == Kind.HANDSHAKE_FAILED
-        assert "it is broken" in outcome.refused.message, leaves
-        ended(child)
 
 
 # TEST25158: a cartridge disabled while it starts is stopped when the start ends,
@@ -632,3 +618,48 @@ def test_25130_discovery_gives_the_cartridges_in_the_order_of_their_folders(tmp_
     found = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings(), 20.0)
     assert [each.id for each in found] == ["alpha", "bravo", "charlie", "delta", "echo"]
     assert [spec.id for spec in Roster.of(found).attached] == ["alpha", "charlie", "delta", "echo"]
+
+
+# TEST25132: no greeting and no start waits longer than its time for a cartridge,
+# whatever it does: one that heeds no request to end, and one that left a process
+# running that holds its output, its error output or both, whether it hangs, fails or
+# greets. What it wrote by then is quoted, and what it left in its process group ends
+# with it.
+@pytest.mark.parametrize("does, comes_to", [
+    ("trap '' TERM INT HUP\nwhile :; do sleep 1; done", "hangs"),
+    (f"{ESCAPES} sleep 30 </dev/null &\nexec sleep 30", "hangs"),
+    (f"{ESCAPES} sleep 30 >/dev/null </dev/null &\nexec sleep 30", "hangs"),
+    (f"{ESCAPES} sleep 30 2>/dev/null </dev/null &\nexec sleep 30", "hangs"),
+    (f"{ESCAPES} sleep 30 >/dev/null </dev/null &\nexit 3", "fails"),
+    (f"{ESCAPES} sleep 30 >/dev/null </dev/null &", "greets"),
+])
+def test_25132_what_a_cartridge_leaves_running_holds_nothing_up(tmp_path, does, comes_to):
+    child = tmp_path / "child"
+    # What is left in the group holds its output too, where it hangs.
+    holds = "" if comes_to == "hangs" else ">/dev/null "
+    in_group = f"sleep 30 {holds}</dev/null &\necho $! > '{child}'\n"
+    if comes_to != "greets":
+        in_group = "echo it is broken >&2\n" + in_group
+    entry = _stand_in(tmp_path, "leaving", "serves", in_group + does).entry_point
+
+    limit = 10.0 if comes_to == "greets" else 1.5
+    began = time.monotonic()
+    if comes_to == "greets":
+        assert probe_cartridge_cap_groups(entry, None, limit)
+        assert time.monotonic() - began < limit
+        ended(child)
+        return
+    with pytest.raises(RuntimeError, match="it is broken") as failed:
+        probe_cartridge_cap_groups(entry, None, limit)
+    assert time.monotonic() - began < 5, "a greeting"
+    assert ("did not greet its host within 1.5 s, so it was stopped" in str(failed.value)) == (comes_to == "hangs")
+    ended(child)
+    if comes_to == "fails":
+        return
+
+    began = time.monotonic()
+    outcome = start_hosted(StartSpec(entry), CartridgeStart(), lambda manifest: [], limit=limit)
+    assert time.monotonic() - began < 15, "a start"
+    assert outcome.refused.kind == Kind.HANDSHAKE_FAILED
+    assert "it is broken" in outcome.refused.message
+    ended(child)
