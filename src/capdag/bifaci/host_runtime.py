@@ -318,6 +318,15 @@ class RegisteredDirSpec:
 
 
 @dataclass
+class RefusedCartridge:
+    """An installed cartridge that is refused or held back."""
+    #: What is announced of it, with its ``attachment_error``.
+    record: InstalledCartridgeRecord
+    #: Its folder, which tells it from a copy: both have one address.
+    version_dir: str
+
+
+@dataclass
 class Roster:
     """What one discovery found, whole: everything installed, each attached or
     with why it is not. A host takes it in place of the one before
@@ -325,9 +334,8 @@ class Roster:
     :meth:`CartridgeProcessHandle.sync_roster`)."""
     #: The cartridges the host attaches, started when they are called.
     attached: List[RegisteredDirSpec] = field(default_factory=list)
-    #: The record of each one refused or held back, with its
-    #: ``attachment_error``: never started, and announced with why.
-    refused: List[InstalledCartridgeRecord] = field(default_factory=list)
+    #: Each one refused or held back: never started, and announced with why.
+    refused: List[RefusedCartridge] = field(default_factory=list)
 
     @classmethod
     def of(cls, discovered: List[Any]) -> "Roster":
@@ -351,7 +359,7 @@ class Roster:
                     files_gone=found.files_gone,
                 ))
             else:
-                roster.refused.append(InstalledCartridgeRecord(
+                record = InstalledCartridgeRecord(
                     registry_url=found.registry_url,
                     id=found.id,
                     channel=found.channel.value,
@@ -359,7 +367,8 @@ class Roster:
                     sha256=found.sha256,
                     attachment_error=found.error,
                     declared_caps=list(found.declared_caps),
-                ))
+                )
+                roster.refused.append(RefusedCartridge(record, str(found.version_dir)))
         return roster
 
 
@@ -1429,7 +1438,7 @@ class CartridgeHost:
             else:
                 wait = EXIT_WAIT_LIMIT if stream_end.kind in ("closed", "broken") else 0.0
                 try:
-                    returncode = popen.wait(timeout=wait)
+                    returncode = launch.collect(popen, wait)
                 except subprocess.TimeoutExpired:
                     launch.end(popen)
                     popen.wait()
@@ -1439,7 +1448,6 @@ class CartridgeHost:
                     popen.wait()
                     process_end = ("unknown", str(error))
                 else:
-                    launch.end_group(popen)
                     process_end = ("exited", returncode)
             # The process has ended, so its stderr ends: what it wrote to the
             # last line is what the report quotes.
@@ -1627,20 +1635,20 @@ class CartridgeHost:
         new call and stops when its last has ended, a disabled one at once. One
         that is gone does the same and leaves the announcement. Only cartridges
         registered from a directory take part; attached connections do not."""
-        for record in roster.refused:
-            if record.attachment_error is None:
-                raise ValueError(f"cartridge {CartridgeAddress.of(record)} is refused in the roster without why")
+        for each in roster.refused:
+            if each.record.attachment_error is None:
+                raise ValueError(f"cartridge {CartridgeAddress.of(each.record)} is refused in the roster without why")
         usable = {(spec.address(), str(spec.version_dir)): spec for spec in roster.attached}
-        refused = {CartridgeAddress.of(record): record for record in roster.refused}
+        refused = {(CartridgeAddress.of(each.record), each.version_dir): each.record for each in roster.refused}
         with self._lock:
             held, shown = set(), set()
             for idx, cartridge in enumerate(self._cartridges):
                 if cartridge.installed_identity is None or cartridge.cartridge_dir is None:
                     continue
-                address = CartridgeAddress.of(cartridge.installed_identity)
-                spec = usable.get((address, cartridge.cartridge_dir))
+                key = CartridgeAddress.of(cartridge.installed_identity), cartridge.cartridge_dir
+                spec = usable.get(key)
                 if spec is not None:
-                    held.add((address, cartridge.cartridge_dir))
+                    held.add(key)
                     # How it is started is in its cartridge.json, which its
                     # identity leaves out: its next start is as it is installed
                     # now.
@@ -1654,9 +1662,9 @@ class CartridgeHost:
                         cartridge.twin = False
                         cartridge.refused_for(None)
                         self._hosted_on_locked(idx, model.HostedEventAttach())
-                elif address in refused:
-                    shown.add(address)
-                    error = refused[address].attachment_error
+                elif key in refused:
+                    shown.add(key)
+                    error = refused[key].attachment_error
                     cartridge.twin = False
                     cartridge.refused_for(error)
                     self._hosted_on_locked(
@@ -1667,7 +1675,7 @@ class CartridgeHost:
             for key, spec in usable.items():
                 if key not in held:
                     self._register_cartridge_dir_locked(spec)
-            self._refused = [record for address, record in refused.items() if address not in shown]
+            self._refused = [record for key, record in refused.items() if key not in shown]
             self._discovered = True
             self._refuse_twins_locked()
             self._rebuild_capabilities(emit=True)

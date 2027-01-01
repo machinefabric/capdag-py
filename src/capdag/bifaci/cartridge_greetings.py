@@ -57,6 +57,8 @@ class Greetings:
         self._lock = threading.Lock()
         self._file = None if folder is None else Path(folder) / GREETINGS_FILE
         self._kept: Dict[GreetingKey, KeptGreeting] = {}
+        # The file could not be written: what is held has more than it.
+        self._unwritten = False
         if self._file is not None:
             self._kept = self._read() or {}
 
@@ -106,18 +108,21 @@ class Greetings:
     def _change(self, change: Callable[[Dict[GreetingKey, KeptGreeting]], Any]) -> None:
         """Make a change, and lay it over what the file holds by now: another
         process may keep greetings in it too. Two that write in the same moment can
-        lose one, which the next start gives again."""
+        lose one, which the next start gives again. While the file cannot be written,
+        a change is laid over what is held."""
         with self._lock:
             if self._file is None:
                 change(self._kept)
                 return
-            kept = self._read()
+            kept = None if self._unwritten else self._read()
             if kept is not None:
                 self._kept = kept
             change(self._kept)
             try:
                 self._write()
+                self._unwritten = False
             except OSError as e:
+                self._unwritten = True
                 logger.error(
                     "the greetings of the installed cartridges cannot be kept in %s: after a restart they are "
                     "greeted again: %s", self._file, e,

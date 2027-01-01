@@ -1,7 +1,9 @@
 """What a host makes of what is installed, with cartridges that are processes: a
 folder, InstalledCartridges that keeps it decided, and a running host."""
 
+import errno
 import json
+import os
 import shutil
 import time
 
@@ -9,13 +11,14 @@ import pytest
 
 from capdag.bifaci import installed_cartridges, launch
 from capdag.bifaci.cartridge_address import CartridgeAddress
-from capdag.bifaci.cartridge_discovery import DiscoveryPolicy, discover_cartridges, look
+from capdag.bifaci.cartridge_discovery import _TOGETHER, DiscoveryPolicy, discover_cartridges, look
 from capdag.bifaci.cartridge_greetings import GREETINGS_FILE, GreetingKey, Greetings, KeptGreeting
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION, CartridgeChannel
-from capdag.bifaci.frame import AttributionClass, FrameType
+from capdag.bifaci.frame import AttributionClass, FrameType, MessageId
 from capdag.bifaci.host_runtime import CartridgeHost
 from capdag.bifaci.installed_cartridges import InstalledCartridges
+from capdag.bifaci.io import identity_probe_frames
 from capdag.bifaci.relay_switch import CartridgeAttachmentError, CartridgeAttachmentErrorKind as Kind
 from tests.host_fixtures import cap_groups_of
 from tests.test_cartridge_discovery import _nightly_dev_identity
@@ -449,3 +452,106 @@ def test_25316_a_cartridge_that_writes_beside_itself_later_is_the_one_it_was(tmp
     h.looks(h.installed.look)
     until(lambda: times_started(directory) == 6, 5, lambda: "another program is greeted")
     until(lambda: h.address_of("cart") not in (None, address), 6, lambda: "and is another")
+
+
+# TEST25317: what is kept while the file of greetings cannot be written is held, each
+# beside the others, and what is dropped is gone; once the file can be written it is all
+# in it.
+def test_25317_greetings_are_held_while_their_file_cannot_be_written(tmp_path, monkeypatch):
+    said = KeptGreeting(cap_groups=cap_groups_of(CAP_IDENTITY))
+    keys = {each: GreetingKey(each, "cart", None) for each in "abcde"}
+    greetings = Greetings(tmp_path)
+    greetings.keep(keys["a"], said)
+    before = (tmp_path / GREETINGS_FILE).read_text()
+
+    def full(*_):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(os, "replace", full)
+    for each in "bcd":
+        greetings.keep(keys[each], said)
+    greetings.forget(keys["b"])
+    assert (tmp_path / GREETINGS_FILE).read_text() == before
+    assert set(greetings._kept) == {keys["a"], keys["c"], keys["d"]}
+
+    monkeypatch.undo()
+    greetings.keep(keys["e"], said)
+    assert set(Greetings(tmp_path)._kept) == set(greetings._kept) == {keys[each] for each in "acde"}
+
+
+# TEST25318: a cartridge that is disabled, or gone, while it waits for its turn to be
+# greeted is not started when its turn comes, and those that wait with it are. It is
+# greeted once it is enabled again. A host that has closed starts none that waits.
+def test_25318_a_cartridge_that_waits_no_more_for_its_greeting_is_not_started(tmp_path, host_of_installed):
+    policy = _NamedPolicy()
+    h = host_of_installed(tmp_path, policy, limit=4.0)
+    stands = {}
+
+    def fills(name):
+        """Have every place taken by a cartridge that says nothing."""
+        ids = [f"{name}{at}" for at in range(_TOGETHER)]
+        silent = [h.place(each, "1.0.0", "hang") for each in ids]
+        stands.update({each: "1.0.0 handshake_failed" for each in ids})
+        h.looks(h.installed.look)
+        until(lambda: all(times_started(each) == 1 for each in silent), 3)
+
+    def under_way():
+        return len(h.installed._greeter._under_way)
+
+    fills("silent")
+    disabled, former = h.place("disabled", "1.0.0"), h.place("updated", "1.0.0")
+    h.place("waits", "1.0.0")
+    h.looks(h.installed.look)
+    policy.is_disabled = "disabled"
+    h.looks(h.installed.policy_changed)
+    h.place("updated", "2.0.0")
+    h.looks(h.installed.look)
+    assert under_way() == _TOGETHER + 4, "the places are taken still"
+    stands.update(disabled="1.0.0 disabled", updated="2.0.0 attached", waits="1.0.0 attached")
+    h.comes_to(10, **stands)
+    until(lambda: under_way() == 0, 5)
+    assert times_started(disabled) == 0, "disabled"
+    assert times_started(former) == 0, "another version is taken"
+
+    policy.is_disabled = ""
+    h.looks(h.installed.policy_changed)
+    stands["disabled"] = "1.0.0 attached"
+    h.comes_to(5, **stands)
+
+    fills("more")
+    closed = h.place("closed", "1.0.0")
+    h.looks(h.installed.look)
+    h.installed.close()
+    until(lambda: under_way() == 0, 10)
+    assert times_started(closed) == 0, "its host has closed"
+
+
+# TEST25324: a copy of a cartridge in a folder of another name has its address, and
+# takes nothing of it: a cartridge that is disabled while it serves a call is stopped at
+# once and says that it is disabled, its copy says that it is one, and both are
+# announced, whichever folder comes first.
+@pytest.mark.parametrize("copied", ["a-copy", "z-copy"])
+def test_25324_a_cartridge_and_its_copy_are_each_refused_for_their_own_reason(tmp_path, host_of_installed, copied):
+    policy = _NamedPolicy()
+    h = host_of_installed(tmp_path, policy)
+    directory = h.place("cart", "1.0.0")
+    shutil.copytree(directory, h.tree / copied / "1.0.0")
+
+    def said():
+        records = h.host.announcement()["installed_cartridges"]
+        return sorted(f"{each['id']} {each.get('attachment_error', {}).get('kind', 'attached')}" for each in records)
+
+    h.looks(h.installed.look)
+    until(lambda: said() == ["cart attached", "cart duplicate"], 5, said)
+    address = _address_in(directory)
+    h.serves(address)
+
+    begun = identity_probe_frames(MessageId.new_uuid(), MessageId(7))[0]
+    address.stamp(begun)
+    h.writer.write(begun)
+    until(lambda: len(h.host.incoming_rxids) == 1, 5, lambda: "it serves a call")
+    policy.is_disabled = "cart"
+    h.looks(h.installed.policy_changed)
+    assert h.ends.get(timeout=5 * PACE).id == begun.id, "stopped at once"
+    assert not h.handle.runs(address)
+    assert said() == ["cart disabled", "cart duplicate"]

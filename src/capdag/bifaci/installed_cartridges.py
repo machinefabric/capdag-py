@@ -105,7 +105,8 @@ class InstalledCartridges:
                 self._settle_locked()
 
     def close(self) -> None:
-        """End the handing over. A greeting that goes on ends by itself."""
+        """End the handing over. A greeting that goes on ends by itself, and none is
+        begun."""
         with self._lock:
             self._closed = True
 
@@ -119,13 +120,33 @@ class InstalledCartridges:
             now = self._look.stands(self._policy, self._greetings)
         self._picture = beside_former(self._picture, now, self._still_callable)
         self._host.sync_roster(Roster.of(self._picture))
-        self._greeter.greet(self._look.await_greeting(self._policy, self._greetings), self._greeted)
+        self._greet_locked(self._look.await_greeting(self._policy, self._greetings))
+
+    def _greet_locked(self, awaiting: List[Any]) -> None:
+        self._greeter.greet(awaiting, self._awaited, self._greeted)
+
+    def _awaited(self, scanned: Any) -> bool:
+        """Whether a cartridge waits for its greeting still, now that there is a place
+        for it: it may be disabled, refused or gone since. One that does not is let go
+        in the same step, so that whoever has it wait again later has it greeted, and so
+        that another folder with the same bytes, which waited for this one, has its
+        turn."""
+        with self._lock:
+            awaiting = [] if self._closed else self._look.await_greeting(self._policy, self._greetings)
+            for each in awaiting:
+                if each.found.version_dir == scanned.found.version_dir and (
+                    each.installation.is_still(scanned.installation) or each.greets_as() == scanned.greets_as()
+                ):
+                    return True
+            self._greeter.release(scanned.installation)
+            self._greet_locked(awaiting)
+            return False
 
     def _greeted(self, end: GreetingEnd) -> None:
         """The greeting of a cartridge has ended: it is decided. Where another
         installation has landed in its folder meanwhile, the host looks again."""
         with self._lock:
-            self._greeter.release(end)
+            self._greeter.release(end.installation)
             if not end.replaced:
                 self._look.greeted(end)
                 self._ended_meanwhile.append(end)

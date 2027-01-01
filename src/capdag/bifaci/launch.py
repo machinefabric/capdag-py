@@ -20,13 +20,18 @@ having three of them buys.
 
 from __future__ import annotations
 
+import ctypes
+import errno
+import functools
 import os
 import shutil
 import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
+from typing import Any
 
 #: How an entry that is a SCRIPT is run, by extension.
 #:
@@ -131,6 +136,9 @@ def spawn(argv: list[str], env: dict, **popen_args) -> subprocess.Popen:
     if os.name == "nt":
         group["creationflags"] |= _CREATE_SUSPENDED
     proc = subprocess.Popen(argv, env=env, **group, **popen_args)
+    if os.name != "nt":
+        with _GROUPS_LOCK:
+            _OWN_GROUPS.add(proc.pid)
     if os.name == "nt":
         try:
             _assign_to_jobs(proc)
@@ -153,19 +161,72 @@ def end(proc: subprocess.Popen) -> None:
     proc.kill()
 
 
+def collect(proc: subprocess.Popen, limit: float) -> int:
+    """Wait for a cartridge's process to exit by itself, end what it left, and collect
+    it: its exit code, as ``subprocess`` says it. ``subprocess.TimeoutExpired`` when it
+    runs after ``limit`` seconds still. What it left in its group is ended before it is
+    collected: until then no other process, and no other group, can have its id."""
+    if os.name == "nt":
+        # Its id is its own as long as ``proc`` has it open.
+        returncode = proc.wait(timeout=limit)
+        end_group(proc)
+        return returncode
+    until, pause = time.monotonic() + limit, 0.0005
+    while proc.returncode is None and not _has_exited(proc.pid):
+        left = until - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(proc.args, limit)
+        pause = min(2 * pause, left, 0.05)
+        time.sleep(pause)
+    end_group(proc)
+    return proc.wait()
+
+
+def _has_exited(pid: int) -> bool:
+    """Whether a process this one started has exited. It is left to be collected.
+    ``os.waitid`` is not there on macOS before Python 3.13: the system's is."""
+    by_pid, wnohang, wexited, wnowait = 1, 1, 4, 0x20 if sys.platform == "darwin" else 0x01000000
+    # A siginfo_t, of 128 bytes at most: its signal, an errno, and how it ended.
+    said = (ctypes.c_int * 32)()
+    if _libc().waitid(by_pid, ctypes.c_uint(pid), said, wnohang | wexited | wnowait) != 0:
+        number = ctypes.get_errno()
+        if number == errno.EINTR:
+            return False
+        raise OSError(number, os.strerror(number))
+    # CLD_EXITED, CLD_KILLED, CLD_DUMPED. macOS says so of one that is stopped, too.
+    return said[0] != 0 and said[2] in (1, 2, 3)
+
+
+@functools.lru_cache(maxsize=None)
+def _libc() -> Any:
+    return ctypes.CDLL(None, use_errno=True)
+
+
 def end_group(proc: subprocess.Popen) -> None:
-    """End what is left of the process group that ``proc`` leads, or, on Windows, of
-    its own job object."""
+    """End what is left of the process group that ``proc`` leads, itself included, or,
+    on Windows, of its own job object: once, since a second time the id may be
+    another's. It is called before ``proc`` is collected."""
     if os.name == "nt":
         with _JOBS_LOCK:
             own = _OWN_JOBS.pop(proc.pid, None)
         if own is not None:
             _kernel32().CloseHandle(own)
     else:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass  # None is left; macOS says so of one that is not collected yet.
+        with _GROUPS_LOCK:
+            if proc.pid not in _OWN_GROUPS:
+                return
+            _OWN_GROUPS.remove(proc.pid)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # None is left; macOS says so of one that is not collected yet.
+
+
+_GROUPS_LOCK = threading.Lock()
+#: The ids of the process groups of the cartridges that are not ended. Each is the id
+#: of the process that leads it, and nobody else's as long as that is not collected: it
+#: is ended, and leaves this, before.
+_OWN_GROUPS: set = set()
 
 
 def own_group() -> dict:
@@ -194,7 +255,6 @@ _OWN_JOBS: dict = {}
 
 
 def _kernel32():
-    import ctypes
     from ctypes import wintypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -214,7 +274,6 @@ def _kernel32():
 def _new_job():
     """A job object made with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``: when its last
     handle closes, every process in it ends."""
-    import ctypes
     from ctypes import wintypes
 
     class _BasicLimits(ctypes.Structure):
@@ -268,7 +327,6 @@ def _assign_to_jobs(proc: subprocess.Popen) -> None:
     """Put ``proc`` in the job object every cartridge of this process is in, and in
     one of its own nested in it."""
     global _HOST_JOB
-    import ctypes
 
     kernel32 = _kernel32()
     with _JOBS_LOCK:
@@ -290,7 +348,6 @@ def _assign_to_jobs(proc: subprocess.Popen) -> None:
 def _resume(proc: subprocess.Popen) -> None:
     """Have a process that was made suspended begin. It has one thread, which
     ``subprocess`` does not give out: it is found among the system's."""
-    import ctypes
     from ctypes import wintypes
 
     class _ThreadEntry(ctypes.Structure):

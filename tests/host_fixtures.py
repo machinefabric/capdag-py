@@ -5,7 +5,7 @@ import threading
 from capdag.bifaci.cartridge_address import CartridgeAddress
 from capdag.bifaci.cartridge_repo import CartridgeChannel
 from capdag.bifaci.frame import Frame, FrameType, MessageId
-from capdag.bifaci.host_runtime import CartridgeHost, RegisteredDirSpec, Roster
+from capdag.bifaci.host_runtime import CartridgeHost, RefusedCartridge, RegisteredDirSpec, Roster
 from capdag.bifaci.hosted import CartridgeProcess, StartOutcome
 from capdag.bifaci.policy import HostPolicy, NetworkPolicy
 from capdag.bifaci.relay_switch import (
@@ -52,11 +52,11 @@ def spec_of(cartridge_id="rostered", version_dir="/cartridge", sha256="a" * 64, 
 
 
 def refused_as(spec, kind: CartridgeAttachmentErrorKind):
-    """``spec``'s record in a roster that refuses it as ``kind``."""
-    return InstalledCartridgeRecord(
+    """``spec`` in a roster that refuses it as ``kind``."""
+    return RefusedCartridge(version_dir=str(spec.version_dir), record=InstalledCartridgeRecord(
         registry_url=spec.registry_url, id=spec.id, channel=spec.channel.value, version=spec.version, sha256=spec.sha256,
         attachment_error=CartridgeAttachmentError(kind, f"refused as {kind.value}", 0),
-    )
+    ))
 
 
 def driven_host(*specs, never_starts=None):

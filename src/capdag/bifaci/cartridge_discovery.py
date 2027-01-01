@@ -685,10 +685,11 @@ def discover_cartridges(
         ended: "queue.SimpleQueue[GreetingEnd]" = queue.SimpleQueue()
 
         def end_of(end: GreetingEnd) -> None:
-            greeter.release(end)
+            greeter.release(end.installation)
             ended.put(end)
 
-        greeter.greet(awaiting, end_of)
+        # This is one answer, by what the policy says as it begins.
+        greeter.greet(awaiting, lambda scanned: True, end_of)
         replaced = over = False
         for _ in awaiting:
             try:
@@ -726,24 +727,31 @@ class Greeter:
         self._lock = threading.Lock()
         self._under_way: List[Tuple[Installation, GreetingKey]] = []
 
-    def greet(self, awaiting: List["_Scanned"], ended: Callable[[GreetingEnd], Any]) -> None:
+    def greet(
+        self,
+        awaiting: List["_Scanned"],
+        awaited: Callable[["_Scanned"], bool],
+        ended: Callable[[GreetingEnd], Any],
+    ) -> None:
         """Have each of these cartridges greeted that is not under way already, and
         call ``ended`` as each greeting has ended and is kept, which is to
-        :meth:`release` it. It waits for none."""
+        :meth:`release` it. It waits for none. One is asked about again when a place is
+        free for it: where ``awaited`` says that it waits no more, and has released it,
+        it is not started."""
         with self._lock:
             for scanned in awaiting:
                 if not self._goes_on_locked(scanned):
                     self._under_way.append((scanned.installation, scanned.greets_as()))
                     threading.Thread(
-                        target=self._greet, args=(scanned, ended), name="cartridge-greeter", daemon=True
+                        target=self._greet, args=(scanned, awaited, ended), name="cartridge-greeter", daemon=True
                     ).start()
 
-    def release(self, end: GreetingEnd) -> None:
-        """End the greeting of an installation: it may be greeted again. Whoever
-        decides by its end releases it in the same step, so that nobody finds it
+    def release(self, ended: "Installation") -> None:
+        """End the greeting of an installation, or its wait for one: it may be greeted
+        again. Whoever decides by its end releases it in the same step, so that nobody finds it
         neither under way nor decided."""
         with self._lock:
-            self._under_way = [each for each in self._under_way if not each[0].is_still(end.installation)]
+            self._under_way = [each for each in self._under_way if not each[0].is_still(ended)]
 
     def _goes_on_locked(self, scanned: "_Scanned") -> bool:
         """Whether the installation is being greeted, or another folder with the same
@@ -755,8 +763,12 @@ class Greeter:
             for installation, key in self._under_way
         )
 
-    def _greet(self, scanned: "_Scanned", ended: Callable[[GreetingEnd], Any]) -> None:
+    def _greet(
+        self, scanned: "_Scanned", awaited: Callable[["_Scanned"], bool], ended: Callable[[GreetingEnd], Any]
+    ) -> None:
         with self._places:
+            if not awaited(scanned):
+                return
             end = _greet(scanned, self._greetings, self._limit)
         ended(end)
 

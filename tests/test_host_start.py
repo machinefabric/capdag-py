@@ -3,6 +3,7 @@
 the cartridge is a process: a stand-in (``stand_in.py``)."""
 
 import dataclasses
+import os
 import queue
 import shutil
 import socket
@@ -619,3 +620,49 @@ def test_25266_what_a_cartridge_starts_first_ends_with_it(tmp_path, monkeypatch)
     assert outcome.refused is None, outcome.refused
     outcome.process.discard()
     stand_in.ended(left)
+
+
+# TEST25267: what a cartridge leaves in its process group is ended before the cartridge
+# itself is collected, and never after, when the id of both may be another's: where it
+# fails to start, where it is probed, where its host lets it go, and where it ends by
+# itself.
+@pytest.mark.skipif(sys.platform == "win32", reason="it is ended by its job object there, which has no id")
+def test_25267_a_process_group_is_ended_before_its_leader_is_collected(tmp_path, monkeypatch):
+    killed, kill = queue.SimpleQueue(), os.killpg
+
+    def killpg(leader, number):
+        try:
+            os.kill(leader, 0)  # One that is not collected has its id still, ended or not.
+            killed.put("in time")
+        except ProcessLookupError:
+            killed.put("it was collected")
+        kill(leader, number)
+
+    monkeypatch.setattr(os, "killpg", killpg)
+    left = tmp_path / "left"
+
+    def entry(then=""):
+        left.unlink(missing_ok=True)
+        shutil.rmtree(tmp_path / "cart", ignore_errors=True)
+        return _stand_in(tmp_path, "cart", "serves", f"leave group none {left}{then}").entry_point
+
+    def start(then=""):
+        return start_hosted(StartSpec(entry(then)), CartridgeStart(), lambda manifest: [], limit=10.0 * PACE)
+
+    def ends(what):
+        stand_in.ended(left)
+        assert killed.get(timeout=1) == "in time", what
+        assert killed.empty(), f"{what}: once"
+
+    assert start("\nexit 3").refused is not None
+    ends("it fails to start")
+    assert probe_cartridge_cap_groups(entry(), None, 10.0 * PACE)
+    ends("it is probed")
+    start().process.discard()
+    ends("its host lets it go")
+    popen = start().process.popen
+    popen.terminate()
+    assert launch.collect(popen, 10.0 * PACE) != 0
+    ends("it ends by itself")
+    launch.end(popen)
+    assert killed.empty(), "never after"

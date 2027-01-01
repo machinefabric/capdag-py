@@ -269,7 +269,7 @@ def start_hosted(
         if refused.kind is Kind.HANDSHAKE_FAILED:
             # It said nothing that is a greeting: how it ended says more.
             try:
-                how = f"ended while starting ({describe_exit(popen.wait(timeout=EXIT_WAIT_LIMIT))}): "
+                how = f"ended while starting ({describe_exit(launch.collect(popen, EXIT_WAIT_LIMIT))}): "
             except subprocess.TimeoutExpired:
                 how = "did not start: "
         refused.message = f"Cartridge '{spec.path}' {how}{refused.message}"
