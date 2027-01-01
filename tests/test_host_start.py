@@ -1,19 +1,18 @@
 """A host starting, keeping the calls of, refusing and stopping its cartridges
 (``hosted.py``), and discovery's policy. Where the start itself is what is tested
-the cartridge is a process: this module, run as a stand-in."""
+the cartridge is a process: a stand-in (``stand_in.py``)."""
 
 import dataclasses
-import os
 import queue
 import shutil
 import socket
-import subprocess
 import sys
 import threading
 import time
 
 import pytest
 
+from capdag.bifaci import launch
 from capdag.bifaci.cartridge_address import CartridgeAddress
 from capdag.bifaci.cartridge_discovery import (
     DiscoveredCartridgeDirectory,
@@ -27,91 +26,24 @@ from capdag.bifaci.cartridge_discovery import (
 )
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION, CartridgeChannel
-from capdag.bifaci.frame import AttributionClass, CancelReason, Frame, FrameType, MessageId, compute_checksum
+from capdag.bifaci.frame import AttributionClass, CancelReason, Frame, FrameType, MessageId
 from capdag.bifaci.host_runtime import RETIRE_DRAIN_TIMEOUT_SECONDS, CartridgeHost, Roster
 from capdag.bifaci.hosted import CartridgeStart, StartSpec, start_hosted
-from capdag.bifaci.io import FrameReader, FrameWriter, handshake_accept, identity_probe_frames
+from capdag.bifaci.io import FrameReader, FrameWriter, identity_probe_frames
 from capdag.bifaci.policy import HostPolicy, NetworkPolicy
 from capdag.bifaci.relay_switch import CartridgeAttachmentErrorKind
 from tests.charter_fixtures import CARTRIDGES_ANCHOR, CARTRIDGES_SLUG, cartridges_charter, store_test_charter
+from tests import stand_in
+from tests.stand_in import PACE, times_started
 from tests.host_fixtures import call_to, driven_host, end_call, given, refused_as, runs, spec_of, start_ends
 
 CAP_IDENTITY = "cap:effect=none"
 Kind = CartridgeAttachmentErrorKind
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are shell scripts")
-
-
-def _play(how):
-    """Be a cartridge: "serves" answers every call with what it was sent,
-    "garbles" greets and then echoes something else."""
-    from tests.definitions import IDENTITY_CAP_JSON
-    from capdag.bifaci.pools import PoolState
-
-    reader, writer = FrameReader(sys.stdin.buffer), FrameWriter(sys.stdout.buffer)
-    manifest = (
-        '{"name":"standin","version":"1.0.0","channel":"release","registry_url":null,"description":"Stands in",'
-        '"cap_groups":[{"name":"default","caps":[' + IDENTITY_CAP_JSON + '],"adapter_urns":[]}]}'
-    )
-    handshake_accept(reader, writer, manifest.encode(), {CAP_IDENTITY: PoolState(), "all": PoolState()})
-    call, body = None, bytearray()
-    while (frame := reader.read()) is not None:
-        if frame.frame_type == FrameType.REQ:
-            call, body = frame, bytearray()
-        elif frame.frame_type == FrameType.CHUNK:
-            body.extend(frame.payload)
-        elif frame.frame_type == FrameType.END:
-            said = b"\x43not" if how == "garbles" else bytes(body)
-            for answer in (
-                Frame.stream_start(call.id, "answer", "media:"),
-                Frame.chunk(call.id, "answer", 0, said, 0, compute_checksum(said)),
-                Frame.stream_end(call.id, "answer", 1),
-                Frame.end(call.id, None),
-            ):
-                answer.routing_id = call.routing_id
-                writer.write(answer)
-
-
-if __name__ == "__main__":
-    _play(sys.argv[1])
-
-
-def _place(directory, how, before=""):
-    """Write a cartridge in ``directory`` that runs ``before`` it plays ``how``,
-    and notes each of its starts beside the directory."""
-    directory.mkdir(parents=True, exist_ok=True)
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    entry = directory / "cart"
-    entry.write_text(
-        f"#!/bin/sh\necho started >> '{directory}.starts'\n{before}\ncd '{root}'\n"
-        f"exec '{sys.executable}' -m tests.test_host_start {how}\n"
-    )
-    entry.chmod(0o755)
-    return entry
-
-
-#: Starts a program outside the process group it is called in, where the system has
-#: the command for it.
-ESCAPES = "$(command -v setsid)"
-
-
-def ended(file):
-    """Wait until the process whose id ``file`` holds has ended."""
-    child, deadline = file.read_text().strip(), time.monotonic() + 5
-    runs = f"kill -0 {child} 2>/dev/null && ! ps -o stat= -p {child} | grep -q Z"
-    while subprocess.run(["sh", "-c", runs]).returncode == 0:
-        assert time.monotonic() < deadline, "what a cartridge left in its group ends with it"
-        time.sleep(0.02)
-
-
-def _times_started(directory):
-    starts = directory.parent / f"{directory.name}.starts"
-    return starts.read_text().count("started") if starts.exists() else 0
-
 
 def _stand_in(tmp_path, cartridge_id, how, before=""):
     directory = tmp_path / cartridge_id
-    entry = _place(directory, how, before)
+    entry = stand_in.place(directory, how, before)
     return spec_of(cartridge_id, directory, hash_cartridge_directory(directory), entry, caps=(CAP_IDENTITY,))
 
 
@@ -153,7 +85,7 @@ class _RelayedHost:
 
     def close(self):
         self._socks[0].shutdown(socket.SHUT_RDWR)
-        self._runs.join(timeout=5)
+        self._runs.join(timeout=5 * PACE)
         assert not self._runs.is_alive(), "a host ends when its relay closes"
 
 
@@ -175,15 +107,15 @@ def relayed():
 # it has started.
 def test_25156_another_cartridge_answers_while_one_starts_for_long(tmp_path, relayed):
     gate = tmp_path / "gate"
-    slow = _stand_in(tmp_path, "slow", "serves", f"while ! test -e '{gate}'; do sleep 0.05; done")
+    slow = _stand_in(tmp_path, "slow", "serves", f"await {gate}")
     quick = _stand_in(tmp_path, "quick", "serves")
     relay = relayed(slow, quick)
     waited = relay.call(slow)
     answered = relay.call(quick)
-    assert relay.ends.get(timeout=15).id == answered, "the other cartridge is answered while the first still starts"
+    assert relay.ends.get(timeout=15 * PACE).id == answered, "the other cartridge is answered while the first still starts"
     assert relay.ends.empty()
     gate.touch()
-    second = relay.ends.get(timeout=15)
+    second = relay.ends.get(timeout=15 * PACE)
     assert (second.id, second.frame_type) == (waited, FrameType.END), second.error_message()
 
 
@@ -194,7 +126,7 @@ def test_25157_a_cartridge_with_a_wrong_echo_is_refused_at_its_start(tmp_path, r
     spec = _stand_in(tmp_path, "garbled", "garbles")
     relay = relayed(spec)
     called = relay.call(spec)
-    told = relay.ends.get(timeout=15)
+    told = relay.ends.get(timeout=15 * PACE)
     assert (told.id, told.error_code()) == (called, "CARTRIDGE_REFUSED")
     assert "identity verification failed" in told.error_message()
     [said] = relay.host.announcement()["installed_cartridges"]
@@ -204,15 +136,15 @@ def test_25157_a_cartridge_with_a_wrong_echo_is_refused_at_its_start(tmp_path, r
 
     # Within one picture it is not started again.
     relay.call(spec)
-    assert relay.ends.get(timeout=5).error_code() == "CARTRIDGE_REFUSED"
-    assert _times_started(tmp_path / "garbled") == 1
+    assert relay.ends.get(timeout=5 * PACE).error_code() == "CARTRIDGE_REFUSED"
+    assert times_started(tmp_path / "garbled") == 1
 
 
 # TEST25158: a cartridge disabled while it starts is stopped when the start ends,
 # and stays disabled; the calls that waited are told why.
 def test_25158_a_cartridge_disabled_while_it_starts_stays_disabled(tmp_path, relayed):
     gate = tmp_path / "gate"
-    spec = _stand_in(tmp_path, "slow", "serves", f"while ! test -e '{gate}'; do sleep 0.05; done")
+    spec = _stand_in(tmp_path, "slow", "serves", f"await {gate}")
     relay = relayed(spec)
     called = relay.call(spec)
     relay.handle.sync_roster(Roster(refused=[refused_as(spec, Kind.DISABLED)]))
@@ -222,7 +154,7 @@ def test_25158_a_cartridge_disabled_while_it_starts_stays_disabled(tmp_path, rel
         time.sleep(0.01)
     gate.touch()
 
-    told = relay.ends.get(timeout=15)
+    told = relay.ends.get(timeout=15 * PACE)
     assert (told.id, told.error_code(), told.error_message()) == (called, "CARTRIDGE_REFUSED", "refused as disabled")
     [said] = relay.host.announcement()["installed_cartridges"]
     assert said["attachment_error"]["kind"] == Kind.DISABLED.value
@@ -233,19 +165,19 @@ def test_25158_a_cartridge_disabled_while_it_starts_stays_disabled(tmp_path, rel
 # before.
 def test_25159_a_refused_cartridge_is_tried_again_when_the_host_looks_again(tmp_path, relayed):
     mended = tmp_path / "is-mended"
-    spec = _stand_in(tmp_path, "mended", "serves", f"test -e '{mended}' || exit 3")
+    spec = _stand_in(tmp_path, "mended", "serves", f"need {mended}")
     relay = relayed(spec)
     relay.call(spec)
-    told = relay.ends.get(timeout=15)
+    told = relay.ends.get(timeout=15 * PACE)
     assert told.error_code() == "CARTRIDGE_UNAVAILABLE"
     assert "ended while starting (exit code 3)" in told.error_message()
 
     mended.touch()
     relay.call(spec)
-    assert relay.ends.get(timeout=5).frame_type == FrameType.ERR, "a refusal lasts until the host looks again"
+    assert relay.ends.get(timeout=5 * PACE).frame_type == FrameType.ERR, "a refusal lasts until the host looks again"
     relay.handle.sync_roster(Roster(attached=[spec]))
     relay.call(spec)
-    ended = relay.ends.get(timeout=15)
+    ended = relay.ends.get(timeout=15 * PACE)
     assert ended.frame_type == FrameType.END, ended.error_message()
 
 
@@ -381,8 +313,8 @@ def test_25164_discovery_starts_only_what_may_be_used_and_has_not_greeted(tmp_pa
 
     def place(cartridge_id, note):
         directory = tree / cartridge_id / "1.0.0"
-        _place(directory, "serves", f"# {note}")
-        declared = _dev_cartridge_json("nightly", 1)
+        stand_in.place(directory, "serves", f"# {note}")
+        declared = _dev_cartridge_json("nightly", 1).replace('"entry":"cart"', f'"entry":"{stand_in.ENTRY}"')
         (directory / "cartridge.json").write_text(declared.replace('"name":"cart"', f'"name":"{cartridge_id}"'))
         assert cartridge_id in (directory / "cartridge.json").read_text()
         return directory
@@ -406,10 +338,10 @@ def test_25164_discovery_starts_only_what_may_be_used_and_has_not_greeted(tmp_pa
         "unlisted": Kind.NOT_LISTED, "copy-of-runs": Kind.DUPLICATE,
     }.items():
         assert found[folder].error.kind == kind, found[folder]
-        assert _times_started(tree / folder / "1.0.0") == 0, f"{folder} is never started"
+        assert times_started(tree / folder / "1.0.0") == 0, f"{folder} is never started"
     assert str(runs_dir) in found["copy-of-runs"].error.message
     assert str(copied) in found["copy-of-runs"].error.message
-    assert _times_started(runs_dir) == 1
+    assert times_started(runs_dir) == 1
 
     # Looked at again: the one that has greeted is not started, and is known by
     # what it said also when it may no longer be used.
@@ -417,13 +349,13 @@ def test_25164_discovery_starts_only_what_may_be_used_and_has_not_greeted(tmp_pa
     found = look(dataclasses.replace(policy, is_disabled="runs"))
     assert found["runs"].declared_caps == [CAP_IDENTITY]
     assert isinstance(found["disabled"], DiscoveredCartridgeDirectory), "and one enabled again is greeted"
-    assert _times_started(runs_dir) == 1
+    assert times_started(runs_dir) == 1
 
     # Other bytes are another cartridge, which has not greeted.
     shutil.rmtree(copied.parent)
-    _place(runs_dir, "serves", "# changed")
+    stand_in.place(runs_dir, "serves", "# changed")
     assert isinstance(look(policy)["runs"], DiscoveredCartridgeDirectory)
-    assert _times_started(runs_dir) == 2
+    assert times_started(runs_dir) == 2
 
 
 def _place_version(tree, folder, version_folder, cartridge_id, version, registry=None):
@@ -432,8 +364,8 @@ def _place_version(tree, folder, version_folder, cartridge_id, version, registry
     from tests.test_cartridge_discovery import _dev_cartridge_json, _registry_cartridge_json
 
     directory = tree / folder / version_folder
-    _place(directory, "serves", f"# {cartridge_id}{version}")
-    declared = _registry_cartridge_json(registry, "nightly", 1) if registry else _dev_cartridge_json("nightly", 1)
+    stand_in.place(directory, "serves", f"# {cartridge_id}{version}")
+    declared = _registry_cartridge_json(registry, "nightly", 1).replace('"entry":"cart"', f'"entry":"{stand_in.ENTRY}"') if registry else _dev_cartridge_json("nightly", 1).replace('"entry":"cart"', f'"entry":"{stand_in.ENTRY}"')
     said = '"name":"cart","version":"1.0.0"'
     assert said in declared
     (directory / "cartridge.json").write_text(
@@ -466,7 +398,7 @@ def test_25138_a_folder_that_is_not_what_its_record_says_is_misplaced(tmp_path):
         assert not isinstance(by[folder], DiscoveredCartridgeDirectory), folder
         assert by[folder].error.kind == kind, by[folder]
         assert str(directory) in by[folder].error.message
-        assert _times_started(directory) == 0, f"{folder} is never started"
+        assert times_started(directory) == 0, f"{folder} is never started"
 
 
 # TEST25139: a version folder with no cartridge.json is no installed version: the
@@ -488,7 +420,7 @@ def test_25139_a_version_being_written_does_not_cost_the_one_that_works(tmp_path
         return found
 
     writing = tree / "cart" / "2.0.0"
-    _place(writing, "serves", "# being written")
+    stand_in.place(writing, "serves", "# being written")
     alone = look()
     assert alone.error.kind == Kind.MANIFEST_INVALID
     assert "is missing" in alone.error.message and str(writing) in alone.error.message
@@ -497,7 +429,7 @@ def test_25139_a_version_being_written_does_not_cost_the_one_that_works(tmp_path
     works = look()
     assert isinstance(works, DiscoveredCartridgeDirectory), works
     assert works.version == "1.0.0"
-    assert _times_started(writing) == 0
+    assert times_started(writing) == 0
 
     _place_version(tree, "cart", "2.0.0", "cart", "2.0.0", registry)
     written = look()
@@ -509,12 +441,13 @@ def test_25139_a_version_being_written_does_not_cost_the_one_that_works(tmp_path
 # recorded, and not the one its extension names. Installed again with the same
 # bytes and another interpreter, it greets again, a process it has goes on, and its
 # next start is under the new one.
+@pytest.mark.skipif(sys.platform == "win32", reason="the interpreters are shell scripts")
 def test_25168_a_cartridge_runs_under_the_interpreter_its_install_recorded(tmp_path, relayed):
     from tests.test_cartridge_discovery import _dev_cartridge_json, _nightly_dev_identity
 
     directory = tmp_path / "dev" / f"v{CARTRIDGE_REGISTRY_VERSION}" / "nightly" / "cart" / "1.0.0"
     # A shell script under a Python name: python3 cannot run it.
-    _place(directory, "serves").rename(directory / "cart.py")
+    stand_in.place(directory, "serves").rename(directory / "cart.py")
 
     def interpreter(name):
         path = tmp_path / name
@@ -526,7 +459,7 @@ def test_25168_a_cartridge_runs_under_the_interpreter_its_install_recorded(tmp_p
     greetings = Greetings()
 
     def install(recorded):
-        declared = _dev_cartridge_json("nightly", 1)
+        declared = _dev_cartridge_json("nightly", 1).replace('"entry":"cart"', f'"entry":"{stand_in.ENTRY}"')
         said = '"entry":"cart"'
         assert said in declared
         (directory / "cartridge.json").write_text(
@@ -537,7 +470,7 @@ def test_25168_a_cartridge_runs_under_the_interpreter_its_install_recorded(tmp_p
         return roster
 
     def started():
-        return _times_started(first), _times_started(second)
+        return times_started(first), times_started(second)
 
     roster = install(first)
     (spec,) = roster.attached
@@ -549,7 +482,7 @@ def test_25168_a_cartridge_runs_under_the_interpreter_its_install_recorded(tmp_p
 
     def answers():
         relay.call(spec)
-        end = relay.ends.get(timeout=15)
+        end = relay.ends.get(timeout=15 * PACE)
         assert end.frame_type == FrameType.END, end.error_message()
 
     answers()
@@ -612,7 +545,7 @@ def test_25130_discovery_gives_the_cartridges_in_the_order_of_their_folders(tmp_
     for cartridge_id in ("delta", "bravo", "echo", "alpha", "charlie"):
         directory = _place_version(tree, cartridge_id, "1.0.0", cartridge_id, "1.0.0")
         if cartridge_id == "alpha":
-            _place(directory, "serves", "sleep 0.5")
+            stand_in.place(directory, "serves", "sleep 0.5")
         if cartridge_id == "bravo":
             (directory / "cartridge.json").write_text("{")
     found = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings(), 20.0)
@@ -625,42 +558,64 @@ def test_25130_discovery_gives_the_cartridges_in_the_order_of_their_folders(tmp_
 # running that holds its output, its error output or both, whether it hangs, fails or
 # greets. What it wrote by then is quoted, and what it left in its process group ends
 # with it.
-@pytest.mark.parametrize("does, comes_to", [
-    ("trap '' TERM INT HUP\nwhile :; do sleep 1; done", "hangs"),
-    (f"{ESCAPES} sleep 30 </dev/null &\nexec sleep 30", "hangs"),
-    (f"{ESCAPES} sleep 30 >/dev/null </dev/null &\nexec sleep 30", "hangs"),
-    (f"{ESCAPES} sleep 30 2>/dev/null </dev/null &\nexec sleep 30", "hangs"),
-    (f"{ESCAPES} sleep 30 >/dev/null </dev/null &\nexit 3", "fails"),
-    (f"{ESCAPES} sleep 30 >/dev/null </dev/null &", "greets"),
+@pytest.mark.parametrize("holds, does, comes_to", [
+    ("none", "stubborn", "hangs"),
+    ("both", "hang", "hangs"),
+    ("err", "hang", "hangs"),
+    ("out", "hang", "hangs"),
+    ("err", "exit 3", "fails"),
+    ("err", "", "greets"),
 ])
-def test_25132_what_a_cartridge_leaves_running_holds_nothing_up(tmp_path, does, comes_to):
-    child = tmp_path / "child"
-    # What is left in the group holds its output too, where it hangs.
-    holds = "" if comes_to == "hangs" else ">/dev/null "
-    in_group = f"sleep 30 {holds}</dev/null &\necho $! > '{child}'\n"
+def test_25132_what_a_cartridge_leaves_running_holds_nothing_up(tmp_path, holds, does, comes_to):
+    in_group, away = tmp_path / "in group", tmp_path / "away"
+    steps = [f"leave group {'both' if comes_to == 'hangs' else 'none'} {in_group}", f"leave away {holds} {away}", does]
     if comes_to != "greets":
-        in_group = "echo it is broken >&2\n" + in_group
-    entry = _stand_in(tmp_path, "leaving", "serves", in_group + does).entry_point
+        steps.insert(0, "say it is broken")
+    entry = _stand_in(tmp_path, "leaving", "serves", "\n".join(steps)).entry_point
 
-    limit = 10.0 if comes_to == "greets" else 1.5
+    limit = (10.0 if comes_to == "greets" else 1.5) * PACE
     began = time.monotonic()
     if comes_to == "greets":
         assert probe_cartridge_cap_groups(entry, None, limit)
         assert time.monotonic() - began < limit
-        ended(child)
+        stand_in.ended(in_group)
         return
     with pytest.raises(RuntimeError, match="it is broken") as failed:
         probe_cartridge_cap_groups(entry, None, limit)
-    assert time.monotonic() - began < 5, "a greeting"
-    assert str(tmp_path) not in str(failed.value), "the same bytes in another folder share the words"
-    assert ("did not greet its host within 1.5 s, so it was stopped" in str(failed.value)) == (comes_to == "hangs")
-    ended(child)
+    assert time.monotonic() - began < 5 * PACE, "a greeting"
+    assert str(tmp_path / "leaving") not in str(failed.value), "the same bytes in another folder share the words"
+    assert (f"did not greet its host within {limit:g} s, so it was stopped" in str(failed.value)) == (comes_to == "hangs")
+    stand_in.ended(in_group)
     if comes_to == "fails":
         return
 
     began = time.monotonic()
     outcome = start_hosted(StartSpec(entry), CartridgeStart(), lambda manifest: [], limit=limit)
-    assert time.monotonic() - began < 15, "a start"
+    assert time.monotonic() - began < 15 * PACE, "a start"
     assert outcome.refused.kind == Kind.HANDSHAKE_FAILED
     assert "it is broken" in outcome.refused.message
-    ended(child)
+    stand_in.ended(in_group)
+
+
+# TEST25266: what a cartridge starts as its first act ends with it too, however long
+# its host takes to keep hold of it: on Windows a cartridge begins only once it is in
+# its job objects.
+def test_25266_what_a_cartridge_starts_first_ends_with_it(tmp_path, monkeypatch):
+    if sys.platform == "win32":
+        assign = launch._assign_to_jobs
+
+        def slowly(proc):
+            time.sleep(3)
+            assign(proc)
+
+        monkeypatch.setattr(launch, "_assign_to_jobs", slowly)
+    left = tmp_path / "left"
+    entry = _stand_in(tmp_path, "first", "serves", f"leave group none {left}").entry_point
+    assert probe_cartridge_cap_groups(entry, None, 10.0 * PACE)
+    stand_in.ended(left)
+
+    left.unlink()
+    outcome = start_hosted(StartSpec(entry), CartridgeStart(), lambda manifest: [], limit=10.0 * PACE)
+    assert outcome.refused is None, outcome.refused
+    outcome.process.discard()
+    stand_in.ended(left)

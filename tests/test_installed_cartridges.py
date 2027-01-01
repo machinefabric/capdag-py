@@ -3,7 +3,6 @@ folder, InstalledCartridges that keeps it decided, and a running host."""
 
 import json
 import shutil
-import sys
 import time
 
 import pytest
@@ -20,9 +19,8 @@ from capdag.bifaci.installed_cartridges import InstalledCartridges
 from capdag.bifaci.relay_switch import CartridgeAttachmentError, CartridgeAttachmentErrorKind as Kind
 from tests.host_fixtures import cap_groups_of
 from tests.test_cartridge_discovery import _nightly_dev_identity
-from tests.test_host_start import CAP_IDENTITY, _NamedPolicy, _place, _place_version, _RelayedHost, _times_started
-
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are shell scripts")
+from tests.stand_in import ENTRY, PACE, place, times_started
+from tests.test_host_start import CAP_IDENTITY, _NamedPolicy, _place_version, _RelayedHost
 
 
 def _address_in(directory) -> CartridgeAddress:
@@ -37,21 +35,21 @@ class _InstalledHost(_RelayedHost):
 
     def __init__(self, root, policy, greetings, limit):
         super().__init__(host=CartridgeHost.awaiting_discovery())
-        self.installed = InstalledCartridges(root, _nightly_dev_identity(), policy, greetings, self.handle, limit)
+        self.installed = InstalledCartridges(root, _nightly_dev_identity(), policy, greetings, self.handle, limit * PACE)
         self.tree = root / "dev" / f"v{CARTRIDGE_REGISTRY_VERSION}" / "nightly"
 
-    def place(self, cartridge_id, version, before=""):
-        """Install a version of a cartridge, which runs ``before`` and then
+    def place(self, cartridge_id, version, steps=""):
+        """Install a version of a cartridge, which takes ``steps`` and then
         serves."""
         directory = _place_version(self.tree, cartridge_id, version, cartridge_id, version)
-        _place(directory, "serves", before)
+        place(directory, "serves", steps)
         return directory
 
     def looks(self, look):
         """Have the host look, which waits for no cartridge."""
         began = time.monotonic()
         look()
-        assert time.monotonic() - began < 1, "a look waits for no cartridge"
+        assert time.monotonic() - began < PACE, "a look waits for no cartridge"
 
     def stands(self):
         """What the host announces of each cartridge: its version, and the kind of
@@ -68,7 +66,7 @@ class _InstalledHost(_RelayedHost):
 
     def answers(self, target):
         called = self.call_at(target)
-        end = self.ends.get(timeout=15)
+        end = self.ends.get(timeout=15 * PACE)
         assert end.id == called
         return end
 
@@ -78,7 +76,7 @@ class _InstalledHost(_RelayedHost):
 
 
 def until(holds, within, what=lambda: "it never came to hold"):
-    deadline = time.monotonic() + within
+    deadline = time.monotonic() + within * PACE
     while not holds():
         assert time.monotonic() < deadline, what()
         time.sleep(0.002)
@@ -106,7 +104,7 @@ def test_25256_a_cartridge_that_never_greets_holds_back_itself_alone(tmp_path, h
     policy = _NamedPolicy()
     h = host_of_installed(tmp_path, policy, limit=3.0)
     assert h.host.announcement()["discovered"] is False
-    silent = h.place("silent", "1.0.0", "exec sleep 30")
+    silent = h.place("silent", "1.0.0", "hang")
     h.place("sound", "1.0.0")
     h.looks(h.installed.look)
     h.comes_to(2.5, sound="1.0.0 attached", silent="1.0.0 awaits_greeting")
@@ -120,17 +118,17 @@ def test_25256_a_cartridge_that_never_greets_holds_back_itself_alone(tmp_path, h
     h.looks(h.installed.look)
     assert h.stands()["silent"] == "1.0.0 awaits_greeting"
     until(lambda: h.stands().get("later") == "1.0.0 attached", 3)
-    assert _times_started(silent) == 1, "one under way is not started a second time"
+    assert times_started(silent) == 1, "one under way is not started a second time"
 
     refused = {"sound": "1.0.0 attached", "silent": "1.0.0 handshake_failed", "later": "1.0.0 attached"}
     h.comes_to(6, **refused)
     h.looks(h.installed.look)
     h.comes_to(1, **refused)
     time.sleep(0.2)
-    assert _times_started(silent) == 1, "no later look starts it"
+    assert times_started(silent) == 1, "no later look starts it"
 
     h.looks(h.installed.refresh)
-    until(lambda: _times_started(silent) == 2, 5)
+    until(lambda: times_started(silent) == 2, 5)
     assert h.stands() == refused, "it stays refused while it is tried again"
 
     h.place("silent", "1.0.0")  # other bytes
@@ -145,7 +143,7 @@ def test_25256_a_cartridge_that_never_greets_holds_back_itself_alone(tmp_path, h
     until(lambda: h.stands()["broken"] == "1.0.0 disabled", 5)
     policy.is_disabled = ""
     h.looks(h.installed.policy_changed)
-    until(lambda: _times_started(broken) == 2, 5, lambda: "one that is enabled is tried again")
+    until(lambda: times_started(broken) == 2, 5, lambda: "one that is enabled is tried again")
 
 
 # TEST25257: an update that is slow to greet, or never does, takes nothing away: the
@@ -163,7 +161,7 @@ def test_25257_the_version_before_is_called_until_its_update_is_decided(tmp_path
     h.comes_to(6, cart="2.0.0 attached")
     h.serves(second)
 
-    h.place("cart", "3.0.0", "exec sleep 30")
+    h.place("cart", "3.0.0", "hang")
     h.looks(h.installed.look)
     h.serves(second)
     assert h.stands() == {"cart": "2.0.0 attached"}
@@ -184,10 +182,10 @@ def test_25258_nothing_is_started_from_a_folder_that_holds_other_files(tmp_path,
     h.comes_to(3, cart="1.0.0 attached")
     if runs:
         h.serves(former)
-    started = _times_started(directory)
+    started = times_started(directory)
     if gone:
         shutil.rmtree(directory)
-    updated = h.place("cart", "2.0.0" if gone else "1.0.0", "exec sleep 30")
+    updated = h.place("cart", "2.0.0" if gone else "1.0.0", "hang")
     h.looks(h.installed.look)
     if not runs:
         h.comes_to(1, cart=f"{updated.name} awaits_greeting")
@@ -201,7 +199,7 @@ def test_25258_nothing_is_started_from_a_folder_that_holds_other_files(tmp_path,
     assert (told.error_code(), told.attribution_class()) == ("CARTRIDGE_UNAVAILABLE", AttributionClass.ENVIRONMENT)
     assert told.error_message() == "cart 1.0.0 is being replaced by an update. Try again in a moment."
     greeted = 0 if gone else 1
-    assert _times_started(directory) == started + greeted, "nothing is started under the former's name"
+    assert times_started(directory) == started + greeted, "nothing is started under the former's name"
 
 
 # TEST25259: what a cartridge said is kept over a restart of its host: it is attached
@@ -228,7 +226,7 @@ def test_25259_a_known_cartridge_is_attached_after_a_restart_without_a_process(t
     h = starts(policy, **{**every, "disabled": "1.0.0 disabled"})
     [named] = [each for each in h.host.announcement()["installed_cartridges"] if each["id"] == "disabled"]
     assert named["declared_caps"] == [CAP_IDENTITY]
-    assert [_times_started(each) for each in (sound, disabled, broken)] == [1, 1, 2]
+    assert [times_started(each) for each in (sound, disabled, broken)] == [1, 1, 2]
 
 
 # TEST25254: greetings are kept for the next process, in the form every language
@@ -285,7 +283,7 @@ def test_25265_a_cartridge_that_writes_in_its_folder_greets_once(tmp_path, host_
 
     def writes(cartridge_id, then=""):
         log = h.tree / cartridge_id / "1.0.0" / "log"
-        return h.place(cartridge_id, "1.0.0", f"date +%N >> '{log}'\n{then}")
+        return h.place(cartridge_id, "1.0.0", f"log {log}\n{then}")
 
     sound, broken = writes("sound"), writes("broken", "exit 3")
     h.looks(h.installed.look)
@@ -296,16 +294,16 @@ def test_25265_a_cartridge_that_writes_in_its_folder_greets_once(tmp_path, host_
         h.comes_to(1, **want)
     h.serves(_address_in(sound))  # by the bytes it has now
     time.sleep(0.2)
-    assert (_times_started(sound), _times_started(broken)) == (2, 1), "greeted once; and one call"
+    assert (times_started(sound), times_started(broken)) == (2, 1), "greeted once; and one call"
     discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), h.installed._greetings)
-    assert _times_started(broken) == 1, "nor does a command"
+    assert times_started(broken) == 1, "nor does a command"
 
     updated = h.place("updated", "1.0.0", "sleep 2")
     h.looks(h.installed.look)
-    until(lambda: _times_started(updated) == 1, 5)
+    until(lambda: times_started(updated) == 1, 5)
     before = hash_cartridge_directory(updated)
     h.place("updated", "1.0.0")  # nobody tells the host
     h.comes_to(8, **want, updated="1.0.0 attached")
     h.serves(_address_in(updated))
-    assert h.installed._greetings.of(GreetingKey(before, "cart", None)) is None
-    assert _times_started(updated) == 3, "two greetings and a call"
+    assert h.installed._greetings.of(GreetingKey(before, ENTRY, None)) is None
+    assert times_started(updated) == 3, "two greetings and a call"

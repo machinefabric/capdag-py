@@ -123,14 +123,20 @@ def spawn(argv: list[str], env: dict, **popen_args) -> subprocess.Popen:
       every process in it when its last handle closes: when this process
       ends, however it ends, Windows ends the cartridge. Nested in it is a job
       object of the cartridge's own, which :func:`end` closes: what the cartridge
-      left running ends with it.
+      left running ends with it. The process is made suspended, and begins only once
+      it is in both: what it starts as its first act is in them too.
     """
     env = {**env, HOST_PID_ENV: str(os.getpid())}
-    proc = subprocess.Popen(argv, env=env, **own_group(), **popen_args)
+    group = own_group()
+    if os.name == "nt":
+        group["creationflags"] |= _CREATE_SUSPENDED
+    proc = subprocess.Popen(argv, env=env, **group, **popen_args)
     if os.name == "nt":
         try:
             _assign_to_jobs(proc)
+            _resume(proc)
         except OSError:
+            end_group(proc)
             proc.kill()
             proc.wait()
             raise
@@ -173,6 +179,10 @@ def own_group() -> dict:
 
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+
+_CREATE_SUSPENDED = 0x00000004
+_TH32CS_SNAPTHREAD = 0x00000004
+_THREAD_SUSPEND_RESUME = 0x0002
 
 _JOBS_LOCK = threading.Lock()
 #: The job object every cartridge of this process is in: made on first use, and never
@@ -275,3 +285,60 @@ def _assign_to_jobs(proc: subprocess.Popen) -> None:
                     f"leaves with it: {why}"
                 )
         _OWN_JOBS[proc.pid] = own
+
+
+def _resume(proc: subprocess.Popen) -> None:
+    """Have a process that was made suspended begin. It has one thread, which
+    ``subprocess`` does not give out: it is found among the system's."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _ThreadEntry(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ThreadID", wintypes.DWORD),
+            ("th32OwnerProcessID", wintypes.DWORD),
+            ("tpBasePri", wintypes.LONG),
+            ("tpDeltaPri", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    def cannot(what: str) -> OSError:
+        return OSError(
+            f"the cartridge (pid {proc.pid}), made suspended, cannot begin: {what}: "
+            f"{ctypes.WinError(ctypes.get_last_error())}"
+        )
+
+    kernel32 = _kernel32()
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    for walk in (kernel32.Thread32First, kernel32.Thread32Next):
+        walk.restype = wintypes.BOOL
+        walk.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)]
+    kernel32.OpenThread.restype = wintypes.HANDLE
+    kernel32.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.ResumeThread.restype = wintypes.DWORD
+    kernel32.ResumeThread.argtypes = [wintypes.HANDLE]
+
+    threads = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPTHREAD, 0)
+    if threads == wintypes.HANDLE(-1).value:
+        raise cannot("the threads cannot be listed")
+    try:
+        entry = _ThreadEntry()
+        entry.dwSize = ctypes.sizeof(entry)
+        found = kernel32.Thread32First(threads, ctypes.byref(entry))
+        while found and entry.th32OwnerProcessID != proc.pid:
+            found = kernel32.Thread32Next(threads, ctypes.byref(entry))
+        if not found:
+            raise cannot("it has no thread")
+        thread = kernel32.OpenThread(_THREAD_SUSPEND_RESUME, False, entry.th32ThreadID)
+        if not thread:
+            raise cannot("its thread cannot be opened")
+        try:
+            if kernel32.ResumeThread(thread) == 0xFFFFFFFF:
+                raise cannot("its thread cannot be resumed")
+        finally:
+            kernel32.CloseHandle(thread)
+    finally:
+        kernel32.CloseHandle(threads)
