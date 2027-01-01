@@ -622,12 +622,12 @@ def test_25266_what_a_cartridge_starts_first_ends_with_it(tmp_path, monkeypatch)
     stand_in.ended(left)
 
 
-# TEST25267: what a cartridge leaves in its process group is ended before the cartridge
+# TEST25326: what a cartridge leaves in its process group is ended before the cartridge
 # itself is collected, and never after, when the id of both may be another's: where it
 # fails to start, where it is probed, where its host lets it go, and where it ends by
 # itself.
 @pytest.mark.skipif(sys.platform == "win32", reason="it is ended by its job object there, which has no id")
-def test_25267_a_process_group_is_ended_before_its_leader_is_collected(tmp_path, monkeypatch):
+def test_25326_a_process_group_is_ended_before_its_leader_is_collected(tmp_path, monkeypatch):
     killed, kill = queue.SimpleQueue(), os.killpg
 
     def killpg(leader, number):
