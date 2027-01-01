@@ -2230,10 +2230,10 @@ def test_25124_the_calls_of_a_host_no_longer_ready_end_with_its_connection():
     assert ended.get(timeout=5).error_code() == "MASTER_DIED"
 
 
-# TEST25170: what a switch writes to a host is numbered, each request's frames from
+# TEST25165: what a switch writes to a host is numbered, each request's frames from
 # 0 on, as a relay checks: the question it puts to the host, and a call of the
 # engine, whatever numbers the engine gave. A new connection begins anew.
-def test_25170_a_switch_numbers_what_it_writes_to_a_host():
+def test_25165_a_switch_numbers_what_it_writes_to_a_host():
     switch = _switch_with_a_host()
     rid = MessageId.new_uuid()
     for _ in range(2):
