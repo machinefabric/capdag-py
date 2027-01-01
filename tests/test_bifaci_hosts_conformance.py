@@ -328,17 +328,19 @@ def test_25155_discovery_follows_the_model_of_where_a_cartridge_stands(tmp_path)
     }
     listings = {None: None, "listed": model.RegistryListingListed(), "not_listed": model.RegistryListingNotListed()}
     cartridge = CartridgeJson(
-        name="c", version="1.0.0", channel="release", registry_url=None, entry="not-there",
+        name="c", version="1.0.0", channel="release", registry_url=None, entry="no-program",
         installed_at="2026-01-01T00:00:00Z", fabric_manifest_version=1,
     )
-    (tmp_path / "cartridge.json").write_text("{}")
+    # Its program is there, and cannot be started.
+    for file in ("cartridge.json", "no-program"):
+        (tmp_path / file).write_text("{}")
     rows = _rows("standing")
     wrong = []
     for n, row in enumerate(rows):
         if row["kind"] == "decide":
             scanned = discovery._Scanned(
                 discovery.FoundCartridge(tmp_path, "c", CartridgeChannel.RELEASE, None, "1.0.0", discovery._hash_of(tmp_path)),
-                cartridge=cartridge, record=discovery._record_in(tmp_path),
+                cartridge=cartridge, installation=discovery.Installation.of(tmp_path, tmp_path / "no-program"),
             )
             if row["faulty"]:
                 scanned.fault = CartridgeAttachmentError(Kind.MANIFEST_INVALID, "unreadable", 0)
@@ -346,7 +348,7 @@ def test_25155_discovery_follows_the_model_of_where_a_cartridge_stands(tmp_path)
             if row["greeting"] == "greeted":
                 greetings.keep(scanned.greets_as(), discovery.KeptGreeting(cap_groups=cap_groups_of("cap:echo")))
             elif row["greeting"] == "failed":
-                # Nothing is there to start, so it does not greet.
+                # Its program cannot be started, so it does not greet.
                 discovery._greet(scanned, greetings, 1.0)
             stands = discovery._decide(scanned, None, _StatedPolicy(row), greetings)
             attached = isinstance(stands, discovery.DiscoveredCartridgeDirectory)

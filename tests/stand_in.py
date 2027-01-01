@@ -10,6 +10,7 @@ steps the folder's ``steps`` lists, one a line, and then plays the cartridge:
     say <words>         writes to stderr
     need <path>         ends with 3 unless the path is there
     log <path>          writes a line that is never the same to a file
+    calls <path>        writes such a line at every call it answers from then on
     leave <where> <what> <file>
                         leaves a process running, whose id it writes to the file:
                         in its "group" or "away" from it, where the system has a way
@@ -72,6 +73,15 @@ def ended(file):
         time.sleep(0.02)
 
 
+#: The files a line is written to at every call.
+_CALLS = []
+
+
+def _write_line(path):
+    with open(path, "a") as file:
+        file.write(f"{time.time_ns()} {os.getpid()}\n")
+
+
 def _take(step, rest):
     if step == "sleep":
         time.sleep(float(rest) * PACE)
@@ -93,8 +103,9 @@ def _take(step, rest):
         if not os.path.exists(rest):
             sys.exit(3)
     elif step == "log":
-        with open(rest, "a") as log:
-            log.write(f"{time.time_ns()} {os.getpid()}\n")
+        _write_line(rest)
+    elif step == "calls":
+        _CALLS.append(rest)
     elif step == "leave":
         where, holds, file = rest.split(" ", 2)
         left = subprocess.Popen(
@@ -129,6 +140,8 @@ def _play(how):
         elif frame.frame_type == FrameType.CHUNK:
             body.extend(frame.payload)
         elif frame.frame_type == FrameType.END:
+            for path in _CALLS:
+                _write_line(path)
             said = b"\x43not" if how == "garbles" else bytes(body)
             for answer in (
                 Frame.stream_start(call.id, "answer", "media:"),

@@ -83,10 +83,11 @@ class InstalledCartridges:
             found = look(self._root, self._identity)
             found.read_others(self._greetings)
             with self._lock:
-                self._look = found
                 for end in self._ended_meanwhile:
                     found.greeted(end)
-                found.retain_greetings(self._greetings)
+                found.carry_over(self._picture, self._greetings)
+                self._look = found
+                found.retain_greetings(self._picture, self._greetings)
                 self._settle_locked()
 
     def refresh(self) -> None:

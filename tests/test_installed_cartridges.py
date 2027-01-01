@@ -61,6 +61,15 @@ class _InstalledHost(_RelayedHost):
             for record in records
         }
 
+    def address_of(self, cartridge_id):
+        """The address of a cartridge as the host announces it."""
+        for record in self.host.announcement()["installed_cartridges"]:
+            if record["id"] == cartridge_id:
+                return CartridgeAddress(
+                    record["registry_url"], CartridgeChannel(record["channel"]), record["id"], record["version"], record["sha256"]
+                )
+        return None
+
     def comes_to(self, within, **want):
         until(lambda: self.stands() == want, within, self.stands)
 
@@ -73,6 +82,14 @@ class _InstalledHost(_RelayedHost):
     def serves(self, target):
         end = self.answers(target)
         assert end.frame_type == FrameType.END, end.error_message()
+
+
+    def end_process(self, of):
+        """End the process of a cartridge, and wait until its host knows."""
+        for cartridge in self.host._cartridges:
+            if cartridge.running and of.names(cartridge.installed_identity):
+                launch.end(cartridge.process.popen)
+        until(lambda: not self.handle.runs(of), 8)
 
 
 def until(holds, within, what=lambda: "it never came to hold"):
@@ -192,9 +209,9 @@ def test_25258_nothing_is_started_from_a_folder_that_holds_other_files(tmp_path,
         return
     h.serves(former)
     assert h.stands() == {"cart": "1.0.0 attached"}
+    until(lambda: times_started(updated) == (1 if gone else started + 1), 5, lambda: "the update is being greeted")
 
-    launch.end(h.host._cartridges[0].process.popen)
-    until(lambda: not h.handle.runs(former), 8)
+    h.end_process(former)
     told = h.answers(former)
     assert (told.error_code(), told.attribution_class()) == ("CARTRIDGE_UNAVAILABLE", AttributionClass.ENVIRONMENT)
     assert told.error_message() == "cart 1.0.0 is being replaced by an update. Try again in a moment."
@@ -367,3 +384,68 @@ def test_25311_an_installation_that_lands_while_another_greets_waits_for_nothing
     assert h.stands() == {"cart": "1.0.0 attached"}
     assert h.installed._greetings.of(GreetingKey(before, ENTRY, None)) is None
     assert times_started(directory) == 2
+
+
+# TEST25316: a cartridge that writes a new file beside itself as it is called is the one
+# it was: several looks find it at the same address, with its one process, and greet
+# nothing. After its process has ended a call starts it again, also while an update is
+# being greeted. A new host on the same data attaches it without a start. Another
+# program put in place under the same record is another cartridge. One that did not
+# greet is not carried over: with other bytes it is tried again.
+def test_25316_a_cartridge_that_writes_beside_itself_later_is_the_one_it_was(tmp_path, host_of_installed):
+    root, data = tmp_path / "root", tmp_path / "data"
+    h = host_of_installed(root, greetings=Greetings(data))
+    directory = h.tree / "cart" / "1.0.0"
+    h.place("cart", "1.0.0", f"calls {directory / 'calls'}")
+    broken = h.place("broken", "1.0.0", "exit 3")
+    h.looks(h.installed.look)
+    stands = {"cart": "1.0.0 attached", "broken": "1.0.0 handshake_failed"}
+    h.comes_to(6, **stands)
+    address = _address_in(directory)
+
+    def same():
+        for _ in range(3):
+            h.serves(address)
+            assert hash_cartridge_directory(directory) != address.sha256, "it has written"
+            h.looks(h.installed.look)
+            h.comes_to(2, **stands)
+            assert h.address_of("cart") == address, "at the same address"
+
+    same()
+    assert times_started(directory) == 2, "one greeting, one process"
+    h.end_process(address)
+    same()
+    assert times_started(directory) == 3, "a call starts it again"
+
+    assert times_started(broken) == 1
+    (broken / "late").write_text("late")
+    h.looks(h.installed.look)
+    until(lambda: times_started(broken) == 2, 5, lambda: "one that did not greet is tried again")
+
+    update = h.place("cart", "2.0.0", "hang")
+    h.looks(h.installed.look)
+    until(lambda: times_started(update) == 1, 5)
+    h.serves(address)
+    h.end_process(address)
+    h.serves(address)
+    assert times_started(directory) == 4, "its folder holds it, beside an update"
+    shutil.rmtree(update)
+    h.looks(h.installed.look)
+    h.comes_to(2, **stands)
+    h.serves(address)
+    assert times_started(directory) == 4, "and after the update is gone"
+    h.looks(h.installed.look)
+    h.installed.close()
+
+    h = host_of_installed(root, greetings=Greetings(data))
+    h.looks(h.installed.look)
+    h.comes_to(6, **stands)
+    assert times_started(directory) == 4, "known, and not started"
+    address = _address_in(directory)
+    h.serves(address)
+
+    with open(directory / ENTRY, "a") as launcher:
+        launcher.write("\n")
+    h.looks(h.installed.look)
+    until(lambda: times_started(directory) == 6, 5, lambda: "another program is greeted")
+    until(lambda: h.address_of("cart") not in (None, address), 6, lambda: "and is another")
