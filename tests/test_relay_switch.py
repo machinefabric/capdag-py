@@ -454,6 +454,11 @@ class _ScriptedHost:
         with self._lock:
             send_notify(self._writer, {"discovered": True, "installed_cartridges": rows, **payload}, Limits.default())
 
+    def hang_up(self):
+        """Close the host's end of its connection."""
+        for sock in (self._write, self._read):
+            sock.shutdown(socket.SHUT_RDWR)
+
     def refused(self, cartridge_id, why):
         """The cartridge as the host announces it once it refuses it."""
         [row] = [dict(row) for row in self.rows if row["id"] == cartridge_id]
@@ -2152,6 +2157,58 @@ def test_1904_add_master_joins_a_host_that_gives_no_answer():
     assert not _serves(switch, "one")
     assert _record_of(switch, "one").attachment_error is None
     assert _serves(switch, "base")
+
+
+# TEST25123: what comes late of a connection the slot has replaced is not taken for
+# the new one's: its end does not end the new one.
+def test_25123_the_end_of_a_former_connection_does_not_end_the_present_one():
+    switch = _switch_with_a_host()
+    former = _ScriptedHost(["one"], {"one": ECHO}, joins_with=True)
+    _joins(switch, former.pair)
+    # The host hangs up, and its end stands in the switch's queue, unread, when the
+    # host has already connected again.
+    former.hang_up()
+    _eventually(lambda: switch.slot_accepts_attach("host"))
+    present = _ScriptedHost(["one", "two"], {"one": ECHO}, joins_with=True)
+    idx = _joins(switch, present.pair)
+
+    # What is announced now is read after all that stood in the queue.
+    present.announce(present.rows)
+    present.announce(present.rows[:1])
+    last = threading.Event()
+
+    def read():
+        seen_both = False
+        while (frame := switch.read_from_masters()) is not None:
+            if frame.frame_type != FrameType.RELAY_NOTIFY:
+                continue
+            said = [row["id"] for row in json.loads(frame.relay_notify_manifest())["installed_cartridges"]]
+            seen_both = seen_both or said == ["one", "two"]
+            if seen_both and said == ["one"]:
+                last.set()
+
+    threading.Thread(target=read, daemon=True).start()
+    assert last.wait(timeout=5), "the last announcement is handed on"
+    assert _waiting_reason(switch, idx) is None
+    assert not switch.slot_accepts_attach("host"), "the present connection is attached"
+    assert _serves(switch, "one")
+
+
+# TEST25124: the calls of a host that has become not ready are ended when its
+# connection ends, like those of a ready one.
+def test_25124_the_calls_of_a_host_no_longer_ready_end_with_its_connection():
+    switch = _switch_with_a_host()
+    host = _ScriptedHost(["one"], {"one": ECHO}, joins_with=True)
+    idx = _joins(switch, host.pair)
+    ended = queue.Queue()
+    switch._requests.register((MessageId(5), MessageId.new_uuid()), _state(idx, None, ended.put))
+    switch.start_background_pump()
+
+    host.announce([{"id": "unreadable"}])
+    _eventually(lambda: _waiting_reason(switch, idx) is not None)
+    assert ended.empty(), "a host that cannot be read keeps its calls"
+    host.hang_up()
+    assert ended.get(timeout=5).error_code() == "MASTER_DIED"
 
 
 # ============================================================
