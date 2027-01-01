@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 
 from capdag.bifaci.frame import (
     AttributionClass, CancelReason,
-    Frame, FrameType, Limits, MessageId, DropReason,
+    FlowKey, Frame, FrameType, Limits, MessageId, DropReason, SeqAssigner,
     DEFAULT_MAX_FRAME, DEFAULT_MAX_CHUNK, DEFAULT_MAX_REORDER_BUFFER,
 )
 from capdag.bifaci.io import FrameReader, FrameWriter, HandshakeError, identity_probe_frames
@@ -545,7 +545,7 @@ class RelaySwitch:
         ready, with why. Caller holds ``self._lock``."""
         slot = self._masters[master_idx]
         slot.connection += 1
-        slot.socket_writer = opening.writer
+        slot.socket_writer = _MasterWriter(opening.writer)
         slot.detached = False
         try:
             self._host_announced_locked(master_idx, opening.manifest, opening.limits)
@@ -1905,6 +1905,28 @@ class _CapabilityWatch:
             return self._value
 
 
+class _MasterWriter:
+    """Writes the frames a switch sends one host, over one connection: it numbers
+    each request's frames in the order they are written, from 0, which is what the
+    relay at the other end checks. Whatever number a frame came with, from the
+    engine or another host, was that connection's. Used under the switch's
+    lock."""
+
+    def __init__(self, writer: FrameWriter):
+        self._writer = writer
+        self._seq = SeqAssigner()
+
+    def write(self, frame: Frame) -> None:
+        """Number ``frame`` and write it. The end of a request ends its
+        numbers."""
+        self._seq.assign(frame)
+        try:
+            self._writer.write(frame)
+        finally:
+            if frame.frame_type.is_terminal():
+                self._seq.remove(FlowKey.from_frame(frame))
+
+
 @dataclass
 class _MasterConnection:
     """Connection to a single RelayMaster.
@@ -1915,7 +1937,7 @@ class _MasterConnection:
     add path. A slot is made before its host joins it.
     """
     id: str
-    socket_writer: Optional[FrameWriter] = None
+    socket_writer: Optional["_MasterWriter"] = None
     limits: Limits = field(default_factory=Limits.default)
     #: What the host last announced, as it announced it: the switch writes
     #: nothing of its own into it.

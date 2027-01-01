@@ -398,6 +398,9 @@ class _ScriptedHost:
         self.pair = SocketPair(id=slot, read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))
         self._kept = (engine_read, engine_write)
         self.asked = queue.Queue()
+        #: Each frame of a request the host was sent: its request, its type and
+        #: its number.
+        self.numbered = queue.Queue()
         #: Called with a cartridge's id before the question put through it is
         #: answered: what the host announces first.
         self.says_first = lambda cartridge_id: None
@@ -427,6 +430,8 @@ class _ScriptedHost:
         reader = FrameReader(self._read.makefile("rb"))
         call, nonce = None, bytearray()
         while (frame := reader.read()) is not None:
+            if frame.is_flow_frame():
+                self.numbered.put((frame.id, frame.frame_type, frame.seq))
             if frame.frame_type == FrameType.REQ:
                 call, nonce = frame, bytearray()
             elif frame.frame_type == FrameType.CHUNK:
@@ -2215,6 +2220,32 @@ def test_25124_the_calls_of_a_host_no_longer_ready_end_with_its_connection():
     assert ended.empty(), "a host that cannot be read keeps its calls"
     host.hang_up()
     assert ended.get(timeout=5).error_code() == "MASTER_DIED"
+
+
+# TEST25170: what a switch writes to a host is numbered, each request's frames from
+# 0 on, as a relay checks: the question it puts to the host, and a call of the
+# engine, whatever numbers the engine gave. A new connection begins anew.
+def test_25170_a_switch_numbers_what_it_writes_to_a_host():
+    switch = _switch_with_a_host()
+    rid = MessageId.new_uuid()
+    for _ in range(2):
+        host = _ScriptedHost(["one"], {"one": ECHO}, joins_with=True)
+        _joins(switch, host.pair)
+        call = identity_probe_frames(rid, MessageId(7))
+        call[0].cap = _own_cap("one")
+        for frame in call:
+            frame.routing_id, frame.seq = None, 3
+            switch.send_to_master(frame, None)
+        got = {}
+        while len(got.get(rid, [])) < len(call):
+            of, kind, number = host.numbered.get(timeout=5)
+            got.setdefault(of, []).append((kind, number))
+        assert len(got) == 2, "the question and the call"
+        kinds = (FrameType.REQ, FrameType.STREAM_START, FrameType.CHUNK, FrameType.STREAM_END, FrameType.END)
+        for frames in got.values():
+            assert frames == [(kind, number) for number, kind in enumerate(kinds)]
+        host.hang_up()
+        _eventually(lambda: switch.slot_accepts_attach("host"))
 
 
 # ============================================================
