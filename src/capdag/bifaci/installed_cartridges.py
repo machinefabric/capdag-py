@@ -40,6 +40,8 @@ class InstalledCartridges:
     (``CapDAG.Registry.Standing.formerStays``), as long as it can still be called:
     its process runs, or its own files are still there.
 
+    ``policy`` is asked whenever a cartridge is decided, also as a greeting ends
+    beside everything else: it must bear that while its owner changes what it says.
     ``limit`` is the seconds each cartridge has to greet. One that did not greet when
     the host last ran is tried again."""
 
