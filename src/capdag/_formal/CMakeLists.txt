@@ -14,9 +14,11 @@ endif()
 add_library(capdagFormal_lean SHARED
   program/capdagFormal_boundary.c
   program/capdagFormal_program.c
+  program/modules/CapDAG-Bifaci-Announce.c
   program/modules/CapDAG-Bifaci-Credit.c
   program/modules/CapDAG-Bifaci-Flow.c
   program/modules/CapDAG-Bifaci-Hold.c
+  program/modules/CapDAG-Bifaci-Hosted.c
   program/modules/CapDAG-Bifaci-Pools.c
   program/modules/CapDAG-Bifaci-Request.c
   program/modules/CapDAG-Cap.c
@@ -31,6 +33,7 @@ add_library(capdagFormal_lean SHARED
   program/modules/CapDAG-Registry-Held.c
   program/modules/CapDAG-Registry-Install.c
   program/modules/CapDAG-Registry-Serve.c
+  program/modules/CapDAG-Registry-Standing.c
   program/modules/CapDAG-Route.c
   program/modules/CapDAG-RouteOrder.c
   program/modules/CapDAG-Run-Control.c
@@ -48,6 +51,7 @@ add_library(capdagFormal_lean SHARED
   program/modules/Init-Data-List-Basic.c
   program/modules/Init-Data-List-Impl.c
   program/modules/Init-Data-List-Sort-Impl.c
+  program/modules/Init-Data-Nat-Basic.c
   program/modules/Init-Data-Nat-Bitwise-Basic.c
   program/modules/Init-Data-Option-Basic.c
   program/modules/Init-Data-Option-Instances.c
