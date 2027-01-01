@@ -14,7 +14,7 @@ from capdag.bifaci.host_runtime import AsyncHostError, PeerInvokeNotSupported
 class PeerRequestHandle(ABC):
     """Handle for an active peer invoke request.
 
-    The CartridgeHostRuntime creates this by calling router.begin_request(), then forwards
+    The CartridgeHost creates this by calling router.begin_request(), then forwards
     incoming frames (STREAM_START, CHUNK, STREAM_END, END) to the handle.
     """
 

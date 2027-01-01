@@ -9,8 +9,7 @@ removes the name and delivers the call to that cartridge, choosing nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
-from typing import Any, List, Optional, Tuple, Union
+from typing import Any, Optional, Tuple
 
 from capdag.bifaci.cartridge_repo import CartridgeChannel
 from capdag.bifaci.frame import Frame
@@ -128,48 +127,3 @@ def take_target_cartridge(req: Frame) -> Tuple[Optional[CartridgeAddress], bool]
     if not req.meta:
         req.meta = None
     return CartridgeAddress.from_meta(value), True
-
-
-class Checked(Enum):
-    """What the identity check of one cartridge of a host came to."""
-
-    #: It echoed the nonce.
-    PASSED = "passed"
-    #: It, or its host for it, answered otherwise.
-    FAILED = "failed"
-    #: Nothing answered in time.
-    SILENT = "silent"
-
-
-class HostReadiness(Enum):
-    """What a switch knows of a host once it has no cartridge left to check."""
-
-    READY = "ready"
-    #: The host answered no check at all.
-    UNANSWERED = "unanswered"
-
-
-def host_readiness(cartridges: List[Any], checked: List[Checked]) -> Union[CartridgeAddress, HostReadiness]:
-    """Whether a host is ready, from the cartridges it holds and what the
-    checks made of it so far came to: the cartridge to check next, or the
-    answer.
-
-    One cartridge that echoes proves the host's whole path, so the host is
-    ready with the first that passes. A cartridge that does not pass is no
-    longer attached, and the next attached one is checked, in attach order. A
-    host with none left to check is ready with nothing attached, as a host that
-    never had one is: its cartridges are at fault, and each says why. Only a
-    host that answered none of its checks is not ready."""
-    if Checked.PASSED in checked:
-        return HostReadiness.READY
-    for record in cartridges:
-        if record.attachment_error is None:
-            return CartridgeAddress.of(record)
-    if checked and all(check is Checked.SILENT for check in checked):
-        return HostReadiness.UNANSWERED
-    return HostReadiness.READY
-
-
-def has_attached(cartridges: List[Any]) -> bool:
-    """Whether a host that says it holds ``cartridges`` has one to check."""
-    return isinstance(host_readiness(cartridges, []), CartridgeAddress)

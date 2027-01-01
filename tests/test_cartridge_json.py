@@ -3,9 +3,18 @@
 Tests use TEST###: comments matching the Rust implementation for cross-tracking.
 """
 
+import json
+import sys
+
 import pytest
 
-from capdag.bifaci.cartridge_json import format_rfc3339_utc, install_timestamp_now
+from capdag.bifaci.cartridge_json import (
+    CartridgeJsonEntryPathEscape,
+    format_rfc3339_utc,
+    install_timestamp_now,
+    read_cartridge_json_from_dir,
+)
+from capdag.bifaci.charter import RegistryFolder
 
 
 # TEST7153: `installed_at` is a real RFC3339 UTC timestamp, at known epoch
@@ -118,3 +127,21 @@ def test_7452_a_recorded_interpreter_is_held_to_a_dev_install_and_an_absolute_pa
     write(str(interpreter), registry_url=anchor)
     with pytest.raises(CartridgeJsonInterpreterNotDev):
         read_cartridge_json_from_dir(tmp_path, registry)
+
+
+# TEST1246: an entry outside the cartridge's folder is refused, named outright or
+# reached by a link: the folder's hash would not cover the program.
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege on Windows")
+def test_1246_read_from_dir_rejects_path_escape(tmp_path):
+    directory, outside = tmp_path / "1.0.0", tmp_path / "outside"
+    directory.mkdir()
+    outside.write_text("#!/bin/sh\n")
+    outside.chmod(0o755)
+    (directory / "linked").symlink_to(outside)
+    for entry in ("../outside", str(outside), "linked"):
+        (directory / "cartridge.json").write_text(json.dumps({
+            "name": "cart", "version": "1.0.0", "channel": "nightly", "registry_url": None, "entry": entry,
+            "installed_at": "2024-01-01T00:00:00Z", "fabric_manifest_version": 1,
+        }))
+        with pytest.raises(CartridgeJsonEntryPathEscape):
+            read_cartridge_json_from_dir(directory, RegistryFolder())

@@ -21,6 +21,8 @@ from capdag.bifaci.cartridge_discovery import (
     DiscoveredCartridgeDirectory,
     DiscoveredCartridgeIncompatible,
     DiscoveryIdentity,
+    DiscoveryPolicy,
+    Greetings,
     discover_cartridges,
     newest_version_dir,
     Refusal,
@@ -115,14 +117,14 @@ def _expect_incompatible(out, kind):
 
 # TEST90: Absent scan root yields empty roster
 def test_0090_absent_scan_root_yields_empty_roster(tmp_path):
-    out = discover_cartridges(tmp_path / "nope", _nightly_dev_identity())
+    out = discover_cartridges(tmp_path / "nope", _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     assert out == [], "no install tree must be an empty roster, not an error"
 
 
 # TEST91: Missing cartridge json is manifest invalid
 def test_0091_missing_cartridge_json_is_manifest_invalid(tmp_path):
     _install_fixture(tmp_path, "dev", "nightly", "cart", "1.0.0", None, "cart")
-    out = discover_cartridges(tmp_path, _nightly_dev_identity())
+    out = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MANIFEST_INVALID)
 
 
@@ -131,7 +133,7 @@ def test_0092_channel_mismatch_is_misplaced(tmp_path):
     # Declares release but lives under nightly/ — host is nightly.
     json_str = _dev_cartridge_json("release", 1)
     _install_fixture(tmp_path, "dev", "nightly", "cart", "1.0.0", json_str, "cart")
-    out = discover_cartridges(tmp_path, _nightly_dev_identity())
+    out = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MISPLACED)
 
 
@@ -139,7 +141,7 @@ def test_0092_channel_mismatch_is_misplaced(tmp_path):
 def test_0094_fabric_manifest_mismatch_is_flagged(tmp_path):
     json_str = _dev_cartridge_json("nightly", 999)
     _install_fixture(tmp_path, "dev", "nightly", "cart", "1.0.0", json_str, "cart")
-    out = discover_cartridges(tmp_path, _nightly_dev_identity())
+    out = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.FABRIC_MANIFEST_VERSION_MISMATCH)
 
 
@@ -160,7 +162,7 @@ def test_1907_the_newest_version_is_chosen_by_number_not_text(tmp_path):
             '"fabric_manifest_version":%d}' % (version, manifest)
         )
         _install_fixture(tmp_path, "dev", "nightly", "cart", version, json_str, "cart")
-    out = discover_cartridges(tmp_path, _nightly_dev_identity())
+    out = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     # 1.174.414 is the one shown, and it is stamped for another manifest, so
     # the cartridge is refused rather than 1.99.0 being probed.
     _expect_incompatible(out, CartridgeAttachmentErrorKind.FABRIC_MANIFEST_VERSION_MISMATCH)
@@ -181,7 +183,7 @@ def test_7501_a_host_takes_the_newest_version_of_its_own_manifest(tmp_path):
                 '"version":"1.0.0"', f'"version":"{version}"'
             )
             _install_fixture(root, CARTRIDGES_SLUG, "nightly", "cart", version, json_str, "cart")
-        [found] = discover_cartridges(root, _nightly_dev_identity())
+        [found] = discover_cartridges(root, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
         return found
 
     # The fixture is no cartridge that answers, so one that is taken gets as
@@ -257,7 +259,7 @@ def test_0120_registry_url_under_dev_slug_is_rejected(tmp_path):
         '"fabric_manifest_version":1}'
     )
     _install_fixture(tmp_path, "dev", "nightly", "cart", "1.0.0", json_str, "cart")
-    out = discover_cartridges(tmp_path, _nightly_dev_identity())
+    out = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MISPLACED)
 
 
@@ -277,13 +279,13 @@ def test_1875_scan_all_reaches_both_dev_and_registry_slugs(tmp_path):
     )
     _install_fixture(
         tmp_path, "dev", "nightly", "devcart", "1.0.0",
-        _dev_cartridge_json("nightly", 1), "cart",
+        _dev_cartridge_json("nightly", 1).replace('"name":"cart"', '"name":"devcart"'), "cart",
     )
     _install_fixture(
         tmp_path, rslug, "nightly", "regcart", "1.0.0",
-        _registry_cartridge_json(url, "nightly", 1), "cart",
+        _registry_cartridge_json(url, "nightly", 1).replace('"name":"cart"', '"name":"regcart"'), "cart",
     )
-    out = discover_cartridges(tmp_path, host)
+    out = discover_cartridges(tmp_path, host, DiscoveryPolicy(), Greetings())
     assert len(out) == 2, f"both slugs must be scanned, got: {out!r}"
     for c in out:
         assert isinstance(c, DiscoveredCartridgeIncompatible), (
@@ -303,7 +305,7 @@ def test_1876_other_channel_subtree_is_skipped(tmp_path):
         tmp_path, rslug, "release", "regcart", "1.0.0",
         _registry_cartridge_json(url, "release", 1), "cart",
     )
-    out = discover_cartridges(tmp_path, _nightly_dev_identity())
+    out = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     assert out == [], (
         f"a release-only slug must be invisible to a nightly host, got: {out!r}"
     )
@@ -314,7 +316,7 @@ def test_1877_registry_cartridge_under_wrong_slug_is_bad_install(tmp_path):
     store_test_charter(tmp_path, CARTRIDGES_SLUG)
     json_str = _registry_cartridge_json("https://somewhere-else.example/cartridges", "nightly", 1)
     _install_fixture(tmp_path, CARTRIDGES_SLUG, "nightly", "cart", "1.0.0", json_str, "cart")
-    out = discover_cartridges(tmp_path, _nightly_dev_identity())
+    out = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MISPLACED)
 
 
@@ -325,7 +327,7 @@ def test_12923_a_registry_folder_is_proven_by_its_charter_not_its_name(tmp_path)
     # A folder named for the registry, holding no charter.
     unchartered = tmp_path / "unchartered"
     _install_fixture(unchartered, CARTRIDGES_SLUG, "nightly", "cart", "1.0.0", json_str, "cart")
-    out = discover_cartridges(unchartered, _nightly_dev_identity())
+    out = discover_cartridges(unchartered, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MISPLACED)
     assert "no charter that reads" in out[0].error.message
 
@@ -333,7 +335,7 @@ def test_12923_a_registry_folder_is_proven_by_its_charter_not_its_name(tmp_path)
     renamed = tmp_path / "renamed"
     store_test_charter(renamed, "cartridges.example.com", cartridges_charter())
     _install_fixture(renamed, "cartridges.example.com", "nightly", "cart", "1.0.0", json_str, "cart")
-    out = discover_cartridges(renamed, _nightly_dev_identity())
+    out = discover_cartridges(renamed, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MISPLACED)
 
     # Its charter, in the folder the charter names: placement holds, and
@@ -341,7 +343,7 @@ def test_12923_a_registry_folder_is_proven_by_its_charter_not_its_name(tmp_path)
     placed = tmp_path / "placed"
     store_test_charter(placed, CARTRIDGES_SLUG)
     _install_fixture(placed, CARTRIDGES_SLUG, "nightly", "cart", "1.0.0", json_str, "cart")
-    out = discover_cartridges(placed, _nightly_dev_identity())
+    out = discover_cartridges(placed, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.HANDSHAKE_FAILED)
 
 
@@ -367,7 +369,7 @@ def test_1878_a_bundled_cartridge_is_refused_where_nothing_proves_it(tmp_path):
     _install_fixture(
         tmp_path, "dev", "nightly", "cart", "1.0.0", _bundled_cartridge_json(), "cart"
     )
-    out = discover_cartridges(tmp_path, _nightly_dev_identity())
+    out = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MISPLACED)
     entry = out[0]
     assert "bundled cartridge integrity" in entry.error.message, (
@@ -423,7 +425,7 @@ def _install_unstartable_bundled(root):
 def test_1928_a_bundled_cartridge_passes_exactly_when_the_manifest_records_it(tmp_path):
     _install_unstartable_bundled(tmp_path)
 
-    out = discover_cartridges(tmp_path, _bundled_identity(_recorded("a" * 64, 1)))
+    out = discover_cartridges(tmp_path, _bundled_identity(_recorded("a" * 64, 1)), DiscoveryPolicy(), Greetings())
     assert len(out) == 1
     assert isinstance(out[0], DiscoveredCartridgeDirectory), (
         f"a recorded bundled cartridge must be admitted: {out[0]!r}"
@@ -444,7 +446,7 @@ def test_1928_a_bundled_cartridge_passes_exactly_when_the_manifest_records_it(tm
             )
         ],
     )
-    out = discover_cartridges(tmp_path, _bundled_identity(other))
+    out = discover_cartridges(tmp_path, _bundled_identity(other), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.MISPLACED)
     assert "bundled cartridge integrity" in out[0].error.message, (
         f"a cartridge the manifest does not record must be refused: {out[0].error.message}"
@@ -461,7 +463,7 @@ def test_1928_a_bundled_cartridge_passes_exactly_when_the_manifest_records_it(tm
 def test_1931_bundled_discovery_reads_the_manifest_and_starts_nothing(tmp_path):
     d = _install_unstartable_bundled(tmp_path)
 
-    out = discover_cartridges(tmp_path, _bundled_identity(_recorded("f" * 64, 1)))
+    out = discover_cartridges(tmp_path, _bundled_identity(_recorded("f" * 64, 1)), DiscoveryPolicy(), Greetings())
     assert len(out) == 1 and isinstance(out[0], DiscoveredCartridgeDirectory), (
         f"expected the bundled cartridge admitted from its manifest, got {out!r}"
     )
@@ -469,7 +471,8 @@ def test_1931_bundled_discovery_reads_the_manifest_and_starts_nothing(tmp_path):
     assert found.cap_groups == [group.to_dict() for group in _recorded_cap_groups()], (
         "the caps must be the recorded ones"
     )
-    assert found.bundle_sha256 == "f" * 64
+    assert found.bundled
+    assert found.sha256 == "f" * 64
     assert found.version_dir == d
     assert found.entry_point == d / "cart"
 
@@ -483,7 +486,7 @@ def test_1931_bundled_discovery_reads_the_manifest_and_starts_nothing(tmp_path):
 def test_1932_a_bundled_cartridge_built_for_another_fabric_is_refused_unstarted(tmp_path):
     _install_unstartable_bundled(tmp_path)
 
-    out = discover_cartridges(tmp_path, _bundled_identity(_recorded("a" * 64, 2)))
+    out = discover_cartridges(tmp_path, _bundled_identity(_recorded("a" * 64, 2)), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.FABRIC_MANIFEST_VERSION_MISMATCH)
     assert "was built for fabric manifest 2, as its build's signed bundle manifest records" in out[0].error.message, out[0].error.message
 
@@ -508,7 +511,7 @@ def test_25063_cartridges_that_never_greet_do_not_hold_discovery_up(tmp_path):
 
     limit = 2.0
     began = time.monotonic()
-    found = discover_cartridges(tmp_path, _nightly_dev_identity(), limit)
+    found = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings(), limit)
     assert time.monotonic() - began < limit * 3, "waited for together"
     assert {cartridge.id for cartridge in found} == silent | {"ends"}
     for cartridge in found:

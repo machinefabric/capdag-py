@@ -266,6 +266,9 @@ class RequestState:
         self.routing = routing
         self.origin = origin
         self.external_channel = external_channel
+        # The question this request puts to its host, for the identity requests
+        # by which a switch asks a host whether it answers.
+        self.host_question = None
         self.is_peer = is_peer
         self.initial_credit = initial_credit
         # Cap URN of the originating REQ, when known at registration — the

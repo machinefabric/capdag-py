@@ -350,11 +350,10 @@ def read_cartridge_json_from_dir(version_dir: Path, folder: "RegistryFolder") ->
     """
     json_path = version_dir / "cartridge.json"
 
-    if not json_path.exists():
-        raise CartridgeJsonNotFound(json_path)
-
     try:
         contents = json_path.read_text(encoding="utf-8")
+    except FileNotFoundError as e:
+        raise CartridgeJsonNotFound(json_path) from e
     except OSError as e:
         raise CartridgeJsonReadError(json_path, e) from e
 

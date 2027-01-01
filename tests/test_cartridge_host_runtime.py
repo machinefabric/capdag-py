@@ -1,6 +1,6 @@
 """Tests for cartridge_host_runtime module
 
-Tests for CartridgeHostRuntime, ResponseChunk, CartridgeResponse, and error types.
+Tests for the routing tables of CartridgeHost, ResponseChunk, CartridgeResponse, and error types.
 """
 
 import pytest
@@ -8,7 +8,7 @@ import pytest
 from capdag.bifaci.host_runtime import (
     ResponseChunk,
     CartridgeResponse,
-    CartridgeHostRuntime,
+    CartridgeHost,
     AsyncHostError,
     CborErrorWrapper,
     IoError,
@@ -303,9 +303,9 @@ def test_119_concatenated_vs_final_payload_divergence():
 
 # TEST988: GC keeps the table strictly below the hard cap and the single soft-watermark pass evicts exactly EVICTION_FRACTION of the pre-state.
 def test_988_gc_reduces_table_below_soft_watermark_in_one_pass():
-    runtime = CartridgeHostRuntime()
-    pre_count = CartridgeHostRuntime.ROUTING_TABLE_SOFT_WATERMARK + 256
-    assert pre_count < CartridgeHostRuntime.ROUTING_TABLE_HARD_CAP, (
+    runtime = CartridgeHost()
+    pre_count = CartridgeHost.ROUTING_TABLE_SOFT_WATERMARK + 256
+    assert pre_count < CartridgeHost.ROUTING_TABLE_HARD_CAP, (
         "Test precondition: pre_count must stay under the hard cap so we verify "
         "the SOFT watermark path, not the secondary hard-cap pass."
     )
@@ -317,9 +317,9 @@ def test_988_gc_reduces_table_below_soft_watermark_in_one_pass():
 
     runtime.gc_routing_tables_if_needed()
 
-    assert len(runtime.incoming_rxids) < CartridgeHostRuntime.ROUTING_TABLE_HARD_CAP, (
+    assert len(runtime.incoming_rxids) < CartridgeHost.ROUTING_TABLE_HARD_CAP, (
         f"Post-GC table size {len(runtime.incoming_rxids)} must stay strictly under "
-        f"the hard cap ({CartridgeHostRuntime.ROUTING_TABLE_HARD_CAP})."
+        f"the hard cap ({CartridgeHost.ROUTING_TABLE_HARD_CAP})."
     )
     assert runtime.routing_gc_runs_total == 1, (
         f"Exactly one GC pass should have fired; {runtime.routing_gc_runs_total} "
@@ -327,22 +327,22 @@ def test_988_gc_reduces_table_below_soft_watermark_in_one_pass():
     )
     expected_evicted = max(
         1,
-        int(pre_count * CartridgeHostRuntime.ROUTING_TABLE_GC_EVICTION_FRACTION),
+        int(pre_count * CartridgeHost.ROUTING_TABLE_GC_EVICTION_FRACTION),
     )
     assert runtime.routing_gc_evicted_total == expected_evicted, (
         f"GC pass evicted {runtime.routing_gc_evicted_total} entries; expected "
         f"{expected_evicted} (eviction fraction "
-        f"{CartridgeHostRuntime.ROUTING_TABLE_GC_EVICTION_FRACTION} of pre_count {pre_count})."
+        f"{CartridgeHost.ROUTING_TABLE_GC_EVICTION_FRACTION} of pre_count {pre_count})."
     )
 
 
 # TEST129: The GC drops the OLDEST entries by touch-sequence, not arbitrary keys; the post-GC keyset is exactly what the test computes should survive.
 def test_129_gc_evicts_oldest_entries_by_touch_sequence():
-    runtime = CartridgeHostRuntime()
-    pre_count = CartridgeHostRuntime.ROUTING_TABLE_SOFT_WATERMARK + 256
+    runtime = CartridgeHost()
+    pre_count = CartridgeHost.ROUTING_TABLE_SOFT_WATERMARK + 256
     eviction_count = max(
         1,
-        int(pre_count * CartridgeHostRuntime.ROUTING_TABLE_GC_EVICTION_FRACTION),
+        int(pre_count * CartridgeHost.ROUTING_TABLE_GC_EVICTION_FRACTION),
     )
 
     # Seed: key i has touched_at == i. Smallest i means oldest.
@@ -370,34 +370,34 @@ def test_129_gc_evicts_oldest_entries_by_touch_sequence():
 
 # TEST987: The secondary hard-cap pass kicks in if the table exceeds HARD_CAP — a single eviction-fraction pass is not enough to recover headroom.
 def test_987_gc_secondary_pass_enforces_hard_cap():
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     # Size the seed so a SINGLE eviction-fraction pass is NOT enough to
     # bring the table under the hard cap: pre >= hard_cap / (1 - fraction),
     # plus 256 headroom so a small fraction change doesn't accidentally let
     # the primary pass alone succeed.
-    one_minus_fraction = 1.0 - CartridgeHostRuntime.ROUTING_TABLE_GC_EVICTION_FRACTION
+    one_minus_fraction = 1.0 - CartridgeHost.ROUTING_TABLE_GC_EVICTION_FRACTION
     import math
     pre_count = (
-        math.ceil(CartridgeHostRuntime.ROUTING_TABLE_HARD_CAP / one_minus_fraction)
+        math.ceil(CartridgeHost.ROUTING_TABLE_HARD_CAP / one_minus_fraction)
         + 256
     )
     seed_incoming_rxids_for_test(runtime, pre_count)
-    assert len(runtime.incoming_rxids) >= CartridgeHostRuntime.ROUTING_TABLE_HARD_CAP, (
+    assert len(runtime.incoming_rxids) >= CartridgeHost.ROUTING_TABLE_HARD_CAP, (
         "Seeder must populate at or above the hard cap so the secondary pass "
         "actually fires."
     )
 
     runtime.gc_routing_tables_if_needed()
 
-    assert len(runtime.incoming_rxids) < CartridgeHostRuntime.ROUTING_TABLE_HARD_CAP, (
+    assert len(runtime.incoming_rxids) < CartridgeHost.ROUTING_TABLE_HARD_CAP, (
         f"Post-GC table size {len(runtime.incoming_rxids)} must be strictly under "
-        f"the hard cap ({CartridgeHostRuntime.ROUTING_TABLE_HARD_CAP})."
+        f"the hard cap ({CartridgeHost.ROUTING_TABLE_HARD_CAP})."
     )
     # The secondary pass uses the same evicted counter but does not
     # increment runs_total; verify the eviction count exceeds one full
     # eviction-fraction pass over the pre-count.
     single_pass_max = int(
-        pre_count * CartridgeHostRuntime.ROUTING_TABLE_GC_EVICTION_FRACTION
+        pre_count * CartridgeHost.ROUTING_TABLE_GC_EVICTION_FRACTION
     )
     assert runtime.routing_gc_evicted_total > single_pass_max, (
         f"Total evicted {runtime.routing_gc_evicted_total} should exceed single-pass "
@@ -414,7 +414,6 @@ def test_987_gc_secondary_pass_enforces_hard_cap():
 # Mirrors the reference installed_cartridge_record_from_manifest.
 def test_462_attached_cartridge_identity_from_manifest():
     from capdag.bifaci.host_runtime import _installed_cartridge_record_from_manifest
-    from capdag.bifaci.relay_switch import CartridgeLifecycle
     from tests.definitions import IDENTITY_CAP_JSON
 
     manifest = (
@@ -431,7 +430,6 @@ def test_462_attached_cartridge_identity_from_manifest():
     assert rec.registry_url is None
     assert rec.sha256, "sha256 taken over manifest bytes"
     # Attached ⇒ HELLO + identity verification already succeeded ⇒ operational.
-    assert rec.lifecycle == CartridgeLifecycle.OPERATIONAL
 
     # An unparseable manifest yields no record (honestly absent, not a
     # fabricated id) — the producer must surface the gap, not hide it.
@@ -442,7 +440,7 @@ def test_462_attached_cartridge_identity_from_manifest():
 # Protocol v4 (L6/L8/L11): CREDIT routing, terminal drain, protocol_stats()
 # =============================================================================
 #
-# These exercise CartridgeHostRuntime.route_continuation_frame /
+# These exercise CartridgeHost.route_continuation_frame /
 # record_response_terminal / protocol_stats — the pure routing-table
 # counterpart of the reference handle_relay_frame PATH C and
 # handle_cartridge_frame response-terminal bookkeeping (host_runtime.rs).
@@ -470,7 +468,7 @@ def test_route_continuation_frame_data_then_terminal_stays_alive_for_response():
     still flowing and its output CREDIT grants must keep routing through
     it. Only the response's own terminal (record_response_terminal) with
     the body already done releases the entry."""
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid, rid = MessageId.new_uuid(), MessageId.new_uuid()
     _seed_incoming(runtime, xid, rid, cartridge_idx=3)
 
@@ -497,7 +495,7 @@ def test_route_continuation_frame_response_first_race_releases_on_body_end():
     request body END arrives. record_response_terminal must not release the
     entry yet (the body is still open); the body END that follows must
     release it immediately."""
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid, rid = MessageId.new_uuid(), MessageId.new_uuid()
     _seed_incoming(runtime, xid, rid, cartridge_idx=1)
 
@@ -520,7 +518,7 @@ def test_route_continuation_frame_self_loop_peer_response_after_body_done():
     peer's RESPONSE and must route via outgoing_rids, not incoming_rxids —
     and its terminal cleans up outgoing_rids, not the still-open incoming
     entry."""
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid, rid = MessageId.new_uuid(), MessageId.new_uuid()
     _seed_incoming(runtime, xid, rid, cartridge_idx=0)  # handler
     _seed_outgoing(runtime, rid, cartridge_idx=5)  # requester (self-loop)
@@ -548,7 +546,7 @@ def test_route_continuation_frame_credit_direction_selects_side():
     route: `response` credits the handler (incoming side) even for a
     self-loop key that also has an outgoing entry; `request` credits the
     requester (outgoing side)."""
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid, rid = MessageId.new_uuid(), MessageId.new_uuid()
     _seed_incoming(runtime, xid, rid, cartridge_idx=7)
     _seed_outgoing(runtime, rid, cartridge_idx=9)
@@ -567,7 +565,7 @@ def test_route_continuation_frame_credit_direction_selects_side():
 def test_route_continuation_frame_credit_without_direction_is_counted_drop():
     """A CREDIT frame with no direction cannot be routed (v4 requires
     credit_dir) — it is a counted no_route drop, never a silent loss."""
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid, rid = MessageId.new_uuid(), MessageId.new_uuid()
     _seed_incoming(runtime, xid, rid, cartridge_idx=2)
 
@@ -580,7 +578,7 @@ def test_route_continuation_frame_credit_without_direction_is_counted_drop():
 def test_route_continuation_frame_no_route_is_counted_drop():
     """A continuation frame with no routing entry in either table (already
     cleaned up) is a counted no_route drop."""
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid, rid = MessageId.new_uuid(), MessageId.new_uuid()
 
     before = runtime.drops.get(DropReason.NO_ROUTE)
@@ -593,7 +591,7 @@ def test_death_cleanup_helper_clears_v4_terminal_markers():
     """remove_incoming_rxid — the death/cancellation cleanup helper — clears
     incoming_body_done / incoming_response_done alongside incoming_rxids, so
     a dying cartridge's markers never outlive the entry."""
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid, rid = MessageId.new_uuid(), MessageId.new_uuid()
     key = (xid, rid)
     _seed_incoming(runtime, xid, rid, cartridge_idx=4)
@@ -610,7 +608,7 @@ def test_death_cleanup_helper_clears_v4_terminal_markers():
 def test_protocol_stats_reflects_tables_drops_and_gc_totals():
     """protocol_stats() reports the drop-counter snapshot, the live
     routing-table sizes, and the GC totals — the L8 observability contract."""
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid, rid = MessageId.new_uuid(), MessageId.new_uuid()
     _seed_incoming(runtime, xid, rid, cartridge_idx=0)
     _seed_outgoing(runtime, MessageId.new_uuid(), cartridge_idx=1)
@@ -629,24 +627,12 @@ def test_protocol_stats_reflects_tables_drops_and_gc_totals():
     assert stats.routing_gc_evicted_total == 10
 
 
-def test_set_static_inventory_records_stores_records():
-    """set_static_inventory_records replaces the stored list wholesale (the
-    caller supplies the full desired set on each call, like the CartridgeHost
-    counterpart)."""
-    runtime = CartridgeHostRuntime()
-    assert runtime.static_inventory_records == []
-    runtime.set_static_inventory_records(["a", "b"])
-    assert runtime.static_inventory_records == ["a", "b"]
-    runtime.set_static_inventory_records([])
-    assert runtime.static_inventory_records == []
-
-
 # TEST8116: the terminal-release ring discriminates and stays bounded —
 # released rids classify as benign-straggler material, unknown rids do not,
 # duplicates collapse, and eviction past the cap ages a rid back out.
 # (Mirrors Rust host_runtime TEST8116.)
 def test_8116_released_rid_ring_discriminates_dedupes_and_ages_out():
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     rid = MessageId(7)
 
     assert not runtime.recently_released_rid(rid), "nothing released yet"
@@ -658,12 +644,12 @@ def test_8116_released_rid_ring_discriminates_dedupes_and_ages_out():
     assert not runtime.recently_released_rid(MessageId(9999)), \
         "a rid never released here is a genuine anomaly"
 
-    for n in range(100, 100 + CartridgeHostRuntime.RECENT_RELEASED_RIDS_CAP):
+    for n in range(100, 100 + CartridgeHost.RECENT_RELEASED_RIDS_CAP):
         runtime.note_released_rid(MessageId(n))
     assert not runtime.recently_released_rid(rid), \
         "eviction past RECENT_RELEASED_RIDS_CAP ends benign-straggler classification"
     assert len(runtime.recent_released_rids) == \
-        CartridgeHostRuntime.RECENT_RELEASED_RIDS_CAP, "the ring is bounded"
+        CartridgeHost.RECENT_RELEASED_RIDS_CAP, "the ring is bounded"
 
 
 # TEST8117: an unroutable continuation from the relay is classified by the
@@ -672,7 +658,7 @@ def test_8116_released_rid_ring_discriminates_dedupes_and_ages_out():
 # genuine no_route DROP. Both are counted (L8), never silent, never
 # conflated. (Mirrors Rust host_runtime TEST8117.)
 def test_8117_unroutable_continuation_classified_by_release_ring():
-    runtime = CartridgeHostRuntime()
+    runtime = CartridgeHost()
     xid = MessageId(4)
 
     # Unknown rid: no routing entry, nothing released → no_route.

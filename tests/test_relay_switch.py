@@ -1,7 +1,9 @@
 """Tests for RelaySwitch — TEST426-TEST435, TEST7025/7035-7038/7085/7091/7093"""
 
+import dataclasses
 import itertools
 import json
+import queue
 import socket
 import threading
 import time
@@ -11,8 +13,11 @@ import pytest
 
 from capdag.bifaci.frame import AttributionClass, CancelReason, CreditDirection, DEFAULT_INITIAL_CREDIT, DropReason, Frame, FrameType, Limits, MessageId, compute_checksum
 from capdag.bifaci.io import CborError
-from capdag.bifaci.io import FrameReader, FrameWriter
+from capdag.bifaci.io import FrameReader, FrameWriter, identity_probe_frames
+from capdag.bifaci.host_view import HostClock
 from capdag.bifaci.relay_switch import (
+    CartridgeAttachmentError,
+    CartridgeAttachmentErrorKind,
     RelaySwitch,
     SocketPair,
     InvalidRequestError,
@@ -42,10 +47,11 @@ CAP_GENERIC = "cap:echo"
 def _master_for(switch, cap_urn: str, preferred_cap=None):
     """The master a call for ``cap_urn`` is routed through, or None when no
     attached cartridge serves it."""
-    route = switch._find_route_for_cap(
-        CapUrn.from_string(cap_urn),
-        None if preferred_cap is None else CapUrn.from_string(preferred_cap),
-    )
+    with switch._lock:
+        route = switch._find_route_for_cap(
+            CapUrn.from_string(cap_urn),
+            None if preferred_cap is None else CapUrn.from_string(preferred_cap),
+        )
     return None if route is None else route.master_idx
 
 
@@ -96,7 +102,7 @@ def make_manifest(*caps: str) -> dict:
     ]
     cartridge_id = f"test-cartridge-{next(_make_manifest_counter)}"
     return {
-        "installed_cartridges": [
+        "discovered": True, "installed_cartridges": [
             {
                 "registry_url": None,
                 "channel": "release",
@@ -126,6 +132,38 @@ def expect_policy(reader: FrameReader) -> None:
     assert policy is not None and policy.frame_type == FrameType.POLICY, "the frame after RelayNotify must be the switch's policy"
 
 
+def _joined(pairs, policy, **clock) -> RelaySwitch:
+    """A switch whose every host is ready: joining itself waits for no answer."""
+    switch = RelaySwitch(pairs, policy, **clock)
+    for idx in range(len(pairs)):
+        _await_ready(switch, idx)
+    return switch
+
+
+def _joins(switch: RelaySwitch, pair: SocketPair) -> int:
+    """``add_master``, waiting until the host is ready."""
+    idx = switch.add_master(pair)
+    _await_ready(switch, idx)
+    return idx
+
+
+def _waiting_reason(switch: RelaySwitch, idx: int):
+    """Why a host is not ready; ``None`` when it is."""
+    with switch._lock:
+        return switch._masters[idx].waiting_reason()
+
+
+def _eventually(holds, what="it never came to hold", within=5.0):
+    deadline = time.monotonic() + within
+    while not holds():
+        assert time.monotonic() < deadline, what() if callable(what) else what
+        time.sleep(0.002)
+
+
+def _await_ready(switch: RelaySwitch, idx: int) -> None:
+    _eventually(lambda: _waiting_reason(switch, idx) is None, lambda: f"host {idx} is not ready: {_waiting_reason(switch, idx)}")
+
+
 def complete_identity_verification(reader: FrameReader, writer: FrameWriter) -> None:
     expect_policy(reader)
     req = reader.read()
@@ -148,29 +186,23 @@ def complete_identity_verification(reader: FrameReader, writer: FrameWriter) -> 
 
     response_stream_id = stream_start.stream_id or "identity-verify"
     payload = chunk.payload or b""
-    writer.write(Frame.stream_start(req.id, response_stream_id, "media:"))
-    writer.write(
-        Frame.chunk(
-            req.id,
-            response_stream_id,
-            0,
-            payload,
-            0,
-            compute_checksum(payload),
-        )
-    )
-    writer.write(Frame.stream_end(req.id, response_stream_id, 1))
-    writer.write(Frame.end(req.id, None))
+    for frame in (
+        Frame.stream_start(req.id, response_stream_id, "media:"),
+        Frame.chunk(req.id, response_stream_id, 0, payload, 0, compute_checksum(payload)),
+        Frame.stream_end(req.id, response_stream_id, 1),
+        Frame.end(req.id, None),
+    ):
+        frame.routing_id = req.routing_id
+        writer.write(frame)
 
 
 _build_switch_counter = itertools.count(1)
 
 
 def _build_switch_with_n_masters(n: int) -> RelaySwitch:
-    """Build a RelaySwitch over ``n`` connected, healthy masters.
+    """Build a RelaySwitch over ``n`` connected masters, each ready.
 
-    Each master sends a RelayNotify and completes identity verification so
-    its slot goes healthy.
+    Each master sends a RelayNotify and answers the switch's question.
     """
     pairs = []
     dones = []
@@ -189,6 +221,9 @@ def _build_switch_with_n_masters(n: int) -> RelaySwitch:
             send_notify(writer, make_manifest(*cps), Limits.default())
             dn.set()
             complete_identity_verification(reader, writer)
+            # A host that has answered stays connected.
+            while reader.read() is not None:
+                pass
 
         threading.Thread(target=slave_thread, daemon=True).start()
         pairs.append(SocketPair(
@@ -200,7 +235,7 @@ def _build_switch_with_n_masters(n: int) -> RelaySwitch:
     for done in dones:
         done.wait(timeout=2)
 
-    return RelaySwitch(pairs, _FULL_POLICY)
+    return _joined(pairs, _FULL_POLICY)
 
 
 # TEST7199: Every RelayNotify carries all four limits as positive integers: a master whose first RelayNotify says max_chunk 0 is not taken (the switch fails naming max_chunk), and a later RelayNotify missing initial_credit is a protocol error naming it, leaving the limits the master last announced.
@@ -208,7 +243,7 @@ def test_7199_relay_notify_limits_required_every_time():
     def notify_with(change):
         limits = Limits.default()
         frame = Frame.relay_notify(
-            json.dumps({"installed_cartridges": []}).encode(),
+            json.dumps({"discovered": True, "installed_cartridges": []}).encode(),
             limits.max_frame,
             limits.max_chunk,
             limits.max_reorder_buffer,
@@ -230,30 +265,31 @@ def test_7199_relay_notify_limits_required_every_time():
 
     engine_read, slave_write = socket.socketpair()
     slave_read, engine_write = socket.socketpair()
-    sent = threading.Event()
+    sent, joined, mended = threading.Event(), threading.Event(), threading.Event()
 
     def broken_update():
         reader = FrameReader(slave_read.makefile('rb'))
         writer = FrameWriter(slave_write.makefile('wb'))
         writer.write(notify_with(lambda m: None))
         expect_policy(reader)
+        joined.wait(timeout=5)
         writer.write(notify_with(lambda m: m.pop("initial_credit")))
         sent.set()
+        mended.wait(timeout=5)
+        writer.write(notify_with(lambda m: None))
 
     threading.Thread(target=broken_update, daemon=True).start()
-    switch = RelaySwitch([SocketPair(id="m0", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
+    switch = _joined([SocketPair(id="m0", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
     announced = switch.limits()
+    joined.set()
     assert sent.wait(timeout=5)
-    switch.start_background_pump()
-    deadline = time.monotonic() + 5
-    while switch._masters[0].healthy and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert not switch._masters[0].healthy, "a RelayNotify missing initial_credit ends the master"
-    assert "initial_credit" in (switch._masters[0].last_error or ""), switch._masters[0].last_error
+    _eventually(lambda: "initial_credit" in (_waiting_reason(switch, 0) or ""), "its host is not ready until it announces again")
     kept = switch.limits()
     assert (kept.max_frame, kept.max_chunk, kept.initial_credit) == (
         announced.max_frame, announced.max_chunk, announced.initial_credit
     ), "the limits last announced are kept"
+    mended.set()
+    _await_ready(switch, 0)
 
 
 # TEST7420: one master holding two distinct cartridges that serve one cap:
@@ -287,7 +323,7 @@ def test_7420_two_cartridges_on_one_master_serve_one_cap_and_each_call_is_addres
         }
 
     first_sha = "a" * 64
-    roster = {"installed_cartridges": [
+    roster = {"discovered": True, "installed_cartridges": [
         cartridge("stamper-a", first_sha, 1),
         cartridge("stamper-b", "b" * 64, 8),
     ]}
@@ -313,7 +349,7 @@ def test_7420_two_cartridges_on_one_master_serve_one_cap_and_each_call_is_addres
 
     threading.Thread(target=slave_thread, daemon=True).start()
 
-    switch = RelaySwitch([SocketPair(id="host", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
+    switch = _joined([SocketPair(id="host", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
 
     switch.send_to_master(Frame.req(MessageId.new_uuid(), served, b"", "application/cbor"))
     first = reqs.get(timeout=5)
@@ -341,100 +377,51 @@ def test_7420_two_cartridges_on_one_master_serve_one_cap_and_each_call_is_addres
     assert reqs.empty(), "no second call reaches the master while the chosen cartridge's permit is held"
 
 
-# TEST7424: whether a host is ready, and which of its cartridges is checked
-# next. The first attached one is, in attach order, past those the host refused
-# (a twin of one identity among them); one that did not pass is not attached,
-# and the next is checked. The host is ready with the first that passes, and
-# with none left to check; it is not when it answered no check.
-def test_7424_a_host_is_checked_by_its_attached_cartridges_in_turn():
-    from capdag.bifaci.cartridge_address import Checked, HostReadiness, host_readiness
-    from capdag.bifaci.relay_switch import (
-        CartridgeAttachmentError,
-        CartridgeAttachmentErrorKind,
-        InstalledCartridgeRecord,
-        _FailedChecks,
-    )
-
-    def record(cartridge_id, sha, refused=None):
-        return InstalledCartridgeRecord(
-            registry_url=None,
-            id=cartridge_id,
-            channel="release",
-            version="1.0.0",
-            sha256=sha,
-            cap_groups=[],
-            attachment_error=None if refused is None else CartridgeAttachmentError(
-                kind=refused, message=f"{cartridge_id} is refused", detected_at_unix_seconds=0,
-            ),
-        )
-
-    twin = record("twin", "a" * 64, CartridgeAttachmentErrorKind.DUPLICATE)
-    first = record("first", "b" * 64)
-    second = record("second", "c" * 64)
-
-    host = [twin, twin, first, second]
-    assert host_readiness(host, []) == CartridgeAddress.of(first), "the first attached, past the refused twins"
-    assert host_readiness([second, first], []) == CartridgeAddress.of(second), "attach order decides"
-    assert host_readiness(host, [Checked.PASSED]) is HostReadiness.READY, "one that passes is enough"
-    assert host_readiness([twin, twin], []) is HostReadiness.READY, "nothing attached is not checked"
-
-    failed = _FailedChecks()
-    for outcome in (Checked.FAILED, Checked.SILENT):
-        failed.add(CartridgeAddress.of(first), "it answered wrongly")
-        failed.mark(host)
-        assert host_readiness(host, [outcome]) == CartridgeAddress.of(second), "the next, whatever the first came to"
-    assert first.attachment_error.message == "it answered wrongly"
-    assert twin.attachment_error.message == "twin is refused", "the host's own reason stands"
-    failed.add(CartridgeAddress.of(second), "it answered wrongly too")
-    failed.mark(host)
-    assert host_readiness(host, [Checked.SILENT, Checked.FAILED]) is HostReadiness.READY, "none is left"
-    assert host_readiness(host, [Checked.SILENT, Checked.SILENT]) is HostReadiness.UNANSWERED
-
-    again = [record("first", "b" * 64)]
-    failed.mark(again)
-    assert again[0].attachment_error is not None, "it stays failed while its host lists it"
-    back = [record("second", "c" * 64)]
-    failed.mark(back)
-    assert back[0].attachment_error is None, "one that was removed and comes back is checked anew"
-
-
 def _own_cap(cartridge_id):
     return f'cap:in="media:void";test-{cartridge_id};out="media:void"'
 
 
-def _host_of(ids, runs, joins_with, slot="host"):
-    """A connected host holding the cartridges ``ids``, in this attach order,
-    each serving identity and a cap of its own name. It answers an identity
-    probe with an echo for the cartridges of ``runs`` and with the ERR of a
-    broken one for the others, and goes on listing every one as attached. It
-    says what it holds as it joins (``joins_with``) or right after. Returns its
-    socket pair and the list of the ids it was asked for."""
-    from capdag.bifaci.cartridge_address import TARGET_CARTRIDGE_META
+ECHO, SILENT = "echo", "silent"
 
-    engine_read, slave_write = socket.socketpair()
-    slave_read, engine_write = socket.socketpair()
-    asked = []
-    rows = []
-    for number, cartridge_id in enumerate(ids):
-        caps = [CAP_IDENTITY, _own_cap(cartridge_id)]
-        rows.append({
-            "registry_url": None,
-            "channel": "release",
-            "id": cartridge_id,
-            "version": "1.0.0",
-            "sha256": f"{number:064x}",
-            "runtime_stats": {"running": True, "pools": _test_pool_states_json(caps)},
-            "cap_groups": [{"name": "test", "adapter_urns": [], "caps": [
-                {"urn": urn, "title": "test", "aliases": ["test"], "args": []} for urn in caps
-            ]}],
-        })
 
-    def host():
-        reader = FrameReader(slave_read.makefile("rb"))
-        writer = FrameWriter(slave_write.makefile("wb"))
-        if not joins_with:
-            send_notify(writer, {"installed_cartridges": []}, Limits.default())
-        send_notify(writer, {"installed_cartridges": rows}, Limits.default())
+class _ScriptedHost:
+    """A connected host a test plays, holding the cartridges ``ids``, in this
+    attach order, each serving identity and a cap of its own name. ``answers``
+    says how it answers a question put through each: an echo, silence, or an ERR
+    of that code. It attaches every one as it joins (``joins_with``), or nothing
+    until :meth:`announce`; ``first`` is announced in place of either, as it is.
+    ``asked`` gives the cartridges asked, in order."""
+
+    def __init__(self, ids, answers, joins_with, slot="host", first=None):
+        engine_read, self._write = socket.socketpair()
+        self._read, engine_write = socket.socketpair()
+        self.pair = SocketPair(id=slot, read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))
+        self._kept = (engine_read, engine_write)
+        self.asked = queue.Queue()
+        self._lock = threading.Lock()
+        self._writer = FrameWriter(self._write.makefile("wb"))
+        self.rows = []
+        for number, cartridge_id in enumerate(ids):
+            caps = [CAP_IDENTITY, _own_cap(cartridge_id)]
+            self.rows.append({
+                "registry_url": None,
+                "channel": "release",
+                "id": cartridge_id,
+                "version": "1.0.0",
+                "sha256": f"{number:064x}",
+                "runtime_stats": {"running": True, "pools": _test_pool_states_json(caps)},
+                "cap_groups": [{"name": "test", "adapter_urns": [], "caps": [
+                    {"urn": urn, "title": "test", "aliases": ["test"], "args": []} for urn in caps
+                ]}],
+            })
+        if first is None:
+            self.announce(self.rows if joins_with else [])
+        else:
+            send_notify(self._writer, first, Limits.default())
+        threading.Thread(target=self._play, args=(answers,), daemon=True).start()
+
+    def _play(self, answers):
+        reader = FrameReader(self._read.makefile("rb"))
         call, nonce = None, bytearray()
         while (frame := reader.read()) is not None:
             if frame.frame_type == FrameType.REQ:
@@ -443,66 +430,190 @@ def _host_of(ids, runs, joins_with, slot="host"):
                 nonce.extend(frame.payload)
             elif frame.frame_type == FrameType.END:
                 cartridge_id = CartridgeAddress.from_meta(call.meta[TARGET_CARTRIDGE_META]).id
-                asked.append(cartridge_id)
-                if cartridge_id in runs:
-                    said = bytes(nonce)
-                    answer = [
-                        Frame.stream_start(call.id, "echo", "media:"),
-                        Frame.chunk(call.id, "echo", 0, said, 0, compute_checksum(said)),
-                        Frame.stream_end(call.id, "echo", 1),
-                        Frame.end(call.id, None),
-                    ]
-                else:
-                    answer = [Frame.err(call.id, "BROKEN", AttributionClass.ENVIRONMENT, f"{cartridge_id} is broken")]
-                for reply in answer:
-                    reply.routing_id = call.routing_id
-                    writer.write(reply)
+                self.asked.put(cartridge_id)
+                self.answer(call, bytes(nonce), answers[cartridge_id], f"{cartridge_id} is broken")
 
-    threading.Thread(target=host, daemon=True).start()
-    return SocketPair(id=slot, read=engine_read.makefile("rb"), write=engine_write.makefile("wb")), asked
+    def answer(self, call, nonce, how, why):
+        if how == SILENT:
+            return
+        if how == ECHO:
+            frames = [
+                Frame.stream_start(call.id, "echo", "media:"),
+                Frame.chunk(call.id, "echo", 0, nonce, 0, compute_checksum(nonce)),
+                Frame.stream_end(call.id, "echo", 1),
+                Frame.end(call.id, None),
+            ]
+        else:
+            frames = [Frame.err(call.id, how, AttributionClass.ENVIRONMENT, why)]
+        with self._lock:
+            for frame in frames:
+                frame.routing_id = call.routing_id
+                self._writer.write(frame)
+
+    def announce(self, rows, **payload):
+        with self._lock:
+            send_notify(self._writer, {"discovered": True, "installed_cartridges": rows, **payload}, Limits.default())
+
+    def refused(self, cartridge_id, why):
+        """The cartridge as the host announces it once it refuses it."""
+        [row] = [dict(row) for row in self.rows if row["id"] == cartridge_id]
+        del row["cap_groups"]
+        row["declared_caps"] = [CAP_IDENTITY, _own_cap(cartridge_id)]
+        row["attachment_error"] = {"kind": "identity_rejected", "message": why, "detected_at_unix_seconds": 7}
+        return row
 
 
-def _switch_with_a_host():
+#: A clock on which a test sees what takes a person's host seconds.
+QUICK = HostClock(ask_next=0.15, silence=5.0)
+
+
+def _switch_with_a_host(clock=HostClock()):
     """A switch is made with a host; this one runs, and is not what is tested."""
-    pair, _ = _host_of(["base"], runs={"base"}, joins_with=True, slot="base")
-    return RelaySwitch([pair], _FULL_POLICY)
+    base = _ScriptedHost(["base"], {"base": ECHO}, joins_with=True, slot="base")
+    switch = _joined([base.pair], _FULL_POLICY, clock=clock)
+    switch.test_base = base
+    return switch
 
 
-# TEST25061: a cartridge that does not pass the check made of a host as it joins
-# does not keep the host's others from running: the next attached one is
-# checked, and the first that passes makes the host ready. Each that did not is
-# listed with its reason and never routed to.
-def test_25061_a_host_is_ready_with_the_first_of_its_cartridges_that_runs():
-    pair, asked = _host_of(["one", "two", "three", "four"], runs={"three", "four"}, joins_with=True)
+def _serves(switch, cartridge_id) -> bool:
+    return _master_for(switch, _own_cap(cartridge_id)) is not None
+
+
+def _record_of(switch, cartridge_id):
+    [record] = [row for row in switch.installed_cartridges() if row.id == cartridge_id]
+    return record
+
+
+# TEST25061: a host whose first cartridge it refuses serves the others. The host
+# says what it refuses, and why, before it answers the question; that answer
+# proves the host, and the refused one's record stands as the host gave it: the
+# switch writes nothing of its own.
+def test_25061_a_host_that_refuses_the_cartridge_asked_serves_the_others():
+    host = _ScriptedHost(["one", "two"], {"one": "CARTRIDGE_REFUSED", "two": SILENT}, joins_with=False)
     switch = _switch_with_a_host()
-    host = switch.add_master(pair)
+    idx = switch.add_master(host.pair)
+    host.announce(host.rows)
+    assert host.asked.get(timeout=5) == "one", "the first attached one is asked"
 
-    assert switch._masters[host].healthy
-    assert asked == ["one", "two", "three"], "in attach order, until one passes"
-    rows = {row.id: row for row in switch.installed_cartridges()}
-    for broken in ("one", "two"):
-        assert f"{broken} is broken" in rows[broken].attachment_error.message
-        assert _master_for(switch, _own_cap(broken)) is None
-    for running in ("three", "four"):
-        assert rows[running].attachment_error is None
-        assert _master_for(switch, _own_cap(running)) == host
+    _eventually(lambda: _serves(switch, "two"), "a refusal of one cartridge is the host's answer")
+    assert host.asked.empty(), "one answer is enough"
+    assert _record_of(switch, "one").attachment_error is None, "until its host says otherwise, a cartridge is as its host gave it"
+
+    host.announce([host.refused("one", "it is broken"), host.rows[1]])
+    _eventually(lambda: not _serves(switch, "one"))
+    assert _record_of(switch, "one").attachment_error == CartridgeAttachmentError(
+        kind=CartridgeAttachmentErrorKind.IDENTITY_REJECTED, message="it is broken", detected_at_unix_seconds=7
+    )
+    assert len(_record_of(switch, "one").declared_caps) == 2
+    assert _serves(switch, "two")
+    assert _waiting_reason(switch, idx) is None
 
 
-# TEST25062: the same of a host whose cartridges come after it has joined,
-# checked at run time.
-def test_25062_a_running_host_is_ready_with_the_first_of_its_new_cartridges_that_runs():
-    pair, _ = _host_of(["one", "two"], runs={"two"}, joins_with=False)
+# TEST25062: what a host attaches after it joined with nothing is asked and
+# routed, and its last announcement is what is so: a cartridge it refused once,
+# as it was asked too, is routed as soon as it attaches it again.
+def test_25062_the_last_announcement_of_a_running_host_is_what_is_routed():
+    host = _ScriptedHost(["one", "two"], {"one": "CARTRIDGE_UNAVAILABLE", "two": ECHO}, joins_with=False)
     switch = _switch_with_a_host()
-    host = switch.add_master(pair)
-    switch.start_background_pump()
+    idx = _joins(switch, host.pair)
+    assert idx == 1, "beside the host the switch was made with"
+    assert host.asked.empty(), "a host with nothing attached is ready and is asked nothing"
 
-    deadline = time.monotonic() + 15
-    while _master_for(switch, _own_cap("two")) is None:
-        assert time.monotonic() < deadline, f"it is not ready: {switch._masters[host].last_error}"
-        time.sleep(0.02)
-    rows = {row.id: row for row in switch.installed_cartridges()}
-    assert "one is broken" in rows["one"].attachment_error.message
-    assert _master_for(switch, _own_cap("one")) is None
+    host.announce(host.rows)
+    _eventually(lambda: _serves(switch, "one") and _serves(switch, "two"))
+    host.announce([host.refused("one", "it is broken"), host.rows[1]])
+    _eventually(lambda: not _serves(switch, "one"))
+    assert _serves(switch, "two")
+    host.announce(host.rows)
+    _eventually(lambda: _serves(switch, "one"), "a refusal does not outlast the host's word")
+    assert host.asked.qsize() == 1, "a host that has answered is not asked again"
+
+
+# TEST7424: a host is asked by its attached cartridges in turn. One that is
+# silent holds nothing up past the interval: the next is asked as well, and what
+# it answers makes the host ready.
+def test_7424_a_host_is_asked_by_its_attached_cartridges_in_turn():
+    host = _ScriptedHost(["hangs", "runs", "last"], {"hangs": SILENT, "runs": ECHO, "last": ECHO}, joins_with=True)
+    switch = _switch_with_a_host(QUICK)
+    idx = switch.add_master(host.pair)  # joining waits for no answer
+    assert host.asked.get(timeout=5) == "hangs"
+    assert "has not answered yet" in _waiting_reason(switch, idx)
+    assert host.asked.get(timeout=5) == "runs"
+    _eventually(lambda: _serves(switch, "last"))
+    time.sleep(2 * QUICK.ask_next)
+    assert host.asked.empty(), "a host that has answered is asked no more"
+
+
+# TEST25150: a host whose every cartridge answers with an error that is not its
+# host's refusal of it is not ready, and says why for each; asked again later, it
+# is ready as soon as one answers.
+def test_25150_a_host_that_gives_no_answer_is_not_ready_says_why_and_is_asked_again():
+    host = _ScriptedHost(["one", "two"], {"one": "PROTOCOL_VIOLATION", "two": "CARTRIDGE_NOT_FOUND"}, joins_with=True)
+    switch = _switch_with_a_host(QUICK)
+    idx = switch.add_master(host.pair)
+    assert host.asked.get(timeout=5) == "one"
+    assert host.asked.get(timeout=5) == "two", "the next is asked at once when one gave no answer"
+
+    def says_why():
+        why = _waiting_reason(switch, idx) or ""
+        return (
+            "[PROTOCOL_VIOLATION] one is broken" in why
+            and "[CARTRIDGE_NOT_FOUND] two is broken" in why
+            and "has not answered yet" not in why
+        )
+
+    _eventually(says_why, lambda: f"every reason is said: {_waiting_reason(switch, idx)}")
+    assert not _serves(switch, "one")
+    assert _record_of(switch, "one").attachment_error is None, "the cartridge's record is its host's"
+    assert host.asked.get(timeout=5) == "one", "the questions begin again"
+
+
+# TEST25151: an answer that comes after the next was asked as well still counts.
+def test_25151_a_late_echo_counts():
+    host = _ScriptedHost(["slow", "hangs"], {"slow": SILENT, "hangs": SILENT}, joins_with=True)
+    switch = _switch_with_a_host(QUICK)
+    idx = switch.add_master(host.pair)
+    assert host.asked.get(timeout=5) == "slow"
+    with switch._lock:
+        [question] = [q for q in switch._masters[idx].host.questions.values() if q.cartridge.id == "slow"]
+    assert host.asked.get(timeout=5) == "hangs"
+
+    xid, rid = question.key
+    call = Frame.req(rid, CAP_IDENTITY, b"", "application/cbor")
+    call.routing_id = xid
+    host.answer(call, identity_probe_frames(rid, xid)[2].payload, ECHO, "")
+    _await_ready(switch, idx)
+    assert _serves(switch, "hangs")
+
+
+# TEST25152: an announcement that cannot be read makes its host not ready, with
+# why, whether it is the first on the connection or a later one, and the next
+# that can be read makes it what it says.
+def test_25152_a_malformed_announcement_holds_until_a_well_formed_one():
+    host = _ScriptedHost(["one"], {"one": ECHO}, joins_with=False)
+    switch = _switch_with_a_host(QUICK)
+    idx = _joins(switch, host.pair)
+    host.announce(host.rows)
+    _eventually(lambda: _serves(switch, "one"))
+
+    for malformed, why in (
+        ({**host.refused("one", "why"), "cap_groups": []}, "carries both `attachment_error` and `cap_groups`"),
+        ({**host.rows[0], "declared_caps": []}, "is attached and carries `declared_caps`"),
+        ({**host.rows[0], "lifecycle": "operational"}, "carries a `lifecycle`"),
+    ):
+        host.announce([malformed])
+        _eventually(lambda: not _serves(switch, "one"))
+        assert why in _waiting_reason(switch, idx)
+        assert _record_of(switch, "one").attachment_error is None, "the inventory keeps what was last said"
+        host.announce(host.rows)
+        _eventually(lambda: _serves(switch, "one"))
+
+    # The first one on a connection: the host joins, not ready.
+    unreadable = _ScriptedHost([], {}, joins_with=False, slot="unreadable", first={"installed_cartridges": []})
+    idx = switch.add_master(unreadable.pair)
+    assert "discovered" in _waiting_reason(switch, idx)
+    unreadable.announce([])
+    _await_ready(switch, idx)
 
 
 # TEST426: Single master REQ/response routing
@@ -540,7 +651,7 @@ def test_426_single_master_req_response():
     done.wait(timeout=2)
 
     # Create RelaySwitch
-    switch = RelaySwitch([SocketPair(id="test-master-0", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
+    switch = _joined([SocketPair(id="test-master-0", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
 
     # Send REQ
     req = Frame.req(
@@ -615,7 +726,7 @@ def test_427_multi_master_cap_routing():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-1", read=engine_read1.makefile('rb'), write=engine_write1.makefile('wb')),
         SocketPair(id="test-master-2", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
@@ -693,7 +804,7 @@ def test_7193_peer_request_takes_no_admission_permit():
     threading.Thread(target=server_thread, daemon=True).start()
     threading.Thread(target=caller_thread, daemon=True).start()
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="server", read=engine_read0.makefile("rb"), write=engine_write0.makefile("wb")),
         SocketPair(id="caller", read=engine_read1.makefile("rb"), write=engine_write1.makefile("wb")),
     ], _FULL_POLICY)
@@ -740,7 +851,7 @@ def test_428_unknown_cap_returns_error():
 
     done.wait(timeout=2)
 
-    switch = RelaySwitch([SocketPair(id="test-master-3", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
+    switch = _joined([SocketPair(id="test-master-3", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
 
     # Send REQ for unknown cap
     req = Frame.req(
@@ -788,7 +899,7 @@ def test_429_find_master_for_cap():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-4", read=engine_read1.makefile('rb'), write=engine_write1.makefile('wb')),
         SocketPair(id="test-master-5", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
@@ -844,7 +955,7 @@ def test_437_preferred_cap_routes_to_generic():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-6", read=engine_read1.makefile('rb'), write=engine_write1.makefile('wb')),
         SocketPair(id="test-master-7", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
@@ -876,6 +987,8 @@ def test_7431_the_router_routes_parsed_caps_by_the_proved_choice():
                 {"urn": "not-a-cap", "title": "test", "aliases": ["test"], "args": []}
             )
             send_notify(writer, malformed, Limits.default())
+        while reader.read() is not None:  # a host that has answered stays connected
+            pass
 
     for index in range(2):
         engine_read, slave_write = socket.socketpair()
@@ -886,7 +999,7 @@ def test_7431_the_router_routes_parsed_caps_by_the_proved_choice():
         ready.append(done)
     for done in ready:
         done.wait(timeout=2)
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id=f"test-master-7431-{index}", read=read.makefile('rb'), write=write.makefile('wb'))
         for index, (read, write) in enumerate(sockets)
     ], _FULL_POLICY)
@@ -900,11 +1013,8 @@ def test_7431_the_router_routes_parsed_caps_by_the_proved_choice():
         switch._acquire_cap_admission(shared, "not-a-cap")
 
     malformed_now.set()
-    deadline = time.time() + 5
-    while time.time() < deadline and switch._masters[0].healthy:
-        time.sleep(0.02)
-    assert not switch._masters[0].healthy, "the master is unhealthy"
-    assert "advertises 'not-a-cap', which is no cap URN" in switch._masters[0].last_error
+    _eventually(lambda: _waiting_reason(switch, 0) is not None, "the host is not ready")
+    assert "advertises 'not-a-cap', which is no cap URN" in _waiting_reason(switch, 0)
     assert _master_for(switch, shared) == 1, "the malformed master is routed to no more"
 
 
@@ -937,7 +1047,7 @@ def test_438_preferred_cap_falls_back_when_not_comparable():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-8", read=engine_read1.makefile('rb'), write=engine_write1.makefile('wb')),
         SocketPair(id="test-master-9", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
@@ -977,7 +1087,7 @@ def test_439_generic_candidate_can_dispatch_specific_request():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-10", read=engine_read1.makefile('rb'), write=engine_write1.makefile('wb')),
         SocketPair(id="test-master-11", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
@@ -1047,7 +1157,7 @@ def test_430_tie_breaking_same_cap_multiple_masters():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-12", read=engine_read1.makefile('rb'), write=engine_write1.makefile('wb')),
         SocketPair(id="test-master-13", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
@@ -1107,7 +1217,7 @@ def test_431_continuation_frame_routing():
 
     done.wait(timeout=2)
 
-    switch = RelaySwitch([SocketPair(id="test-master-14", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
+    switch = _joined([SocketPair(id="test-master-14", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
 
     req_id = MessageId(1)
 
@@ -1178,7 +1288,7 @@ def test_433_capability_aggregation_deduplicates():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-15", read=engine_read1.makefile('rb'), write=engine_write1.makefile('wb')),
         SocketPair(id="test-master-16", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
@@ -1241,7 +1351,7 @@ def test_434_limits_negotiation_minimum():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-17", read=engine_read1.makefile('rb'), write=engine_write1.makefile('wb')),
         SocketPair(id="test-master-18", read=engine_read2.makefile('rb'), write=engine_write2.makefile('wb')),
     ], _FULL_POLICY)
@@ -1284,7 +1394,7 @@ def test_435_urn_matching_exact_and_accepts():
 
     done.wait(timeout=2)
 
-    switch = RelaySwitch([SocketPair(id="test-master-19", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
+    switch = _joined([SocketPair(id="test-master-19", read=engine_read.makefile('rb'), write=engine_write.makefile('wb'))], _FULL_POLICY)
 
     # Exact match should work
     req1 = Frame.req(MessageId(1), registered_cap, bytes(), "text/plain")
@@ -1319,39 +1429,21 @@ def test_487_relay_switch_identity_verification_succeeds():
 
     threading.Thread(target=slave_thread, daemon=True).start()
 
-    switch = RelaySwitch([SocketPair(id="test-master-20", read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))], _FULL_POLICY)
+    switch = _joined([SocketPair(id="test-master-20", read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))], _FULL_POLICY)
     assert _master_for(switch, 'cap:in="media:void";test;out="media:void"') == 0
 
 
-# TEST488: a host whose only cartridge fails its identity check joins with
-# nothing attached: the cartridge is listed with why, and its cap is not
-# routed.
+# TEST488: a host that gives no answer but a broken cartridge's own error joins
+# and is not ready: nothing of it is routed, and its record stands as the host
+# gave it.
 def test_488_relay_switch_identity_verification_fails():
-    engine_read, slave_write = socket.socketpair()
-    slave_read, engine_write = socket.socketpair()
-
-    def slave_thread():
-        reader = FrameReader(slave_read.makefile("rb"))
-        writer = FrameWriter(slave_write.makefile("wb"))
-        send_notify(writer, make_manifest('cap:in="media:void";test;out="media:void"'), Limits.default())
-        expect_policy(reader)
-        req = reader.read()
-        assert req is not None
-        assert req.frame_type == FrameType.REQ
-        assert req.cap == CAP_IDENTITY
-        writer.write(Frame.err(req.id, "BROKEN", AttributionClass.INTERNAL, "identity verification broken"))
-
-    threading.Thread(target=slave_thread, daemon=True).start()
-
-    switch = RelaySwitch([SocketPair(id="test-master-21", read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))], _FULL_POLICY)
-    assert switch._masters[0].healthy
-    [row] = switch.installed_cartridges()
-    assert row.attachment_error is not None
-    assert "identity verification broken" in row.attachment_error.message
-    assert _master_for(switch, 'cap:in="media:void";test;out="media:void"') is None
+    host = _ScriptedHost(["broken"], {"broken": "BROKEN"}, joins_with=True)
+    switch = RelaySwitch([host.pair], _FULL_POLICY)  # a host joins whatever its cartridges answer
+    _eventually(lambda: "[BROKEN] broken is broken" in (_waiting_reason(switch, 0) or ""))
+    assert _record_of(switch, "broken").attachment_error is None
+    assert not _serves(switch, "broken"), "its cap is not routed"
 
 
-# TEST666: Preferred cap routing - routes to exact equivalent when multiple masters match
 def test_666_preferred_cap_routing():
     engine_read1, slave_write1 = socket.socketpair()
     slave_read1, engine_write1 = socket.socketpair()
@@ -1383,7 +1475,7 @@ def test_666_preferred_cap_routing():
     done1.wait(timeout=2)
     done2.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="test-master-22", read=engine_read1.makefile("rb"), write=engine_write1.makefile("wb")),
         SocketPair(id="test-master-23", read=engine_read2.makefile("rb"), write=engine_write2.makefile("wb")),
     ], _FULL_POLICY)
@@ -1422,12 +1514,12 @@ def test_133_reattach_by_id_preserves_slot_index():
     threading.Thread(target=slave1_thread, daemon=True).start()
     done1.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="xpc-service", read=engine_read.makefile("rb"), write=engine_write.makefile("wb")),
     ], _FULL_POLICY)
     assert len(switch._masters) == 1
     assert switch._masters[0].id == "xpc-service"
-    assert switch._masters[0].healthy is True
+    assert switch._masters[0].ready()
 
     # Simulate master death via the same code path the frame loop
     # uses on EOF. Bypassing the frame loop keeps the test focused
@@ -1436,7 +1528,7 @@ def test_133_reattach_by_id_preserves_slot_index():
     assert len(switch._masters) == 1, (
         "_handle_master_death must NOT remove the slot — reattach depends on it staying in place"
     )
-    assert switch._masters[0].healthy is False
+    assert not switch._masters[0].ready()
 
     # Reconnect: build a fresh slave + socket pair under the SAME id.
     engine_read2, slave_write2 = socket.socketpair()
@@ -1454,7 +1546,7 @@ def test_133_reattach_by_id_preserves_slot_index():
     threading.Thread(target=slave2_thread, daemon=True).start()
     done2.wait(timeout=2)
 
-    new_idx = switch.add_master(SocketPair(
+    new_idx = _joins(switch, SocketPair(
         id="xpc-service",
         read=engine_read2.makefile("rb"),
         write=engine_write2.makefile("wb"),
@@ -1465,7 +1557,7 @@ def test_133_reattach_by_id_preserves_slot_index():
     assert len(switch._masters) == 1, (
         "reattach MUST NOT grow the slot count — that was the zombie-slot bug"
     )
-    assert switch._masters[0].healthy is True
+    assert switch._masters[0].ready()
     assert switch._masters[0].id == "xpc-service", (
         "slot id MUST be preserved across reattach"
     )
@@ -1490,10 +1582,10 @@ def test_134_add_master_with_duplicate_healthy_id_errors():
     threading.Thread(target=slave_thread, daemon=True).start()
     done.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="xpc-service", read=engine_read.makefile("rb"), write=engine_write.makefile("wb")),
     ], _FULL_POLICY)
-    assert switch._masters[0].healthy is True
+    assert switch._masters[0].ready()
 
     # Try to add a second master with the same id while healthy.
     # The duplicate-id check fires BEFORE any I/O on the dummy
@@ -1505,7 +1597,7 @@ def test_134_add_master_with_duplicate_healthy_id_errors():
             read=dummy_a.makefile("rb"),
             write=dummy_b.makefile("wb"),
         ))
-    assert "already attached to a healthy slot" in str(exc_info.value)
+    assert "already attached to a ready slot" in str(exc_info.value)
     assert len(switch._masters) == 1, (
         "no slot should be created when the duplicate-id check fires"
     )
@@ -1537,7 +1629,7 @@ def test_1965_attach_decided_by_socket_liveness_not_health():
     threading.Thread(target=slave_thread, daemon=True).start()
     done.wait(timeout=2)
 
-    switch = RelaySwitch([
+    switch = _joined([
         SocketPair(id="xpc-service", read=engine_read.makefile("rb"), write=engine_write.makefile("wb")),
     ], _FULL_POLICY)
     assert switch.slot_accepts_attach("xpc-service") is False, (
@@ -1548,7 +1640,8 @@ def test_1965_attach_decided_by_socket_liveness_not_health():
     # Unhealthy but attached (the identity-probe-pending state): the
     # health flag alone must not open the slot.
     with switch._lock:
-        switch._masters[0].healthy = False
+        host = switch._masters[0].host
+        host.view = dataclasses.replace(host.view, heard=False)
     assert switch.slot_accepts_attach("xpc-service") is False, (
         "an unhealthy slot whose socket is still open is still attached"
     )
@@ -1557,9 +1650,10 @@ def test_1965_attach_decided_by_socket_liveness_not_health():
         switch.add_master(SocketPair(
             id="xpc-service", read=dummy_a.makefile("rb"), write=dummy_b.makefile("wb"),
         ))
-    assert "attached but unhealthy" in str(exc_info.value)
+    assert "connected but not ready" in str(exc_info.value)
     with switch._lock:
-        switch._masters[0].healthy = True
+        host = switch._masters[0].host
+        host.view = dataclasses.replace(host.view, heard=True)
 
     # The slave drops its socket: the reader exits, the slot detaches —
     # without the pump having to run.
@@ -1584,7 +1678,7 @@ def test_1965_attach_decided_by_socket_liveness_not_health():
 
     threading.Thread(target=slave2_thread, daemon=True).start()
     done2.wait(timeout=2)
-    idx = switch.add_master(SocketPair(
+    idx = _joins(switch, SocketPair(
         id="xpc-service", read=engine_read2.makefile("rb"), write=engine_write2.makefile("wb"),
     ))
     assert idx == 0
@@ -1690,7 +1784,7 @@ def test_132_add_master_dynamic():
     pair_a = wire_host(host_a)
     pair_a = SocketPair(id="test-master-0", read=pair_a.read, write=pair_a.write)
 
-    switch = RelaySwitch([pair_a], _FULL_POLICY)
+    switch = _joined([pair_a], _FULL_POLICY)
     with switch._lock:
         assert len(switch._masters) == 1
 
@@ -1700,7 +1794,7 @@ def test_132_add_master_dynamic():
     pair_b = wire_host(host_b)
     pair_b = SocketPair(id="test-master-1", read=pair_b.read, write=pair_b.write)
 
-    idx = switch.add_master(pair_b)
+    idx = _joins(switch, pair_b)
     assert idx == 1
     with switch._lock:
         assert len(switch._masters) == 2
@@ -1772,7 +1866,7 @@ def _deferred_identity_slave(slave_read, slave_write, caps, succeed: bool, start
     writer = FrameWriter(slave_write.makefile("wb"))
 
     # 1. Empty initial RelayNotify — construction skips the probe.
-    send_notify(writer, {"installed_cartridges": []}, Limits.default())
+    send_notify(writer, {"discovered": True, "installed_cartridges": []}, Limits.default())
 
     # 2. Populated RelayNotify — the empty→non-empty transition.
     group_caps = [
@@ -1780,7 +1874,7 @@ def _deferred_identity_slave(slave_read, slave_write, caps, succeed: bool, start
         for urn in caps
     ]
     populated = {
-        "installed_cartridges": [
+        "discovered": True, "installed_cartridges": [
             {
                 "registry_url": None,
                 "channel": "release",
@@ -1861,7 +1955,7 @@ def _build_deferred_switch(succeed: bool, starting: float = 0.0):
         daemon=True,
     ).start()
 
-    switch = RelaySwitch([SocketPair(
+    switch = _joined([SocketPair(
         id="deferred-master-0",
         read=engine_read.makefile("rb"),
         write=engine_write.makefile("wb"),
@@ -1870,27 +1964,16 @@ def _build_deferred_switch(succeed: bool, starting: float = 0.0):
     return switch
 
 
-# TEST0131: empty→non-empty transition must run a runtime identity probe; a
-# cartridge that fails it is not attached, says why, and its caps are excluded
-# from routing. Its host, which answers, is ready.
+# TEST0131: a host that joins with nothing attached and then attaches a cartridge
+# is asked before anything of it is routed; one that gives no answer is not
+# ready, and its caps are in no cap table.
 def test_0131_runtime_identity_probe_required_on_empty_to_nonempty_transition():
-    switch = _build_deferred_switch(succeed=False)
-
-    deadline = time.monotonic() + 15
-    failed = None
-    while failed is None and time.monotonic() < deadline:
-        with switch._lock:
-            rows = switch._masters[0].installed_cartridges
-            failed = rows[0].attachment_error if rows else None
-        time.sleep(0.02)
-    assert failed is not None, "the cartridge that failed the runtime identity probe is not attached"
-    assert "[BROKEN] test cartridge" in failed.message
-
-    # The unverified cartridge's caps must NOT be routable — checked via the
-    # dispatch path, never by string-comparing URNs.
-    assert _master_for(switch, DEFERRED_TEST_CAP) is None, (
-        "an unverified cartridge's caps must be excluded from routing"
-    )
+    host = _ScriptedHost(["late"], {"late": "BROKEN"}, joins_with=False)
+    switch = _joined([host.pair], _FULL_POLICY)
+    host.announce(host.rows)
+    assert host.asked.get(timeout=5) == "late"
+    _eventually(lambda: "[BROKEN] late is broken" in (_waiting_reason(switch, 0) or ""))
+    assert not _serves(switch, "late")
 
 
 # TEST0135: the SUCCESS path — a master that advertises caps after connecting
@@ -1910,7 +1993,7 @@ def test_0135_runtime_identity_probe_success_makes_caps_routable():
         "advertised cap must become routable"
     )
     with switch._lock:
-        assert switch._masters[0].healthy is True, (
+        assert switch._masters[0].ready(), (
             "master must be healthy after a successful runtime identity probe"
         )
 
@@ -1927,11 +2010,8 @@ def test_1715_an_identity_probe_waits_for_its_cartridge_to_start():
     while time.monotonic() < deadline:
         if _master_for(switch, DEFERRED_TEST_CAP) == 0:
             return
-        with switch._lock:
-            last_error = switch._masters[0].last_error if switch._masters else None
-        assert last_error is None or "pending" in last_error, (
-            f"the probe gave up on a cartridge that was starting: {last_error}"
-        )
+        why = _waiting_reason(switch, 0)
+        assert why is None or "has not answered yet" in why, f"the question was given up on a cartridge that was starting: {why}"
         time.sleep(0.05)
     raise AssertionError("the master's caps never became routable")
 
@@ -1948,7 +2028,7 @@ def test_1897_unhealthy_master_inventory_retained_but_not_routable():
         with switch._lock:
             if switch._masters:
                 m = switch._masters[0]
-                if (not m.healthy) and m.last_error is not None:
+                if not m.ready():
                     unhealthy = True
                     break
         time.sleep(0.05)
@@ -1973,11 +2053,11 @@ def test_1897_unhealthy_master_inventory_retained_but_not_routable():
 def test_7502_a_refused_copy_of_a_served_cartridge_stays_in_the_inventory():
     served = make_manifest(CAP_GENERIC)
     copied = dict(served["installed_cartridges"][0])
-    copied["cap_groups"] = []
+    del copied["cap_groups"]
     copied["attachment_error"] = {
         "kind": "duplicate", "message": "there are two of it", "detected_at_unix_seconds": 0,
     }
-    refused = {"installed_cartridges": [copied]}
+    refused = {"discovered": True, "installed_cartridges": [copied]}
 
     def slave(read, write, manifest):
         reader = FrameReader(read.makefile("rb"))
@@ -1985,8 +2065,8 @@ def test_7502_a_refused_copy_of_a_served_cartridge_stays_in_the_inventory():
         send_notify(writer, manifest, Limits.default())
         if manifest is served:
             complete_identity_verification(reader, writer)
-        else:
-            reader.read()
+        while reader.read() is not None:
+            pass
 
     # The host that refuses it is there first.
     sockets = []
@@ -1995,7 +2075,7 @@ def test_7502_a_refused_copy_of_a_served_cartridge_stays_in_the_inventory():
         slave_read, engine_write = socket.socketpair()
         threading.Thread(target=slave, args=(slave_read, slave_write, manifest), daemon=True).start()
         sockets.append(SocketPair(id=name, read=engine_read.makefile("rb"), write=engine_write.makefile("wb")))
-    switch = RelaySwitch(sockets, _FULL_POLICY)
+    switch = _joined(sockets, _FULL_POLICY)
 
     inventory = switch.installed_cartridges()
     assert len(inventory) == 2, "the refusal is not hidden behind the served one"
@@ -2026,7 +2106,7 @@ def test_1898_subscribe_capabilities_delivers_routable_set():
     done.wait(timeout=2)
 
     # Capabilities are rebuilt inside __init__ — before we subscribe.
-    switch = RelaySwitch([SocketPair(
+    switch = _joined([SocketPair(
         id="watch-master-0",
         read=engine_read.makefile("rb"),
         write=engine_write.makefile("wb"),
@@ -2061,69 +2141,17 @@ def test_1898_subscribe_capabilities_delivers_routable_set():
     )
 
 
-# TEST1904: a host added while the switch runs, whose only cartridge fails its
-# identity check, joins with nothing attached: the cartridge is listed with why,
-# its caps are not routed, and the host that was there is unaffected.
-def test_1904_add_master_joins_a_host_without_its_broken_cartridge():
-    # First master: a healthy, fully-verified slot.
-    g_engine_read, g_slave_write = socket.socketpair()
-    g_slave_read, g_engine_write = socket.socketpair()
-    g_done = threading.Event()
-
-    def good_slave():
-        reader = FrameReader(g_slave_read.makefile("rb"))
-        writer = FrameWriter(g_slave_write.makefile("wb"))
-        send_notify(writer, make_manifest(CAP_GENERIC), Limits.default())
-        g_done.set()
-        complete_identity_verification(reader, writer)
-
-    threading.Thread(target=good_slave, daemon=True).start()
-    g_done.wait(timeout=2)
-    switch = RelaySwitch([SocketPair(
-        id="good-master-0",
-        read=g_engine_read.makefile("rb"),
-        write=g_engine_write.makefile("wb"),
-    )], _FULL_POLICY)
-
-    # Second master: advertises non-empty caps but its identity handler is
-    # broken (replies ERR). add_master must NOT raise.
-    b_engine_read, b_slave_write = socket.socketpair()
-    b_slave_read, b_engine_write = socket.socketpair()
-    b_done = threading.Event()
-
-    def broken_slave():
-        reader = FrameReader(b_slave_read.makefile("rb"))
-        writer = FrameWriter(b_slave_write.makefile("wb"))
-        send_notify(writer, make_manifest(DEFERRED_TEST_CAP), Limits.default())
-        b_done.set()
-        expect_policy(reader)
-        req = reader.read()
-        assert req is not None and req.frame_type == FrameType.REQ
-        assert req.cap == CAP_IDENTITY
-        writer.write(Frame.err(req.id, "BROKEN", AttributionClass.INTERNAL, "identity verification broken"))
-
-    threading.Thread(target=broken_slave, daemon=True).start()
-    b_done.wait(timeout=2)
-
-    idx = switch.add_master(SocketPair(
-        id="broken-master-1",
-        read=b_engine_read.makefile("rb"),
-        write=b_engine_write.makefile("wb"),
-    ))
-    assert idx == 1, "add_master must still register the slot (not raise)"
-
-    with switch._lock:
-        broken = switch._masters[1]
-        assert broken.healthy, "the cartridge is at fault, not its host"
-        assert broken.last_error is None
-        [row] = broken.installed_cartridges
-        assert row.attachment_error is not None, "it is not attached"
-        assert "identity verification broken" in row.attachment_error.message
-
-    # The broken cartridge's caps must not be routable (dispatch path).
-    assert _master_for(switch, DEFERRED_TEST_CAP) is None
-    # The healthy master is unaffected.
-    assert _master_for(switch, CAP_GENERIC) == 0
+# TEST1904: a host added while the switch runs, whose only cartridge gives no
+# answer, joins and is not ready: nothing of it is routed, its cartridge stays in
+# the inventory as its host gave it, and the host that was there is unaffected.
+def test_1904_add_master_joins_a_host_that_gives_no_answer():
+    switch = _switch_with_a_host()
+    host = _ScriptedHost(["one"], {"one": "BROKEN"}, joins_with=True)
+    assert switch.add_master(host.pair) == 1, "add_master must still register the slot (not raise)"
+    _eventually(lambda: "[BROKEN] one is broken" in (_waiting_reason(switch, 1) or ""))
+    assert not _serves(switch, "one")
+    assert _record_of(switch, "one").attachment_error is None
+    assert _serves(switch, "base")
 
 
 # ============================================================
@@ -2303,7 +2331,8 @@ def test_7035_end_terminates_and_releases_all_state():
     # ...and zero state remains (L7), with the lifecycle recorded.
     stats = switch.protocol_stats()
     assert stats.requests.active == [], "no live entry after END"
-    assert stats.requests.terminated_by_kind.get("end") == 1
+    # Beside the question its host answered as it joined.
+    assert stats.requests.terminated_by_kind.get("end") == 2
     summary = stats.requests.recent_terminated[-1]
     assert summary.rid == rid.to_string()
     assert summary.frames_in == 1, "ingress recording captured the terminal frame"
@@ -2372,7 +2401,7 @@ def test_7037_cancel_cascades_to_children_and_cleans_all_state():
     threading.Thread(target=slave_thread, daemon=True).start()
     done.wait(timeout=2)
 
-    switch = RelaySwitch([SocketPair(
+    switch = _joined([SocketPair(
         id="cancel-cascade-master-0",
         read=engine_read.makefile("rb"),
         write=engine_write.makefile("wb"),
@@ -2474,7 +2503,7 @@ def test_7093_dead_consumer_cancels_upstream():
     threading.Thread(target=slave_thread, daemon=True).start()
     done.wait(timeout=2)
 
-    switch = RelaySwitch([SocketPair(
+    switch = _joined([SocketPair(
         id="dead-consumer-master-0",
         read=engine_read.makefile("rb"),
         write=engine_write.makefile("wb"),
@@ -2485,8 +2514,8 @@ def test_7093_dead_consumer_cancels_upstream():
         # calling its callback raises, exactly like a closed mpsc sender.
         raise RuntimeError("receiver gone")
 
+    dest_idx = _master_for(switch, cap)
     with switch._lock:
-        dest_idx = _master_for(switch, cap)
         assert dest_idx == 0
         xid = switch._next_xid_locked()
         rid = MessageId.new_uuid()
@@ -2531,7 +2560,7 @@ def test_7085_relay_notify_carries_host_protocol_stats():
     counters.record(DropReason.NO_ROUTE, FrameType.CREDIT)
 
     manifest = {
-        "installed_cartridges": [],
+        "discovered": True, "installed_cartridges": [],
         "host_protocol_stats": {
             "drops": counters.snapshot().to_dict(),
             "outgoing_rids": 3,
@@ -2542,7 +2571,7 @@ def test_7085_relay_notify_carries_host_protocol_stats():
             "routing_gc_evicted_total": 7,
         },
     }
-    _, _, host_stats = _parse_relay_notify_payload(json.dumps(manifest).encode("utf-8"))
+    host_stats = _parse_relay_notify_payload(json.dumps(manifest).encode("utf-8")).host_protocol_stats
     assert host_stats is not None, "host stats must survive the round trip"
     assert host_stats.drops.total == 2
     assert host_stats.drops.by_reason.get("no_route") == 2
@@ -2551,8 +2580,8 @@ def test_7085_relay_notify_carries_host_protocol_stats():
 
     # A payload WITHOUT stats (initial capability advertisement) still
     # parses — the field is a per-republish refresh, not a requirement.
-    bare = {"installed_cartridges": []}
-    _, _, bare_stats = _parse_relay_notify_payload(json.dumps(bare).encode("utf-8"))
+    bare = {"discovered": True, "installed_cartridges": []}
+    bare_stats = _parse_relay_notify_payload(json.dumps(bare).encode("utf-8")).host_protocol_stats
     assert bare_stats is None
 
 
@@ -2600,7 +2629,7 @@ def test_7091_switch_retains_host_protocol_stats_from_relay_notify():
     threading.Thread(target=slave_thread, daemon=True).start()
     done.wait(timeout=2)
 
-    switch = RelaySwitch([SocketPair(
+    switch = _joined([SocketPair(
         id="host-stats-master-0",
         read=engine_read.makefile("rb"),
         write=engine_write.makefile("wb"),

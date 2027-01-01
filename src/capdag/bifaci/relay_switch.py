@@ -31,16 +31,15 @@ import json
 import logging
 import threading
 import queue
-import time
-from typing import Any, Callable, Optional, List, Tuple, Dict
+from typing import Any, Callable, Optional, List, Set, Tuple, Dict
 from dataclasses import dataclass, field
 
 from capdag.bifaci.frame import (
     AttributionClass, CancelReason,
-    Frame, FrameType, Limits, MessageId, compute_checksum, DropReason,
+    Frame, FrameType, Limits, MessageId, DropReason,
     DEFAULT_MAX_FRAME, DEFAULT_MAX_CHUNK, DEFAULT_MAX_REORDER_BUFFER,
 )
-from capdag.bifaci.io import FrameReader, FrameWriter, CborError, HandshakeError, IdentityEcho, identity_probe_frames
+from capdag.bifaci.io import FrameReader, FrameWriter, HandshakeError, identity_probe_frames
 from capdag.bifaci.io import ProtocolError as FrameProtocolError
 from capdag.bifaci.request_state import (
     AdmissionController,
@@ -67,12 +66,9 @@ from capdag.bifaci.stats import (
 from capdag.bifaci.cartridge_address import (
     CartridgeAddress,
     TARGET_CARTRIDGE_META,
-    Checked,
-    HostReadiness,
-    has_attached,
-    host_readiness,
 )
-from capdag.bifaci.cartridge_start import IDENTITY_PROBE_TIMEOUT
+from capdag import _formal as model
+from capdag.bifaci.host_view import HostClock, HostQuestion, HostState, timer
 from capdag.standard.caps import CAP_IDENTITY
 from capdag.urn.cap_urn import CapUrn
 
@@ -256,38 +252,12 @@ class SocketPair:
     fills. The relay's ``add_master`` reattach-by-id contract uses it
     on subsequent reconnects to find the slot to reattach to —
     preserving slot indices across the death-and-reconnect cycle.
-    Re-adding the same id while the slot is still healthy is a
+    Re-adding the same id while the slot is still connected is a
     wiring bug and is rejected.
     """
     id: str
     read: object  # file-like object for reading
     write: object  # file-like object for writing
-
-
-class CartridgeLifecycle(str, Enum):
-    """Positive lifecycle phase of an installed cartridge.
-
-    Mutually exclusive with ``attachment_error``: when an attachment error
-    is present this field is irrelevant. When there is no attachment error, a
-    cartridge is dispatchable iff it has reached ``OPERATIONAL``. Mirrors the
-    reference ``CartridgeLifecycle`` (snake_case wire values).
-    """
-
-    #: Found on disk; not yet inspected. Safe default — never dispatchable.
-    DISCOVERED = "discovered"
-    #: Manifest/identity being read.
-    INSPECTING = "inspecting"
-    #: Registry/verifier round-trip in progress.
-    VERIFYING = "verifying"
-    #: Fully verified and dispatchable.
-    OPERATIONAL = "operational"
-
-    @staticmethod
-    def default() -> "CartridgeLifecycle":
-        """The safe sentinel: a freshly-constructed identity is
-        ``DISCOVERED``, never ``OPERATIONAL`` (which would falsely advertise
-        a cartridge as dispatchable)."""
-        return CartridgeLifecycle.DISCOVERED
 
 
 @dataclass
@@ -337,11 +307,14 @@ class InstalledCartridgeRecord:
     flat cap-urn snapshot is computed from these groups, never stored
     alongside them on the wire.
 
-    ``attachment_error`` is present when the cartridge failed attachment
-    (manifest, handshake, identity, …) and absent when attached and healthy.
-    ``lifecycle`` is the positive phase, mutually exclusive with
-    ``attachment_error``. ``runtime_stats`` carries live host-side stats.
-    These three mirror the reference ``InstalledCartridgeRecord`` wire shape.
+    ``attachment_error`` is why this cartridge may not be used, and absent
+    when it is attached and may be called. Held back, for want of its
+    registry's answer, is the kind ``registry_unverified``; every other kind is
+    a refusal. Such a record carries no ``cap_groups``; ``declared_caps`` are
+    the caps its host knows it declares, as URNs, which name the cartridge that
+    would have served and route nothing. An attached one carries no
+    ``declared_caps``. ``runtime_stats`` carries live host-side stats. These
+    mirror the reference ``InstalledCartridgeRecord`` wire shape.
     """
     registry_url: Optional[str]
     id: str
@@ -351,16 +324,7 @@ class InstalledCartridgeRecord:
     cap_groups: List[Any] = field(default_factory=list)
     attachment_error: Optional[CartridgeAttachmentError] = None
     runtime_stats: Optional[CartridgeRuntimeStats] = None
-    #: Defaults to ``DISCOVERED`` (the safe sentinel) so a producer that
-    #: forgets to set it never accidentally appears as ``OPERATIONAL``.
-    lifecycle: CartridgeLifecycle = field(default_factory=CartridgeLifecycle.default)
-
-    def effective_lifecycle(self) -> "CartridgeLifecycle":
-        """The lifecycle phase, defaulting to ``DISCOVERED`` when unset.
-        Callers SHOULD use this rather than reading ``lifecycle`` directly so
-        an unset field cannot be mistaken for ``OPERATIONAL``. Mirrors the Go
-        ``EffectiveLifecycle``."""
-        return self.lifecycle or CartridgeLifecycle.DISCOVERED
+    declared_caps: List[str] = field(default_factory=list)
 
     def cap_urns(self) -> List[str]:
         """Flat de-duplicated cap-URN view across this cartridge's
@@ -401,6 +365,8 @@ class MasterFrame:
     master_idx: int
     frame: Optional[Frame]
     error: Optional[Exception]
+    #: The connection of the slot it came on.
+    connection: int
 
 
 @dataclass
@@ -455,7 +421,7 @@ class RelaySwitch:
     Routes requests based on cap URN matching and tracks bidirectional request/response flows.
     """
 
-    def __init__(self, sockets: List[SocketPair], policy):
+    def __init__(self, sockets: List[SocketPair], policy, clock: HostClock = HostClock()):
         """Create a RelaySwitch from socket pairs.
 
         Each ``SocketPair`` carries an ``id`` that is the stable
@@ -465,8 +431,12 @@ class RelaySwitch:
         ids in the constructor list are a wiring bug and surface as
         a hard ``ProtocolError`` (without this guard the first
         reconnect would reattach to whichever slot is found first
-        by the linear scan, leaving the other stuck unhealthy
+        by the linear scan, leaving the other never ready
         forever — the exact bug class this contract closes).
+
+        Every host joins with the first RelayNotify it sends; joining waits
+        for no answer of its cartridges. A host's caps are routed once it has
+        answered (``subscribe_capabilities`` tells when).
 
         Args:
             sockets: List of socket pairs (one per master). Each
@@ -474,6 +444,7 @@ class RelaySwitch:
             policy: What the cartridges behind the switch may do (12.2
                 §Policy): sent to each master before anything else, so no
                 master is ever connected without one.
+            clock: The times the switch asks its hosts by.
 
         Raises:
             RelaySwitchError: If construction fails (including
@@ -493,8 +464,8 @@ class RelaySwitch:
             seen_ids.add(sp.id)
 
         self._masters: List[_MasterConnection] = []
-        # One entry per cap of every attached cartridge of every healthy
-        # master, in attach order: the cartridges a call can be routed to.
+        # One entry per cap of every attached cartridge of every ready
+        # host, in attach order: the cartridges a call can be routed to.
         self._cap_table: List[_RouteEntry] = []
         # Unified per-request state (L7): routing, origin, peer markers,
         # cancel-cascade children, external response channel, per-stream flow
@@ -525,108 +496,67 @@ class RelaySwitch:
         # What the engine allows the cartridges behind this switch to do
         # (12.2 §Policy). Guarded by _add_master_lock.
         self._policy = policy
+        self._clock = clock
 
         # Channel for reader threads to send frames
         self._frame_queue: queue.Queue = queue.Queue()
 
-        # Routable-capability watch (health-filtered union of cap URNs). This
+        # Routable-capability watch (the union of the ready hosts' cap URNs). This
         # is the engine-readiness signal: a cap appears here only once its
-        # master is healthy (identity-verified). Initialised to the empty
+        # host is ready. Initialised to the empty
         # JSON array so a subscriber that arrives before the first rebuild
         # still gets a well-formed snapshot.
         self._routable_caps_bytes: bytes = json.dumps([]).encode("utf-8")
         self._capabilities_watch = _CapabilityWatch(self._routable_caps_bytes)
 
-        # Deferred runtime identity-probe machinery. When a master transitions
-        # from empty caps to non-empty caps via a RelayNotify update, its
-        # index is queued here and the probe driver thread re-verifies its
-        # identity end-to-end before the new caps become routable. Echo frames
-        # route back through ``_external_response_channels`` keyed by the
-        # probe's request id.
-        self._external_response_channels: Dict[str, "queue.Queue[Frame]"] = {}
-        self._pending_identity_probes: "queue.Queue[Optional[int]]" = queue.Queue()
         self._xid_counter: int = 0
-        # Background-pump bookkeeping (the pump drains master frames and routes
-        # probe echoes; started on demand via ``start_background_pump``).
+        # Background-pump bookkeeping (the pump drains master frames; started on
+        # demand via ``start_background_pump``).
         self._pump_started = False
         self._pump_stop = False
-        # The probe driver runs for the switch's lifetime; it only does work
-        # while frames are being drained (by the pump or ``read_from_masters``).
-        self._probe_driver = threading.Thread(
-            target=self._probe_driver_loop, daemon=True
+
+        # Every host's opening is read, and its policy sent, before any is
+        # joined: a host that cannot open ends the construction with nothing
+        # started.
+        openings = [
+            self._open_host(sock_pair, f"master {idx}") for idx, sock_pair in enumerate(sockets)
+        ]
+        with self._lock:
+            for sock_pair, opening in zip(sockets, openings):
+                self._masters.append(_MasterConnection(id=sock_pair.id))
+                self._join_host_locked(len(self._masters) - 1, opening)
+
+    def _open_host(self, sock_pair: SocketPair, who: str) -> "_Opening":
+        """Read what a host opens its connection with, and send it the policy:
+        that goes first, before a question or anything routed, and the host
+        gives it to each cartridge it connects."""
+        reader = FrameReader(sock_pair.read)
+        writer = FrameWriter(sock_pair.write)
+        frame = reader.read()
+        if frame is None or frame.frame_type != FrameType.RELAY_NOTIFY:
+            raise ProtocolError(f"{who}: Expected RelayNotify during handshake")
+        manifest, limits = _read_relay_notify(frame, who)
+        writer.write(Frame.policy(self._policy))
+        return _Opening(reader, writer, manifest, limits)
+
+    def _join_host_locked(self, master_idx: int, opening: "_Opening") -> None:
+        """Join an opened host in its slot: what it announced is taken, and its
+        reader started. One whose announcement cannot be read joins too, not
+        ready, with why. Caller holds ``self._lock``."""
+        slot = self._masters[master_idx]
+        slot.connection += 1
+        slot.socket_writer = opening.writer
+        slot.detached = False
+        try:
+            self._host_announced_locked(master_idx, opening.manifest, opening.limits)
+        except ProtocolError as why:
+            self._host_malformed_locked(master_idx, str(why))
+            logger.error("[RelaySwitch] host '%s' joined and is not ready: %s", slot.id, why)
+        # It waits for the lock this call holds before it takes its first frame.
+        slot.reader_handle = threading.Thread(
+            target=self._reader_loop, args=(master_idx, slot.connection, opening.reader), daemon=True
         )
-        self._probe_driver.start()
-
-        # Connect to all masters
-        for master_idx, sock_pair in enumerate(sockets):
-            reader = FrameReader(sock_pair.read)
-            writer = FrameWriter(sock_pair.write)
-
-            # Perform handshake (read initial RelayNotify)
-            frame = reader.read()
-            if frame is None or frame.frame_type != FrameType.RELAY_NOTIFY:
-                raise ProtocolError("Expected RelayNotify during handshake")
-
-            manifest, limits = _read_relay_notify(frame, master_idx)
-
-            caps, installed_cartridges, host_protocol_stats = _parse_relay_notify_payload(manifest)
-            reader.set_limits(limits)
-            writer.set_limits(limits)
-
-            # The policy goes first, before the identity probe or anything
-            # routed: the host gives it to each cartridge it connects.
-            writer.write(Frame.policy(policy))
-
-            # End-to-end identity verification: a cartridge of the host
-            # answers a call. A host with none attached has nothing to check
-            # and is not probed. The master still joins
-            # (capless, healthy) so its installed_cartridges attachment errors
-            # reach the engine, and a later RelayNotify attaching one triggers
-            # the deferred runtime probe. Mirrors the reference ``new`` (which
-            # propagates a probe failure as a hard construction error).
-            opening = _Opening(manifest, limits, caps, installed_cartridges, host_protocol_stats)
-            opening.check_host(reader, writer, master_idx)
-
-            # Build the reader thread but DO NOT start it until the master is
-            # in ``self._masters``. A capless master's slave can send a
-            # populated (empty→non-empty) RelayNotify immediately after the
-            # handshake notify; if the reader thread ran before the append it
-            # would observe ``len(self._masters) == 0`` and silently drop the
-            # transition (the deferred identity probe would never fire).
-            reader_thread = threading.Thread(
-                target=self._reader_loop,
-                args=(master_idx, reader),
-                daemon=True
-            )
-
-            master_conn = _MasterConnection(
-                id=sock_pair.id,
-                socket_writer=writer,
-                manifest=opening.manifest,
-                limits=opening.limits,
-                caps=opening.caps,
-                installed_cartridges=opening.installed_cartridges,
-                healthy=True,
-                reader_handle=reader_thread,
-                host_protocol_stats=opening.host_protocol_stats,
-                failed_checks=opening.failed,
-            )
-            self._masters.append(master_conn)
-            reader_thread.start()
-
-            # Seed admission from this master's initial inventory, so the very
-            # first dispatch is gated exactly like every later one.
-            self._configure_master_admission_locked(
-                len(self._masters) - 1, master_conn.installed_cartridges
-            )
-
-        # Build initial routing tables. Order matters:
-        # `_rebuild_capabilities` reads `_aggregate_installed_cartridges`
-        # so the aggregate must be rebuilt first.
-        self._rebuild_cap_table()
-        self._rebuild_installed_cartridges()
-        self._rebuild_capabilities()
-        self._rebuild_limits()
+        slot.reader_handle.start()
 
     def policy(self):
         """The policy in force (12.2 §Policy)."""
@@ -663,15 +593,14 @@ class RelaySwitch:
         ``sock_pair.id`` is the stable identity of the cardinality
         slot:
 
-        - **Existing slot, currently UNHEALTHY** → reattach in place
+        - **Existing slot whose connection is gone** → reattach in place
           at the existing slot index. The dead master's reader
           thread has already exited on EOF; the new connection
-          installs a fresh writer / reader thread and clears the
-          unhealthy flag. ``request_routing`` and ``cap_table``
-          entries keyed by ``master_idx`` stay coherent because the
-          index does not change.
+          installs a fresh writer / reader thread. ``request_routing`` and
+          ``cap_table`` entries keyed by ``master_idx`` stay coherent because
+          the index does not change.
 
-        - **Existing slot, currently HEALTHY** → caller bug
+        - **Existing slot, connected** → caller bug
           (the same master must not be added twice). Surface as a
           ``ProtocolError`` so the wiring mistake is fixed
           instead of silently growing zombie slots.
@@ -680,7 +609,8 @@ class RelaySwitch:
           at ``len(self._masters)``. The reader thread is spawned
           with that index baked in.
 
-        Returns the slot index (stable across reattach).
+        Joining waits for no answer: the host's caps are routed once it has
+        answered. Returns the slot index (stable across reattach).
         """
         with self._add_master_lock:
             # Existing-slot lookup under the lock so the linear scan
@@ -689,14 +619,12 @@ class RelaySwitch:
             with self._lock:
                 for idx, master in enumerate(self._masters):
                     if master.id == sock_pair.id:
-                        # Attachment is decided by the SOCKET (the
-                        # reader thread's liveness), never by ``healthy``:
-                        # a slot with its identity probe pending is
-                        # unhealthy yet attached, and reattaching over it
-                        # would strand the host on the other end. Mirrors
-                        # the reference, which checks the reader task.
-                        if not master.detached and master.reader_handle.is_alive():
-                            state = "healthy" if master.healthy else "attached but unhealthy"
+                        # Attachment is decided by the SOCKET, never by
+                        # whether the host is ready: one that has not answered
+                        # yet is attached, and reattaching over it would strand
+                        # the host on the other end.
+                        if not master.detached:
+                            state = "ready" if master.ready() else "connected but not ready"
                             raise ProtocolError(
                                 f"add_master: id {sock_pair.id!r} is already attached to a "
                                 f"{state} slot at index {idx} — cardinality violation "
@@ -713,52 +641,9 @@ class RelaySwitch:
             with self._lock:
                 master_idx = existing_idx if existing_idx is not None else len(self._masters)
 
-            # Handshake (read RelayNotify + verify identity).
-            reader = FrameReader(sock_pair.read)
-            writer = FrameWriter(sock_pair.write)
-            frame = reader.read()
-            if frame is None or frame.frame_type != FrameType.RELAY_NOTIFY:
-                raise ProtocolError("Expected RelayNotify during handshake")
-            manifest, limits = _read_relay_notify(frame, master_idx)
-            caps, installed_cartridges, host_protocol_stats = _parse_relay_notify_payload(manifest)
-            reader.set_limits(limits)
-            writer.set_limits(limits)
-
-            # The current policy goes first, before the identity probe or
-            # anything routed. set_policy holds _add_master_lock, which this
-            # call holds, so a change cannot fall between this send and the
-            # slot joining the list it broadcasts to.
-            writer.write(Frame.policy(self._policy))
-
-            # End-to-end identity verification — probe only when the host
-            # has a cartridge attached. A cartridge that does not pass leaves
-            # the host to the next. Unlike the constructor, a host that is not
-            # ready does NOT abort registration: the master joins UNHEALTHY with
-            # ``last_error`` populated, so its installed_cartridges remain
-            # visible in the inventory aggregate while its caps are held back
-            # from routing. Mirrors the reference ``add_master``.
-            identity_failure: Optional[str] = None
-            opening = _Opening(manifest, limits, caps, installed_cartridges, host_protocol_stats)
-            try:
-                opening.check_host(reader, writer, master_idx)
-            except ProtocolError as e:
-                identity_failure = str(e)
-            manifest, limits, caps = opening.manifest, opening.limits, opening.caps
-            installed_cartridges = opening.installed_cartridges
-            host_protocol_stats = opening.host_protocol_stats
-            healthy_at_register = identity_failure is None
-
-            # Build the reader thread bound to master_idx but DO NOT start it
-            # until the slot is committed below — otherwise a capless master's
-            # immediate empty→non-empty RelayNotify could be observed before
-            # the slot exists and the deferred probe would never fire.
-            reader_thread = threading.Thread(
-                target=self._reader_loop,
-                args=(master_idx, reader),
-                daemon=True,
-            )
-
-            # Commit the connection state into the slot.
+            # set_policy holds _add_master_lock, which this call holds, so the
+            # policy sent here is the one in force.
+            opening = self._open_host(sock_pair, f"master {master_idx}")
             with self._lock:
                 if existing_idx is None:
                     # Append. The captured ``master_idx`` MUST equal
@@ -771,19 +656,7 @@ class RelaySwitch:
                             f"reserved {master_idx} but len(masters) is now {len(self._masters)} "
                             f"(a concurrent caller bypassed _add_master_lock)"
                         )
-                    self._masters.append(_MasterConnection(
-                        id=sock_pair.id,
-                        socket_writer=writer,
-                        manifest=manifest,
-                        limits=limits,
-                        caps=caps,
-                        installed_cartridges=installed_cartridges,
-                        healthy=healthy_at_register,
-                        reader_handle=reader_thread,
-                        last_error=identity_failure,
-                        host_protocol_stats=host_protocol_stats,
-                        failed_checks=opening.failed,
-                    ))
+                    self._masters.append(_MasterConnection(id=sock_pair.id))
                 else:
                     slot = self._masters[master_idx]
                     if slot.id != sock_pair.id:
@@ -791,32 +664,10 @@ class RelaySwitch:
                             f"add_master: reattach-id mismatch at index {master_idx}: "
                             f"expected {sock_pair.id!r} but found {slot.id!r}"
                         )
-                    # In-place mutation. The dead master's reader
-                    # thread has already exited on EOF (Python
-                    # threads can't be safely cancelled; we rely on
-                    # the natural EOF exit). The new reader thread
-                    # is wired in and the slot is marked healthy.
-                    slot.socket_writer = writer
-                    slot.manifest = manifest
-                    slot.limits = limits
-                    slot.caps = caps
-                    slot.installed_cartridges = installed_cartridges
-                    self._configure_master_admission_locked(idx, installed_cartridges)
-                    slot.healthy = healthy_at_register
-                    slot.detached = False
-                    slot.reader_handle = reader_thread
-                    slot.last_error = identity_failure
-                    slot.host_protocol_stats = host_protocol_stats
-                    slot.failed_checks = opening.failed
-
-                self._rebuild_cap_table()
-                self._rebuild_installed_cartridges()
-                self._rebuild_capabilities()
-                self._rebuild_limits()
-
-            # Slot is committed — now it is safe to start reading.
-            reader_thread.start()
-
+                    # The end of the former connection may still wait to be
+                    # read: what it left is ended before the new one begins.
+                    self._master_died_locked(master_idx, None)
+                self._join_host_locked(master_idx, opening)
             return master_idx
 
     def slot_accepts_attach(self, master_id: str) -> bool:
@@ -826,108 +677,250 @@ class RelaySwitch:
         on every control-plane event must ask this BEFORE dialling —
         ``add_master`` can only learn the answer after consuming a fresh
         socket, and a socket dialled into an attached slot is a duplicate
-        connection the host side has to refuse. A slot that is merely
-        UNHEALTHY (identity probe pending or failed) with its socket open
-        is still attached. Mirrors the reference ``slot_accepts_attach``."""
+        connection the host side has to refuse. A slot whose host has not
+        answered yet, with its socket open, is still attached. Mirrors the reference ``slot_accepts_attach``."""
         with self._lock:
             for master in self._masters:
                 if master.id == master_id:
-                    return master.detached or not master.reader_handle.is_alive()
+                    return master.detached
             return True
 
-    def _reader_loop(self, master_idx: int, reader: FrameReader):
-        """Reader thread loop for a master"""
+    def _reader_loop(self, master_idx: int, connection: int, reader: FrameReader):
+        """Reader thread of one connection of a master: every frame goes to the
+        frame queue, and the first error or the end of the stream ends it. The
+        slot is detached the moment its socket is gone, whenever the queue gets
+        to it.
+
+        What the host announces, and its answers to the switch's questions, are
+        taken here, in the order the host sent them: whether a host is ready
+        waits for nobody to drain the queue. An announcement is handed on for
+        who watches."""
         while True:
             try:
                 frame = reader.read()
-                if frame is None:
-                    # EOF
-                    self._frame_queue.put(MasterFrame(master_idx, None, None))
-                    return
-
-                # Handle RelayNotify here (update cap tables) but ALSO forward
-                # it to the engine for visibility — parity with the reference,
-                # whose RelayNotify branch returns the frame through to the
-                # engine after updating internal state.
-                if frame.frame_type == FrameType.RELAY_NOTIFY:
-                    # The manifest and the limits are both read before anything
-                    # is changed: a RelayNotify missing either, or with a limit
-                    # that is not a positive integer, raises, which ends the
-                    # master and leaves what it last said.
-                    manifest, limits = _read_relay_notify(frame, master_idx)
-                    try:
-                        caps, installed_cartridges, host_protocol_stats = _parse_relay_notify_payload(manifest)
-                    except ProtocolError as malformed:
-                        # A master whose manifest is malformed (a cap that is
-                        # no cap URN, caps without the identity) is routed to
-                        # no more: it is unhealthy, and its error says why.
-                        with self._lock:
-                            who = (
-                                f"master '{self._masters[master_idx].id}'"
-                                if 0 <= master_idx < len(self._masters)
-                                else f"master {master_idx}"
-                            )
-                            reason = f"{who} {malformed}"
-                            if 0 <= master_idx < len(self._masters):
-                                master = self._masters[master_idx]
-                                master.healthy = False
-                                master.last_error = reason
-                            self._rebuild_cap_table()
-                            self._rebuild_installed_cartridges()
-                            self._rebuild_capabilities()
-                            self._rebuild_limits()
-                        raise ProtocolError(reason) from malformed
-                    probe_required = False
-                    with self._lock:
-                        if 0 <= master_idx < len(self._masters):
-                            master = self._masters[master_idx]
-                            # Detect the transition from no attached
-                            # cartridge to one. The initial RelayNotify
-                            # (during connect) skipped the identity probe
-                            # while none was attached; if the host now
-                            # attaches one we must probe it end-to-end before
-                            # letting the new caps become routable. The
-                            # master is held unhealthy until the probe driver
-                            # confirms identity.
-                            master.failed_checks.mark(installed_cartridges)
-                            caps = _cap_urns_of(installed_cartridges)
-                            probe_required = (
-                                not has_attached(master.installed_cartridges) and has_attached(installed_cartridges)
-                            )
-                            master.manifest = manifest
-                            master.limits = limits
-                            master.caps = caps
-                            master.installed_cartridges = installed_cartridges
-                            # Refresh admission from the fresh inventory: a
-                            # cartridge that left it goes unavailable
-                            # (starting its grace window), one that returned
-                            # is configured again, releasing anything queued.
-                            self._configure_master_admission_locked(
-                                master_idx, installed_cartridges
-                            )
-                            master.host_protocol_stats = host_protocol_stats
-                            if probe_required:
-                                master.healthy = False
-                                master.last_error = (
-                                    "runtime identity probe pending — "
-                                    "caps held back from routing"
-                                )
-                            self._rebuild_cap_table()
-                            self._rebuild_installed_cartridges()
-                            self._rebuild_capabilities()
-                            self._rebuild_limits()
-                    if probe_required:
-                        # Hand off to the probe driver. The queue is
-                        # unbounded so this never blocks the reader.
-                        self._pending_identity_probes.put(master_idx)
-                    # Pass through to engine for visibility.
-                    self._frame_queue.put(MasterFrame(master_idx, frame, None))
-                    continue
-
-                self._frame_queue.put(MasterFrame(master_idx, frame, None))
+                error = None
             except Exception as e:
-                self._frame_queue.put(MasterFrame(master_idx, None, e))
+                frame, error = None, e
+            if frame is None:
+                with self._lock:
+                    master = self._masters[master_idx]
+                    if master.connection == connection:
+                        master.detached = True
+                        self._forget_host_locked(master_idx)
+                        self._rebuild_routing_locked()
+                self._frame_queue.put(MasterFrame(master_idx, None, error, connection))
                 return
+            with self._lock:
+                if self._masters[master_idx].connection != connection:
+                    return
+                if self._take_host_frame_locked(master_idx, frame):
+                    continue
+            self._frame_queue.put(MasterFrame(master_idx, frame, None, connection))
+
+    # -- Hosts: what each announces, and whether it answers (host_view) --
+
+    def _take_host_frame_locked(self, master_idx: int, frame: Frame) -> bool:
+        """Apply a frame by which a host speaks for itself: what it announces,
+        and its answer to a question. Returns whether that was all there is to
+        it: an announcement that could be read is also handed on, for who
+        watches. Caller holds ``self._lock``."""
+        if frame.frame_type == FrameType.RELAY_NOTIFY:
+            try:
+                manifest, limits = _read_relay_notify(frame, f"master {master_idx}")
+                self._host_announced_locked(master_idx, manifest, limits)
+            except ProtocolError as why:
+                self._host_malformed_locked(master_idx, str(why))
+                logger.error("[RelaySwitch] host '%s' is not ready: %s", self._masters[master_idx].id, why)
+                return True
+            return False
+        question = self._question_of_locked(frame)
+        if question is None:
+            return False
+        self._requests.record_frame(question.key, FrameDirection.INBOUND, frame)
+        self._question_frame_locked(question, frame)
+        return True
+
+    def _host_announced_locked(self, master_idx: int, manifest: bytes, limits: Limits) -> None:
+        """Take what a host announces, whole: it replaces what the host
+        announced before. ``ProtocolError`` says why one cannot be read, and
+        nothing is changed then (:meth:`_host_malformed_locked`). Caller holds ``self._lock``."""
+        master = self._masters[master_idx]
+        try:
+            said = _parse_relay_notify_payload(manifest)
+            capacities = self._master_admission(master_idx, said.installed_cartridges)
+        except ProtocolError as why:
+            raise ProtocolError(f"master '{master.id}' {why}") from why
+        master.installed_cartridges = said.installed_cartridges
+        master.discovered = said.discovered
+        master.host_protocol_stats = said.host_protocol_stats
+        master.limits = limits
+        self._configure_master_admission_locked(master_idx, capacities)
+        attached = [
+            str(CartridgeAddress.of(record))
+            for record in master.installed_cartridges
+            if record.attachment_error is None
+        ]
+        # What was said of a cartridge the host no longer attaches is forgotten
+        # with its question.
+        master.host.malformed = ""
+        master.host.no_answers = {
+            cartridge: why for cartridge, why in master.host.no_answers.items() if cartridge in attached
+        }
+        self._host_viewed_locked(master_idx, model.host_announced(master.host.view, attached))
+
+    def _host_malformed_locked(self, master_idx: int, why: str) -> None:
+        """Take an announcement that could not be read, for ``why``: its host's
+        cartridges stay in the inventory and none is routed to, until it
+        announces again. Caller holds ``self._lock``."""
+        host = self._masters[master_idx].host
+        host.malformed = why
+        host.no_answers = {}
+        self._host_viewed_locked(master_idx, model.HostStep(model.host_malformed(host.view), None))
+
+    def _host_viewed_locked(self, master_idx: int, step: "model.HostStep") -> None:
+        """Carry out a step of the model on a host: questions it no longer waits
+        for are dropped, the one it asks is sent, the clock is set, and what is
+        routed follows. Caller holds ``self._lock``."""
+        master = self._masters[master_idx]
+        host = master.host
+        was_silent = model.host_silent(host.view)
+        asked = False
+        while True:
+            host.view = step.view
+            waiting = {question.cartridge for question in step.view.asked if question.opened}
+            for cartridge, question in list(host.questions.items()):
+                if cartridge not in waiting:
+                    self._close_question_locked(question)
+            if step.ask is None:
+                break
+            asked = True
+            try:
+                self._ask_host_locked(master_idx, step.ask)
+                break
+            except (ProtocolError, OSError, ValueError) as e:
+                host.no_answers[step.ask] = f"the identity request could not be sent: {e}"
+                step = model.host_answered(host.view, step.ask, False)
+        if host.view.heard:
+            host.no_answers = {}
+        # The clock runs while there is one to ask, and begins anew when one was
+        # just asked, or when the last of them gave no answer.
+        waits = not master.detached and not host.view.unreadable and not master.ready()
+        if host.tick is not None and (not waits or asked or (not was_silent and model.host_silent(host.view))):
+            host.tick.cancel()
+            host.tick = None
+        if waits and host.tick is None:
+            self._set_host_tick_locked(master_idx)
+        self._rebuild_routing_locked()
+
+    def _set_host_tick_locked(self, master_idx: int) -> None:
+        host = self._masters[master_idx].host
+
+        def passed() -> None:
+            with self._lock:
+                if self._masters[master_idx].host is not host or host.tick is not ticking:
+                    return
+                host.tick = None
+                self._host_tick_locked(master_idx)
+
+        ticking = host.tick = timer(self._clock.ask_next, passed)
+
+    def _host_tick_locked(self, master_idx: int) -> None:
+        """Time has passed without an answer. Caller holds ``self._lock``."""
+        self._host_viewed_locked(master_idx, model.host_tick(self._masters[master_idx].host.view))
+
+    def _ask_host_locked(self, master_idx: int, cartridge: str) -> None:
+        """Ask a host whether it answers, by calling the identity capability of
+        ``cartridge``, one it attaches. The request is registered in the request
+        table as any other (L7), carrying its question, so what comes back is
+        routed by the one table. Caller holds ``self._lock``."""
+        master = self._masters[master_idx]
+        target = next(
+            (
+                address
+                for address in map(CartridgeAddress.of, master.installed_cartridges)
+                if str(address) == cartridge
+            ),
+            None,
+        )
+        if target is None:
+            raise RuntimeError(f"BUG: host '{master.id}' is asked through {cartridge}, which it does not hold")
+        question = HostQuestion(master_idx, target, (self._next_xid_locked(), MessageId.new_uuid()))
+        xid, rid = question.key
+        state = RequestState(
+            routing=RoutingEntry(source_master_idx=None, destination_master_idx=master_idx),
+            origin=None,
+            external_channel=None,
+            is_peer=False,
+            initial_credit=self._master_initial_credit_locked(master_idx),
+        ).with_cap_urn(CAP_IDENTITY)
+        state.host_question = question
+        try:
+            self._requests.register(question.key, state)
+        except RequestStateError as e:
+            raise ProtocolError(str(e)) from e
+        master.host.questions[cartridge] = question
+        frames = identity_probe_frames(rid, xid)
+        target.stamp(frames[0])
+        for frame in frames:
+            master.socket_writer.write(frame)
+
+        def silent() -> None:
+            with self._lock:
+                if self._masters[master_idx].host.questions.get(cartridge) is question:
+                    self._host_answered_locked(question, False, f"no answer within {self._clock.silence:g} s")
+
+        question.silence = timer(self._clock.silence, silent)
+
+    def _close_question_locked(self, question: HostQuestion) -> None:
+        """End a question: its request leaves the table, and what still comes
+        for it is a straggler. Caller holds ``self._lock``."""
+        if question.silence is not None:
+            question.silence.cancel()
+        self._requests.terminate(question.key, TerminalKind.END)
+        questions = self._masters[question.master_idx].host.questions
+        if questions.get(str(question.cartridge)) is question:
+            del questions[str(question.cartridge)]
+
+    def _host_answered_locked(self, question: HostQuestion, answered: bool, why: str) -> None:
+        """What came of a question: whether the host answered, and if not, why
+        that was no answer. Caller holds ``self._lock``."""
+        host = self._masters[question.master_idx].host
+        cartridge = str(question.cartridge)
+        if not answered:
+            host.no_answers[cartridge] = why
+        self._host_viewed_locked(question.master_idx, model.host_answered(host.view, cartridge, answered))
+
+    def _question_of_locked(self, frame: Frame) -> Optional[HostQuestion]:
+        """The question ``frame`` answers, when it answers one. Caller holds
+        ``self._lock``."""
+        if frame.routing_id is None:
+            return None
+        state = self._requests.get((frame.routing_id, frame.id))
+        return None if state is None else state.host_question
+
+    def _question_frame_locked(self, question: HostQuestion, frame: Frame) -> None:
+        """Take a frame that answers a question. The echo is an answer, and so is
+        the host's refusal of that cartridge (``proves_host``): either way the
+        whole path to the host works. Any other error, or a wrong echo, is none.
+        Caller holds ``self._lock``."""
+        try:
+            done = question.echo.accept(frame)
+        except HandshakeError as e:
+            refused = frame.frame_type == FrameType.ERR and model.proves_host(frame.error_code() or "")
+            self._host_answered_locked(question, refused, str(e))
+            return
+        if done:
+            self._host_answered_locked(question, True, "")
+
+    def _forget_host_locked(self, master_idx: int) -> None:
+        """End what was under way on a host's connection, which is gone. Caller
+        holds ``self._lock``."""
+        master = self._masters[master_idx]
+        for question in list(master.host.questions.values()):
+            self._close_question_locked(question)
+        if master.host.tick is not None:
+            master.host.tick.cancel()
+        master.host = HostState()
 
     def capabilities(self) -> bytes:
         """Get aggregate capabilities (union of all masters)"""
@@ -939,19 +932,18 @@ class RelaySwitch:
 
         The returned receiver yields the current routable-cap bytes (a JSON
         array of cap URNs) immediately on ``borrow()`` and a fresh snapshot
-        every time the routable set changes — including when a deferred
-        identity probe completes and a previously-unhealthy master's caps
-        become routable. An engine-facing relay uses this to advertise
-        readiness tied to master health, not mere inventory presence.
+        every time the routable set changes — including when a host answers and
+        its caps become routable. An engine-facing relay uses this to advertise
+        what can be called, not mere inventory presence.
 
-        The snapshot is health-filtered: a cap only appears once its master is
-        identity-verified and healthy — unlike :meth:`installed_cartridges`,
-        which is the inventory view and is deliberately NOT health-filtered.
+        A cap only appears once its host is ready — unlike
+        :meth:`installed_cartridges`, which is the inventory view, whatever
+        host is ready.
         """
         return self._capabilities_watch.subscribe()
 
     def routable_capabilities(self) -> bytes:
-        """Current health-filtered routable-cap bytes (JSON array of cap URNs).
+        """Current routable-cap bytes, of the ready hosts (JSON array of cap URNs).
 
         This is the synchronous counterpart to :meth:`subscribe_capabilities`
         and the snapshot the watch persists/delivers. Distinct from
@@ -966,7 +958,7 @@ class RelaySwitch:
             return self._negotiated_limits
 
     def installed_cartridges(self) -> List[InstalledCartridgeRecord]:
-        """Get aggregate installed cartridge identities of all healthy masters"""
+        """Every installed cartridge the hosts announced, each as its host gave it."""
         with self._lock:
             return list(self._aggregate_installed_cartridges)
 
@@ -1134,13 +1126,14 @@ class RelaySwitch:
             sha256=record.sha256,
         )
 
-    def _configure_master_admission_locked(
+    def _master_admission(
         self, master_idx: int, cartridges: List["InstalledCartridgeRecord"]
-    ) -> None:
-        """Refresh every admission slot this master advertises and mark the
-        rest of its slots unavailable. Caller must hold ``self._lock``.
-        Mirrors ``configure_master_admission``."""
-        available = set()
+    ) -> Dict[AdmissionKey, Dict[str, int]]:
+        """The admission slots of the cartridges a master attaches, each with
+        the capacities of its pools. ``ProtocolError`` says why its announcement
+        cannot be taken: an attached cartridge without its runtime stats or its
+        pools, or one attached twice."""
+        slots: Dict[AdmissionKey, Dict[str, int]] = {}
         for record in cartridges:
             # A cartridge its host did not attach is not in the cap table, so
             # no call is admitted against it.
@@ -1154,16 +1147,23 @@ class RelaySwitch:
             key = self._admission_key(master_idx, record)
             # Two artifacts of one identity on a master are refused by its
             # host when they attach, so each key here is one cartridge.
-            if key in available:
+            if key in slots:
                 raise ProtocolError(
                     f"master {master_idx} advertises cartridge {CartridgeAddress.of(record)} attached twice: "
                     "a host refuses two artifacts of one identity"
                 )
-            available.add(key)
-            self._admission.configure_pools(
-                key, _pool_capacities(record.runtime_stats, record.id)
-            )
-        self._admission.reconcile_master(master_idx, available)
+            slots[key] = _pool_capacities(record.runtime_stats, record.id)
+        return slots
+
+    def _configure_master_admission_locked(
+        self, master_idx: int, slots: Dict[AdmissionKey, Dict[str, int]]
+    ) -> None:
+        """Refresh every admission slot this master advertises and mark the
+        rest of its slots unavailable. Caller must hold ``self._lock``.
+        Mirrors ``configure_master_admission``."""
+        for key, capacities in slots.items():
+            self._admission.configure_pools(key, capacities)
+        self._admission.reconcile_master(master_idx, set(slots))
 
     def _cap_admission_target_locked(self, route: "Route") -> List[Tuple[PoolKey, int]]:
         """The pool CHAIN a call routed by ``route`` is admitted against: the
@@ -1358,36 +1358,34 @@ class RelaySwitch:
         """
         while True:
             # Block on queue - reader threads send frames here
-            master_frame = self._frame_queue.get()
-
-            if master_frame.error is not None:
-                # Error reading from master
-                self._handle_master_death(master_frame.master_idx, master_frame.error)
-                continue
-
-            if master_frame.frame is None:
-                # EOF from master
-                self._handle_master_death(master_frame.master_idx)
-                # Check if all masters are dead
-                with self._lock:
-                    if all(not m.healthy for m in self._masters):
-                        return None
-                continue
-
-            # Handle the frame
-            result_frame = self._handle_master_frame(master_frame.master_idx, master_frame.frame)
+            result_frame, all_closed = self._take_master_frame(self._frame_queue.get())
             if result_frame is not None:
                 return result_frame
-            # Peer request was handled internally, continue reading
+            if all_closed:
+                return None
+
+    def _take_master_frame(self, item: "MasterFrame") -> Tuple[Optional[Frame], bool]:
+        """Take one item of the frame queue: the frame for the engine, if it is
+        one, and whether the end it was left no host connected. What a host's
+        former connection still delivers was ended when it connected anew."""
+        with self._lock:
+            if self._masters[item.master_idx].connection != item.connection:
+                return None, False
+            if item.frame is None:
+                self._master_died_locked(item.master_idx, item.error)
+                return None, all(m.detached for m in self._masters)
+        if item.frame.frame_type == FrameType.RELAY_NOTIFY:
+            # Its reader took it; it is handed on for who watches.
+            return item.frame, False
+        return self._handle_master_frame(item.master_idx, item.frame), False
 
     def start_background_pump(self) -> None:
         """Spawn the persistent background drain pump.
 
         ``_frame_queue`` accumulates inbound frames from every connected
-        master (RelayNotify capability updates, peer invocations, deferred
-        identity-probe echoes). Without a running drain, the queue fills and
-        control frames — including the probe echoes the deferred-identity
-        state machine awaits — never get routed. This pump runs for the
+        master (RelayNotify capability updates, peer invocations, responses).
+        Without a running drain, the queue fills and none of them is routed.
+        This pump runs for the
         switch's lifetime and feeds frames through ``_handle_master_frame``
         (the same dispatch path ``read_from_masters`` uses); pass-through
         frames returned by the handler are discarded because no single
@@ -1395,9 +1393,7 @@ class RelaySwitch:
 
         Run EITHER this pump OR ``read_from_masters`` — not both — since they
         share the single ``_frame_queue`` consumer. Idempotent: a second call
-        is a no-op. The deferred probe driver is started in ``__init__`` and
-        only does work once a drain (this pump or ``read_from_masters``) is
-        delivering echoes.
+        is a no-op.
         """
         with self._lock:
             if self._pump_started:
@@ -1409,17 +1405,9 @@ class RelaySwitch:
 
     def _background_pump_loop(self) -> None:
         while not self._pump_stop:
-            master_frame = self._frame_queue.get()
-            if master_frame.error is not None:
-                self._handle_master_death(master_frame.master_idx, master_frame.error)
-                continue
-            if master_frame.frame is None:
-                self._handle_master_death(master_frame.master_idx)
-                continue
-            # Route the frame (probe echoes go to external channels, peer
-            # frames are forwarded). Pass-through frames are discarded — the
-            # pump has no engine consumer.
-            self._handle_master_frame(master_frame.master_idx, master_frame.frame)
+            # Pass-through frames are discarded — the pump has no engine
+            # consumer.
+            self._take_master_frame(self._frame_queue.get())
 
     def _account_unrouted_frame_locked(self, frame: Frame) -> None:
         """Account a flow frame that found no routing state, for the narrow
@@ -1457,129 +1445,6 @@ class RelaySwitch:
         """Allocate a fresh routing id (xid). Caller must NOT hold ``_lock``."""
         with self._lock:
             return self._next_xid_locked()
-
-    def _probe_driver_loop(self) -> None:
-        """Serially probe each master that transitioned empty→non-empty caps.
-
-        A master that is ready flips healthy and the caps of its cartridges
-        become routable; one that is not stays unhealthy with ``last_error`` stamped. Mirrors the
-        reference ``spawn_identity_probe_driver``.
-        """
-        while True:
-            master_idx = self._pending_identity_probes.get()
-            if master_idx is None:
-                return  # shutdown sentinel
-            detail = self._run_identity_probe_via_relay(master_idx)
-            with self._lock:
-                if 0 <= master_idx < len(self._masters):
-                    master = self._masters[master_idx]
-                    if detail is None:
-                        # Probe passed — flip healthy; its caps become routable.
-                        master.healthy = True
-                        master.last_error = None
-                    else:
-                        # Probe failed — keep unhealthy and stamp last_error.
-                        master.healthy = False
-                        master.last_error = detail
-                self._rebuild_cap_table()
-                self._rebuild_installed_cartridges()
-                self._rebuild_capabilities()
-
-    def _run_identity_probe_via_relay(self, master_idx: int) -> Optional[str]:
-        """Check a master's cartridges until it is known whether it is ready
-        (``host_readiness``), marking each that does not pass in its
-        inventory. Returns ``None`` when it is, or why it is not (for
-        ``last_error``). Mirrors the reference
-        ``run_identity_probe_via_relay``."""
-        checked: List[Checked] = []
-        reasons: List[str] = []
-        while True:
-            with self._lock:
-                if not (0 <= master_idx < len(self._masters)):
-                    return "identity probe: master index out of range"
-                target = host_readiness(self._masters[master_idx].installed_cartridges, checked)
-            if target is HostReadiness.READY:
-                return None
-            if target is HostReadiness.UNANSWERED:
-                return "; ".join(reasons)
-            try:
-                self._probe_identity_of(master_idx, target)
-                checked.append(Checked.PASSED)
-            except _CartridgeCheckFailed as failure:
-                _say_check_failed(target, str(failure))
-                with self._lock:
-                    master = self._masters[master_idx]
-                    master.failed_checks.add(target, str(failure))
-                    master.failed_checks.mark(master.installed_cartridges)
-                    master.caps = _cap_urns_of(master.installed_cartridges)
-                    self._rebuild_installed_cartridges()
-                    self._rebuild_capabilities()
-                checked.append(failure.checked)
-                reasons.append(str(failure))
-            except ProtocolError as e:
-                return str(e)
-
-    def _probe_identity_of(self, master_idx: int, target: CartridgeAddress) -> None:
-        """Run an end-to-end identity probe against one cartridge of a master
-        via the relay.
-
-        Sends CAP_IDENTITY REQ + STREAM_START + CHUNK(nonce) + STREAM_END +
-        END on a fresh flow and awaits the echo, routed back through an
-        external response channel keyed by the request id. Raises
-        ``_CartridgeCheckFailed`` when the cartridge does not pass, and
-        ``ProtocolError`` when the host cannot be asked. Mirrors the reference
-        ``probe_identity_of``.
-        """
-        RUNTIME_PROBE_TIMEOUT = IDENTITY_PROBE_TIMEOUT
-
-        rid = MessageId.new_uuid()
-        rid_key = rid.to_string()
-        resp_q: "queue.Queue[Frame]" = queue.Queue()
-
-        # Register the response channel and snapshot the writer under the lock.
-        xid = self._next_xid()
-        with self._lock:
-            self._external_response_channels[rid_key] = resp_q
-            writer = self._masters[master_idx].socket_writer
-
-        try:
-
-            # Serialize the writes under the lock so the five probe frames
-            # cannot interleave with an engine ``send_to_master`` writing to
-            # the same master socket. The lock is released before the blocking
-            # echo wait below.
-            try:
-                frames = identity_probe_frames(rid, xid)
-                target.stamp(frames[0])
-                with self._lock:
-                    for fr in frames:
-                        writer.write(fr)
-            except Exception as e:
-                raise ProtocolError(f"identity probe send failed: {e}") from e
-
-            # Drain the echo, judged as the handshake judges it.
-            deadline = time.monotonic() + RUNTIME_PROBE_TIMEOUT
-            echo = IdentityEcho()
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise _CartridgeCheckFailed(
-                        Checked.SILENT, f"runtime identity probe timed out after {RUNTIME_PROBE_TIMEOUT}s"
-                    )
-                try:
-                    frame = resp_q.get(timeout=remaining)
-                except queue.Empty:
-                    raise _CartridgeCheckFailed(
-                        Checked.SILENT, f"runtime identity probe timed out after {RUNTIME_PROBE_TIMEOUT}s"
-                    )
-                try:
-                    if echo.accept(frame):
-                        return
-                except HandshakeError as e:
-                    raise _CartridgeCheckFailed(Checked.FAILED, str(e)) from e
-        finally:
-            with self._lock:
-                self._external_response_channels.pop(rid_key, None)
 
     def _find_route_for_cap(
         self, request: CapUrn, preferred: Optional[CapUrn] = None
@@ -1652,17 +1517,6 @@ class RelaySwitch:
             elif frame.frame_type in (FrameType.STREAM_START, FrameType.CHUNK,
                                      FrameType.STREAM_END, FrameType.END,
                                      FrameType.ERR, FrameType.LOG, FrameType.CREDIT):
-                rid_key = frame.id.to_string()
-
-                # Deferred-identity-probe echo: route to the registered
-                # external response channel keyed by the probe's request id.
-                # The probe driver owns channel cleanup (it removes the entry
-                # in its finally), so we only deliver here.
-                ext_q = self._external_response_channels.get(rid_key)
-                if ext_q is not None:
-                    ext_q.put(frame)
-                    return None
-
                 if frame.routing_id is not None:
                     # ========================================
                     # HAS XID = RESPONSE (route back to origin)
@@ -1695,7 +1549,7 @@ class RelaySwitch:
 
                     if state.origin is None:
                         # External caller (via send_to_master, or a manually
-                        # registered response channel — e.g. the identity probe).
+                        # registered response channel).
                         channel = state.external_channel
                         if channel is not None:
                             try:
@@ -1785,85 +1639,84 @@ class RelaySwitch:
                 return frame
 
     def _handle_master_death(self, master_idx: int, error: Optional[BaseException] = None):
-        """Handle master death: ERR pending requests, mark unhealthy, rebuild caps.
-        A death caused by an error reading the master (a RelayNotify that
-        breaks the protocol, among others) records that error as the
-        master's ``last_error``, naming what was wrong."""
+        """Handle master death (:meth:`_master_died_locked`)."""
         with self._lock:
-            if error is not None:
-                self._masters[master_idx].last_error = str(error)
-            # The slot is DETACHED from here on, whatever the health flag
-            # said: the connection is declared dead, so the slot is
-            # reattachable to ``add_master`` / ``slot_accepts_attach``.
-            # Before the already-handled short-circuit below — an
-            # unhealthy-but-attached slot (probe pending) whose socket
-            # then closes must detach too, or the host could never
-            # reconnect to it.
-            self._masters[master_idx].detached = True
-            if not self._masters[master_idx].healthy:
-                return  # Already handled
+            self._master_died_locked(master_idx, error)
 
-            self._masters[master_idx].healthy = False
-            # Every slot behind this master goes unavailable. Queued work is
-            # NOT failed here: it rides the admission grace window in case the
-            # master reconnects.
-            self._admission.disable_master(master_idx)
+    def _master_died_locked(self, master_idx: int, error: Optional[BaseException]) -> None:
+        """A master's connection is gone: no call is routed to it, what its host
+        was asked is forgotten, and every pending request routed to it ends with
+        an ERR. ``error`` is what ended it, when reading it failed; it says so in
+        why the host is not ready. Caller holds ``self._lock``."""
+        master = self._masters[master_idx]
+        # The slot is DETACHED from here on: it is reattachable to
+        # ``add_master`` / ``slot_accepts_attach``.
+        master.detached = True
+        master.closed_by = None if error is None else str(error)
+        self._forget_host_locked(master_idx)
+        # Every slot behind this master goes unavailable. Queued work is
+        # NOT failed here: it rides the admission grace window in case the
+        # master reconnects.
+        self._admission.disable_master(master_idx)
 
-            # Find all pending requests routed to this master.
-            dead_keys = self._requests.keys_where(
-                lambda s: s.routing.destination_master_idx == master_idx
-            )
+        # Find all pending requests routed to this master.
+        dead_keys = self._requests.keys_where(
+            lambda s: s.routing.destination_master_idx == master_idx
+        )
 
-            # Terminate each pending request (MasterDied) and deliver a
-            # synthetic ERR to whoever was waiting on it. terminate()
-            # atomically removes ALL state for the key (L7) and hands back
-            # the origin + channel needed for delivery.
-            for key in dead_keys:
-                state = self._requests.terminate(key, TerminalKind.MASTER_DIED)
-                if state is None:
-                    continue  # raced another terminal — already fully cleaned
+        # Terminate each pending request (MasterDied) and deliver a
+        # synthetic ERR to whoever was waiting on it. terminate()
+        # atomically removes ALL state for the key (L7) and hands back
+        # the origin + channel needed for delivery.
+        for key in dead_keys:
+            state = self._requests.terminate(key, TerminalKind.MASTER_DIED)
+            if state is None:
+                continue  # raced another terminal — already fully cleaned
 
-                xid, rid = key
-                # A dead relay master is a runtime-environment failure —
-                # Environment (docs/failure-taxonomy.md).
-                err_frame = Frame.err(rid, "MASTER_DIED", AttributionClass.ENVIRONMENT, f"Relay master {master_idx} connection closed")
-                err_frame.routing_id = xid
+            xid, rid = key
+            # A dead relay master is a runtime-environment failure —
+            # Environment (docs/failure-taxonomy.md).
+            err_frame = Frame.err(rid, "MASTER_DIED", AttributionClass.ENVIRONMENT, f"Relay master {master_idx} connection closed")
+            err_frame.routing_id = xid
 
-                if state.origin is None:
-                    # Send result discarded, not drop-counted — matches
-                    # `cancel_request` and the reference's `let _ = tx.send(...)`.
-                    if state.external_channel is not None:
-                        try:
-                            state.external_channel(err_frame)
-                        except Exception:
-                            pass
-                else:
-                    src_idx = state.origin
-                    if 0 <= src_idx < len(self._masters) and self._masters[src_idx].healthy:
-                        try:
-                            self._masters[src_idx].socket_writer.write(err_frame)
-                        except Exception:
-                            pass
+            if state.origin is None:
+                # Send result discarded, not drop-counted — matches
+                # `cancel_request` and the reference's `let _ = tx.send(...)`.
+                if state.external_channel is not None:
+                    try:
+                        state.external_channel(err_frame)
+                    except Exception:
+                        pass
+            else:
+                src_idx = state.origin
+                if 0 <= src_idx < len(self._masters) and not self._masters[src_idx].detached:
+                    try:
+                        self._masters[src_idx].socket_writer.write(err_frame)
+                    except Exception:
+                        pass
 
-            # Rebuild cap table without dead master.
-            # `_rebuild_installed_cartridges` must run before
-            # `_rebuild_capabilities` so the latter sees the
-            # current aggregate.
-            self._rebuild_cap_table()
-            self._rebuild_installed_cartridges()
-            self._rebuild_capabilities()
-            self._rebuild_limits()
+        self._rebuild_routing_locked()
+
+    def _rebuild_routing_locked(self) -> None:
+        """Derive what the switch shows and routes by from what its hosts last
+        announced and whether each is ready. ``_rebuild_capabilities`` reads the
+        inventory, so that is rebuilt first. Caller holds ``self._lock``."""
+        self._rebuild_cap_table()
+        self._rebuild_installed_cartridges()
+        self._rebuild_capabilities()
+        self._rebuild_limits()
 
     def _rebuild_cap_table(self):
-        """Rebuild the cap table: one entry per cap of every attached
-        cartridge of every healthy master, in attach order."""
+        """Rebuild the cap table: one entry per cap of exactly what each ready
+        host's last announcement attaches, in attach order."""
         self._cap_table.clear()
         for idx, master in enumerate(self._masters):
-            if master.healthy:
+            routed = master.routed()
+            if routed:
                 for cartridge in master.installed_cartridges:
-                    if cartridge.attachment_error is not None:
-                        continue
                     address = CartridgeAddress.of(cartridge)
+                    if str(address) not in routed:
+                        continue
                     # Each cap was checked when the master's RelayNotify was
                     # read: one that is no cap URN refuses the RelayNotify
                     # whole, so every cap here parses.
@@ -1876,12 +1729,11 @@ class RelaySwitch:
         """Rebuild the aggregate installed-cartridge inventory.
 
         The inventory aggregate is the "what is physically installed and known
-        to any master" view and is deliberately NOT health-filtered. Filtering
-        by master health caused the "all cartridges disappeared" symptom on
+        to any master" view, whatever host is ready. Filtering by that caused the "all cartridges disappeared" symptom on
         every transient master flap (reconnect, restart, RelayNotify race at
         startup). Reachability lives in
         ``InstalledCartridgeRecord.runtime_stats.running`` per cartridge, not
-        in whether the parent master happens to be unhealthy this tick.
+        in whether its host happens not to be ready this tick.
 
         Dedup is on the FULL identity tuple
         ``(registry_url, channel, id, version, sha256)``: two installs of the
@@ -1924,33 +1776,27 @@ class RelaySwitch:
 
         The wire payload now carries caps inside
         ``installed_cartridges[*].cap_groups``; the relay republishes
-        the union of every healthy master's installed cartridges so the
+        the union of every host's installed cartridges so the
         engine sees one combined view and derives the flat cap-urn list
         itself.
         """
         installed = [_installed_cartridge_record_to_wire(ic)
                      for ic in self._aggregate_installed_cartridges]
 
-        manifest = {"installed_cartridges": installed}
+        manifest = {
+            # Every host has looked, or this announcement does not say so.
+            "discovered": all(master.discovered for master in self._masters),
+            "installed_cartridges": installed,
+        }
         self._aggregate_capabilities = json.dumps(manifest).encode("utf-8")
 
-        # Routable-capability set: the health-filtered union of cap URNs (the
-        # JSON array of *routable* caps — a cap only appears once its master is
-        # healthy / identity-verified). This is the engine-readiness signal,
-        # distinct from the unfiltered inventory manifest above. Fire the watch
-        # only when the routable set actually CHANGES so a deferred probe
-        # completing (which flips a master healthy and adds its caps) wakes the
-        # engine, without a notify storm from unrelated rebuilds. ``send_replace``
+        # Routable-capability set: the union of the ready hosts' cap URNs (the
+        # JSON array of *routable* caps). This is the engine-readiness signal,
+        # distinct from the inventory manifest above. Fire the watch only when
+        # the routable set actually CHANGES so a host's answer wakes the engine,
+        # without a notify storm from unrelated rebuilds. ``send_replace``
         # persists the value across zero-subscriber windows.
-        routable: List[str] = []
-        seen_routable: set = set()
-        for master in self._masters:
-            if master.healthy:
-                for cap in master.caps:
-                    if cap not in seen_routable:
-                        seen_routable.add(cap)
-                        routable.append(cap)
-        routable.sort()
+        routable = sorted({entry.cap.to_string() for entry in self._cap_table})
         new_routable = json.dumps(routable).encode("utf-8")
         if new_routable != self._routable_caps_bytes:
             self._routable_caps_bytes = new_routable
@@ -1963,7 +1809,7 @@ class RelaySwitch:
         min_reorder = 2**63 - 1
 
         for master in self._masters:
-            if master.healthy:
+            if master.ready():
                 if master.limits.max_frame < min_frame:
                     min_frame = master.limits.max_frame
                 if master.limits.max_chunk < min_chunk:
@@ -2065,27 +1911,29 @@ class _MasterConnection:
 
     ``id`` is the stable identity of this slot. Once set at slot
     creation it is never overwritten; reattach-by-id matches against
-    it. Re-adding the same id while ``healthy`` is rejected at the
-    add path.
+    it. Re-adding the same id while it is connected is rejected at the
+    add path. A slot is made before its host joins it.
     """
     id: str
-    socket_writer: FrameWriter
-    manifest: bytes
-    limits: Limits
-    caps: List[str]
-    installed_cartridges: List[InstalledCartridgeRecord]
-    healthy: bool
-    reader_handle: threading.Thread
-    #: True once the slot's CONNECTION has been declared gone by
-    #: ``_handle_master_death``; together with ``reader_handle.is_alive()``
-    #: this decides attachment — a slot is attached while its reader lives
-    #: and no death has been declared, healthy or not. Cleared on reattach.
-    detached: bool = False
-    #: Most recent attachment / identity-probe failure reason, or None when
-    #: the slot is healthy. Mirrors the reference ``MasterConnection.last_error``.
-    #: Populated when a connect-time / runtime identity probe fails so the
-    #: inventory surface can show why a master is held back from routing.
-    last_error: Optional[str] = None
+    socket_writer: Optional[FrameWriter] = None
+    limits: Limits = field(default_factory=Limits.default)
+    #: What the host last announced, as it announced it: the switch writes
+    #: nothing of its own into it.
+    installed_cartridges: List[InstalledCartridgeRecord] = field(default_factory=list)
+    discovered: bool = False
+    #: What the switch holds of the host on its present connection: what it
+    #: attaches, and whether it has answered.
+    host: HostState = field(default_factory=HostState)
+    #: Counts the connections this slot has had: what a former one still
+    #: delivers is not the present one's.
+    connection: int = 0
+    reader_handle: Optional[threading.Thread] = None
+    #: True while the slot has no connection: before its host joins, and once
+    #: its reader saw the end or its death was declared. This alone decides
+    #: attachment, never whether the host is ready.
+    detached: bool = True
+    #: What ended the last connection, when reading it failed.
+    closed_by: Optional[str] = None
     #: Latest per-host protocol stats (drops, routing-table sizes, GC totals)
     #: reported by this master's RelayNotify. ``None`` until the first
     #: advertisement that carries them — the field is a per-republish
@@ -2093,146 +1941,61 @@ class _MasterConnection:
     #: parsed-and-discarded) so ``protocol_stats().hosts`` can name the host
     #: behind a drop. Mirrors the reference ``MasterConnection.host_protocol_stats``.
     host_protocol_stats: Optional[HostProtocolStats] = None
-    #: The cartridges that did not pass this switch's identity check.
-    failed_checks: "_FailedChecks" = field(default_factory=lambda: _FailedChecks())
 
+    def ready(self) -> bool:
+        """Whether calls go to this host: its connection is open, its last
+        announcement could be read, and it has answered or attaches nothing."""
+        return not self.detached and model.host_ready(self.host.view)
 
-class _CartridgeCheckFailed(Exception):
-    """A cartridge did not pass its identity check; its host goes on."""
+    def routed(self) -> Set[str]:
+        """The cartridges calls go to on this host, by their addresses."""
+        return set() if self.detached else set(model.host_routes(self.host.view))
 
-    def __init__(self, checked: Checked, why: str):
-        super().__init__(why)
-        self.checked = checked
-
-
-class _FailedChecks:
-    """The cartridges of a master that did not pass the switch's identity
-    check, with why. Their host may go on listing one as attached — it can
-    start a cartridge that then answers no call — so each inventory the host
-    sends is read with these over it, for as long as it lists them."""
-
-    def __init__(self) -> None:
-        self._failed: Dict[CartridgeAddress, CartridgeAttachmentError] = {}
-
-    def add(self, cartridge: CartridgeAddress, why: str) -> None:
-        self._failed[cartridge] = CartridgeAttachmentError(
-            kind=CartridgeAttachmentErrorKind.IDENTITY_REJECTED,
-            message=why,
-            detected_at_unix_seconds=int(time.time()),
-        )
-
-    def mark(self, cartridges: List[InstalledCartridgeRecord]) -> None:
-        """Mark in ``cartridges`` those that failed: not attached, with no caps
-        to route to. The host's own reason for one stands. One the host no
-        longer lists is forgotten."""
-        listed = {CartridgeAddress.of(record) for record in cartridges}
-        self._failed = {address: error for address, error in self._failed.items() if address in listed}
-        for record in cartridges:
-            error = self._failed.get(CartridgeAddress.of(record))
-            if error is not None and record.attachment_error is None:
-                record.attachment_error = error
-                record.cap_groups = []
+    def waiting_reason(self) -> Optional[str]:
+        """Why no call goes to this host yet; ``None`` when it is ready."""
+        if self.ready():
+            return None
+        if self.detached:
+            return f"the connection to host '{self.id}' is closed" + (f": {self.closed_by}" if self.closed_by else "")
+        if self.host.view.unreadable:
+            return self.host.malformed
+        reasons = [f"{cartridge}: {why}" for cartridge, why in self.host.no_answers.items()]
+        if not model.host_silent(self.host.view):
+            reasons.append(f"host '{self.id}' was asked whether it answers, and has not answered yet")
+        return "; ".join(reasons)
 
 
 @dataclass
 class _Opening:
-    """What a host has said of itself as its connection opens, and what the
-    checks made on that connection found."""
+    """A host's connection once it has opened: its two ends, and what the host
+    announced first."""
 
+    reader: FrameReader
+    writer: FrameWriter
     manifest: bytes
     limits: Limits
-    caps: List[str]
+
+
+@dataclass
+class _Announcement:
+    """What a RelayNotify says of its host."""
+
+    #: Whether the host has looked at all at what is installed.
+    discovered: bool
     installed_cartridges: List[InstalledCartridgeRecord]
     host_protocol_stats: Optional[HostProtocolStats]
-    failed: _FailedChecks = field(default_factory=_FailedChecks)
-
-    def check_host(self, reader: FrameReader, writer: FrameWriter, master_idx: int) -> None:
-        """Check the host's cartridges until it is known whether it is ready
-        (``host_readiness``). Raises ``ProtocolError`` saying why it is not."""
-        checked: List[Checked] = []
-        reasons: List[str] = []
-        while True:
-            target = host_readiness(self.installed_cartridges, checked)
-            if target is HostReadiness.READY:
-                return
-            if target is HostReadiness.UNANSWERED:
-                raise ProtocolError("; ".join(reasons))
-            try:
-                self._check_cartridge(target, reader, writer, master_idx)
-                checked.append(Checked.PASSED)
-            except _CartridgeCheckFailed as failure:
-                _say_check_failed(target, str(failure))
-                self.failed.add(target, str(failure))
-                self.failed.mark(self.installed_cartridges)
-                self.caps = _cap_urns_of(self.installed_cartridges)
-                checked.append(failure.checked)
-                reasons.append(str(failure))
-
-    def _check_cartridge(
-        self, target: CartridgeAddress, reader: FrameReader, writer: FrameWriter, master_idx: int
-    ) -> None:
-        rid = MessageId.new_uuid()
-        frames = identity_probe_frames(rid, MessageId(0))
-        target.stamp(frames[0])
-        try:
-            for frame in frames:
-                writer.write(frame)
-        except Exception as e:
-            raise ProtocolError(f"identity verification send failed: {e}") from e
-        echo = IdentityEcho()
-        while True:
-            try:
-                frame = reader.read()
-            except Exception as e:
-                raise ProtocolError(f"identity verification read failed: {e}") from e
-            if frame is None:
-                raise ProtocolError("connection closed during identity verification")
-            # The host says again what it holds when a start it made for the
-            # check changed it, and says so before it answers the check.
-            if frame.frame_type == FrameType.RELAY_NOTIFY:
-                self.manifest, self.limits = _read_relay_notify(frame, master_idx)
-                _, self.installed_cartridges, self.host_protocol_stats = _parse_relay_notify_payload(self.manifest)
-                self.failed.mark(self.installed_cartridges)
-                self.caps = _cap_urns_of(self.installed_cartridges)
-                reader.set_limits(self.limits)
-                writer.set_limits(self.limits)
-                continue
-            # What answers an earlier check, too late, says nothing of this one.
-            if frame.id != rid:
-                continue
-            try:
-                if echo.accept(frame):
-                    return
-            except HandshakeError as e:
-                raise _CartridgeCheckFailed(Checked.FAILED, f"identity verification failed: {e}") from e
 
 
 # =============================================================================
 # HELPER FUNCTIONS
 # =============================================================================
 
-def _say_check_failed(cartridge: CartridgeAddress, why: str) -> None:
-    """A cartridge that did not pass its check, in the log; the inventory
-    carries the same reason to who looks at the cartridges."""
-    logger.error(
-        "[RelaySwitch] cartridge %s did not pass its identity check and is not attached; "
-        "its host goes on without it: %s",
-        cartridge.id,
-        why,
-    )
-
-
-def _cap_urns_of(cartridges: List[InstalledCartridgeRecord]) -> List[str]:
-    """The caps of ``cartridges``, each once, in first-seen order."""
-    return list(dict.fromkeys(urn for record in cartridges for urn in record.cap_urns()))
-
-
 def _installed_cartridge_record_to_wire(ic: InstalledCartridgeRecord) -> dict:
     """Serialize an ``InstalledCartridgeRecord`` to its wire dict.
 
     Field presence mirrors the reference ``skip_serializing_if`` rules: empty
-    ``cap_groups``, absent ``attachment_error`` / ``runtime_stats``, and a
-    default (``DISCOVERED``) ``lifecycle`` are omitted so the JSON is
+    ``cap_groups`` / ``declared_caps`` and absent ``attachment_error`` /
+    ``runtime_stats`` are omitted so the JSON is
     byte-identical to what the Rust/Go producers emit for the same record.
     """
     out: dict = {
@@ -2265,9 +2028,8 @@ def _installed_cartridge_record_to_wire(ic: InstalledCartridgeRecord) -> dict:
             "protocol_drops_total": rs.protocol_drops_total,
             "pools": {name: state.to_dict() for name, state in rs.pools.items()},
         }
-    lifecycle = ic.effective_lifecycle()
-    if lifecycle != CartridgeLifecycle.DISCOVERED:
-        out["lifecycle"] = lifecycle.value
+    if ic.declared_caps:
+        out["declared_caps"] = list(ic.declared_caps)
     return out
 
 
@@ -2344,24 +2106,24 @@ def _admission_chain(
     ]
 
 
-def _read_relay_notify(frame: Frame, master_idx: int) -> Tuple[bytes, Limits]:
+def _read_relay_notify(frame: Frame, who: str) -> Tuple[bytes, Limits]:
     """A RelayNotify's manifest and limits, read strictly: one missing or
     malformed is this switch's protocol error, naming the master and the
     field (12.2)."""
     try:
         return frame.relay_notify_manifest(), frame.relay_notify_limits()
     except FrameProtocolError as e:
-        raise ProtocolError(f"master {master_idx}: {e}") from e
+        raise ProtocolError(f"{who}: {e}") from e
 
 
 def _parse_relay_notify_payload(
     manifest: bytes,
-) -> Tuple[List[str], List[InstalledCartridgeRecord], Optional[HostProtocolStats]]:
-    """Parse installed cartridges (with cap_groups) from a RelayNotify manifest JSON.
+) -> _Announcement:
+    """Parse what a host announces from a RelayNotify manifest JSON.
 
-    The payload carries ``installed_cartridges``, each with a ``cap_groups``
-    array. The flat cap-urn list returned alongside is computed from those
-    groups — it is no longer transmitted on the wire. The payload may also
+    The payload says whether the host has looked at all (``discovered``) and
+    carries ``installed_cartridges``, each attached, with its ``cap_groups``, or
+    not, with its ``attachment_error``. The payload may also
     carry a ``host_protocol_stats`` object (L8): the host's protocol
     observability snapshot, refreshed with each stats republish.
     """
@@ -2369,6 +2131,16 @@ def _parse_relay_notify_payload(
         parsed = json.loads(manifest.decode("utf-8"))
     except json.JSONDecodeError as e:
         raise ProtocolError(f"Failed to parse manifest JSON: {e}")
+
+    if not isinstance(parsed, dict):
+        raise ProtocolError(f"manifest must be an object, got {type(parsed)}")
+    if "discovered" not in parsed:
+        raise ProtocolError(
+            "manifest missing required discovered: a host says whether it has looked at what is installed"
+        )
+    discovered = parsed["discovered"]
+    if not isinstance(discovered, bool):
+        raise ProtocolError(f"discovered is neither true nor false: {discovered!r}")
 
     if "installed_cartridges" not in parsed:
         raise ProtocolError("manifest missing required installed_cartridges array")
@@ -2379,6 +2151,25 @@ def _parse_relay_notify_payload(
 
     installed_cartridges: List[InstalledCartridgeRecord] = []
     for item in ic_raw:
+        if not isinstance(item, dict):
+            raise ProtocolError(f"installed_cartridges entry must be an object, got {type(item)}")
+        # The host's decision is the whole of a record: attached, with what it
+        # can do; or not attached, with why, and no cap_groups.
+        if "lifecycle" in item:
+            raise ProtocolError(
+                f"cartridge '{item.get('id')}' carries a `lifecycle`: a host announces only what it has "
+                "decided, attached or not with why"
+            )
+        refused = item.get("attachment_error") is not None
+        if refused and "cap_groups" in item:
+            raise ProtocolError(
+                f"cartridge '{item.get('id')}' carries both `attachment_error` and `cap_groups`: one that is "
+                "not attached has no caps to route to"
+            )
+        if not refused and "declared_caps" in item:
+            raise ProtocolError(
+                f"cartridge '{item.get('id')}' is attached and carries `declared_caps`: its caps are its `cap_groups`"
+            )
         # (registry_url, channel) are both part of every
         # install's identity. Reject entries that omit either
         # — an upstream that ships an InstalledCartridgeRecord
@@ -2439,15 +2230,17 @@ def _parse_relay_notify_payload(
                 new_caps.append(new_cap)
             new_group["caps"] = new_caps
             cap_groups_canonical.append(new_group)
-        # Optional attachment_error (present ⇔ the cartridge failed to attach).
         attachment_error = None
-        ae_raw = item.get("attachment_error")
-        if isinstance(ae_raw, dict):
-            attachment_error = CartridgeAttachmentError(
-                kind=CartridgeAttachmentErrorKind(ae_raw.get("kind")),
-                message=str(ae_raw.get("message", "")),
-                detected_at_unix_seconds=int(ae_raw.get("detected_at_unix_seconds", 0)),
-            )
+        if refused:
+            ae_raw = item["attachment_error"]
+            try:
+                attachment_error = CartridgeAttachmentError(
+                    kind=CartridgeAttachmentErrorKind(ae_raw["kind"]),
+                    message=str(ae_raw["message"]),
+                    detected_at_unix_seconds=int(ae_raw["detected_at_unix_seconds"]),
+                )
+            except (KeyError, TypeError, ValueError) as e:
+                raise ProtocolError(f"cartridge '{item.get('id')}' has an `attachment_error` that cannot be read: {e!r}") from e
 
         # Optional runtime_stats.
         runtime_stats = None
@@ -2456,7 +2249,7 @@ def _parse_relay_notify_payload(
             from capdag.bifaci.pools import PoolState
             pools_raw = rs_raw.get("pools")
             if not isinstance(pools_raw, dict):
-                raise ValueError("runtime_stats.pools is required")
+                raise ProtocolError("runtime_stats.pools is required")
             runtime_stats = CartridgeRuntimeStats(
                 pools={name: PoolState.from_dict(state) for name, state in pools_raw.items()},
                 running=bool(rs_raw.get("running", False)),
@@ -2470,14 +2263,6 @@ def _parse_relay_notify_payload(
                 protocol_drops_total=rs_raw.get("protocol_drops_total"),
             )
 
-        # Optional lifecycle — defaults to DISCOVERED (the safe sentinel) when
-        # absent, so an unset field is never mistaken for OPERATIONAL.
-        lifecycle_raw = item.get("lifecycle")
-        if lifecycle_raw is None:
-            lifecycle = CartridgeLifecycle.DISCOVERED
-        else:
-            lifecycle = CartridgeLifecycle(lifecycle_raw)
-
         installed_cartridges.append(InstalledCartridgeRecord(
             registry_url=registry_url_raw,
             id=str(item.get("id", "")),
@@ -2487,19 +2272,11 @@ def _parse_relay_notify_payload(
             cap_groups=cap_groups_canonical,
             attachment_error=attachment_error,
             runtime_stats=runtime_stats,
-            lifecycle=lifecycle,
+            declared_caps=[str(urn) for urn in item.get("declared_caps", [])],
         ))
 
-    # Derive the flat cap-urn union from cap_groups across all installed
-    # cartridges, preserving first-seen order.
-    seen_caps: set = set()
-    caps: List[str] = []
-    for cart in installed_cartridges:
-        for urn in cart.cap_urns():
-            if urn in seen_caps:
-                continue
-            seen_caps.add(urn)
-            caps.append(urn)
+    for cartridge in installed_cartridges:
+        cartridge.cap_urns()  # raises on a cap that is no cap URN
 
     # Host-level protocol observability (L8): drops, routing-table sizes, GC
     # totals. Absent on initial capability advertisements — a per-republish
@@ -2509,4 +2286,4 @@ def _parse_relay_notify_payload(
     if isinstance(hps_raw, dict):
         host_protocol_stats = HostProtocolStats.from_dict(hps_raw)
 
-    return caps, installed_cartridges, host_protocol_stats
+    return _Announcement(discovered, installed_cartridges, host_protocol_stats)

@@ -395,7 +395,7 @@ def test_299_empty_payload_roundtrip():
 # =============================================================================
 # Full relay-path integration tests (engine → relay → host → cartridge → back)
 # Ported from Rust src/bifaci/integration_tests.rs. The CartridgeHost is the
-# Python mirror of Rust's CartridgeHostRuntime.
+# Python mirror of Rust's cartridge host.
 # =============================================================================
 
 

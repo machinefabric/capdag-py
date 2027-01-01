@@ -952,7 +952,7 @@ def _verify_identity_with(reader: FrameReader, writer: FrameWriter, frames: list
 
 
 # =============================================================================
-# Async I/O - for CartridgeHostRuntime
+# Async I/O
 # =============================================================================
 
 

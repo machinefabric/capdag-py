@@ -518,9 +518,9 @@ class InProcessCartridgeHost:
                 "memory_rss_mb": 0,
                 "restart_count": 0,
             },
-            "lifecycle": "operational",
         }
-        payload = {"installed_cartridges": [cartridge]}
+        # Its handlers are all there is, and were given to it.
+        payload = {"discovered": True, "installed_cartridges": [cartridge]}
         return json.dumps(payload).encode("utf-8")
 
     @staticmethod

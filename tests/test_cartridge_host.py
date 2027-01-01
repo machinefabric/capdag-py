@@ -11,7 +11,7 @@ Socket lifecycle rules:
 
 import json
 import logging
-import io
+import dataclasses
 import os
 import socket
 import tempfile
@@ -21,18 +21,33 @@ import time
 
 import pytest
 
+from capdag import _formal as model
+from capdag.bifaci.cartridge_json import hash_cartridge_directory
+from capdag.bifaci.death import StreamEnd
 from capdag.bifaci.host_runtime import (
     CartridgeHost,
+    Roster,
     _parse_cap_groups_from_manifest,
 )
 from capdag.bifaci.cartridge_address import TARGET_CARTRIDGE_META, CartridgeAddress
 from capdag.bifaci.cartridge_repo import CartridgeChannel
-from capdag.bifaci.relay_switch import CartridgeAttachmentErrorKind, CartridgeLifecycle
-from capdag.bifaci.frame import AttributionClass, Frame, FrameType, Limits, MessageId, compute_checksum
+from capdag.bifaci.relay_switch import CartridgeAttachmentErrorKind
+from capdag.bifaci.frame import AttributionClass, Frame, FrameType, MessageId, compute_checksum
 from capdag.bifaci.io import (
     FrameReader,
     FrameWriter,
     handshake_accept,
+)
+
+from tests.host_fixtures import (
+    SentFrames,
+    call_to,
+    driven_host,
+    end_call,
+    fails_to_start,
+    refused_as,
+    runs,
+    spec_of,
 )
 
 CAP_IDENTITY = "cap:effect=none"
@@ -462,7 +477,6 @@ def test_6601_attached_cartridge_identity_derived_from_manifest():
     assert record.sha256 == again.sha256
     # Attached ⇒ already verified ⇒ operational, no attachment error.
     assert record.attachment_error is None
-    assert record.lifecycle == CartridgeLifecycle.OPERATIONAL
 
     # Garbage / incomplete manifest ⇒ no identity (caller still attaches; the
     # record is honestly absent rather than fabricated).
@@ -1132,7 +1146,7 @@ def test_13211_a_cartridge_that_aborts_mid_frame_is_reported_with_its_signal(tmp
 # status that stopped it, and any other code is the program's own, shown
 # signed and in hex when its high bit is set.
 def test_13212_a_windows_exit_code_names_its_exception():
-    from capdag.bifaci.host_runtime import describe_windows_exit_code
+    from capdag.bifaci.death import describe_windows_exit_code
 
     assert describe_windows_exit_code(0xC0000409) == "exception 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN)"
     assert describe_windows_exit_code(0xC0000005) == "exception 0xC0000005 (STATUS_ACCESS_VIOLATION)"
@@ -1382,9 +1396,8 @@ def test_7425_two_artifacts_of_one_identity_on_a_host_are_both_left_unattached(t
     host = _policed_host()
 
     def register(directory, name):
-        host.register_cartridge_dir(
-            str(directory / name), None, str(directory), name, CartridgeChannel.RELEASE, None, "1.0.0", caps, None,
-        )
+        spec = spec_of(name, directory, hash_cartridge_directory(directory), directory / name)
+        host.register_cartridge_dir(dataclasses.replace(spec, cap_groups=caps))
 
     def inventory():
         with host._lock:
@@ -1443,9 +1456,9 @@ def test_7425_two_artifacts_of_one_identity_on_a_host_are_both_left_unattached(t
 
     # One leaves: the other is attached again.
     with host._lock:
-        leaving = next(c for c in host._cartridges if c.cartridge_dir == str(second))
-        leaving.removed = True
-        host._refuse_duplicates_locked()
+        leaving = next(i for i, c in enumerate(host._cartridges) if c.cartridge_dir == str(second))
+        host._hosted_on_locked(leaving, model.HostedEventRetire())
+        host._refuse_twins_locked()
     twins = [record for record in inventory() if record["id"] == "twin"]
     assert len(twins) == 1
     assert twins[0].get("attachment_error") is None, "the one left is attached"
@@ -1549,14 +1562,9 @@ def test_6623_cartridge_death_keeps_known_caps_advertised():
     }]
     register_temp_cartridge(host, "cartridge", cap_groups)
 
-    with host._lock:
-        host._cartridges[0].running = True
-        host._cartridges[0].generation = 1
-
-    from capdag.bifaci.host_runtime import _StreamEnd
-
-    relay_writer = FrameWriter(io.BytesIO())
-    host._handle_cartridge_death(0, 1, _StreamEnd.closed(), relay_writer)
+    out = SentFrames()
+    runs(host, 0, out)
+    host._handle_cartridge_death(0, host._cartridges[0].generation, StreamEnd.closed(), out)
 
     # Inventory advertised to the engine: same cap_groups, carried under the
     # cartridge's real (binary-hash) identity. Advertisement is identity-gated,
@@ -1581,20 +1589,16 @@ def test_8067_stale_reader_death_cannot_kill_replacement_generation():
         }],
         "adapter_urns": [],
     }])
-    with host._lock:
-        cartridge = host._cartridges[0]
-        cartridge.running = True
-        cartridge.generation = 7
+    out = SentFrames()
+    runs(host, 0, out)
+    host._cartridges[0].generation = 7
 
-    from capdag.bifaci.host_runtime import _StreamEnd
-
-    relay_writer = FrameWriter(io.BytesIO())
-    host._handle_cartridge_death(0, 6, _StreamEnd.closed(), relay_writer)
+    host._handle_cartridge_death(0, 6, StreamEnd.closed(), out)
     with host._lock:
         assert host._cartridges[0].running
         assert host._cartridges[0].generation == 7
 
-    host._handle_cartridge_death(0, 7, _StreamEnd.closed(), relay_writer)
+    host._handle_cartridge_death(0, 7, StreamEnd.closed(), out)
     with host._lock:
         assert not host._cartridges[0].running
         assert host._cartridges[0].generation == 8
@@ -1629,7 +1633,8 @@ def test_662_rebuild_capabilities_includes_non_running_cartridges():
     assert any("ocr" in cap for cap in caps)
 
 
-# TEST663: Cartridge with hello_failed is permanently removed from capabilities
+# TEST663: a cartridge that could not be started has no caps to route to, until its
+# host looks again
 def test_663_hello_failed_cartridge_removed_from_capabilities():
     host = _policed_host()
     register_temp_cartridge(host, "broken", [{
@@ -1641,9 +1646,7 @@ def test_663_hello_failed_cartridge_removed_from_capabilities():
         "adapter_urns": [],
     }])
 
-    with host._lock:
-        host._cartridges[0].hello_failed = True
-        host._rebuild_capabilities()
+    fails_to_start(host, 0, SentFrames(), CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, "it did not greet")
 
     caps_json = host.capabilities()
     if caps_json is not None:
@@ -1664,9 +1667,9 @@ def test_664_running_cartridge_uses_manifest_caps():
         "adapter_urns": [],
     }])
 
+    runs(host, 0, SentFrames())
     with host._lock:
         cartridge = host._cartridges[0]
-        cartridge.running = True
         # Simulate post-HELLO refresh — manifest cap_groups overwrite
         # the registration-time groups.
         cartridge.cap_groups = [{
@@ -1704,10 +1707,10 @@ def test_665_advertised_caps_mixed_running_and_non_running():
         "adapter_urns": [],
     }])
 
+    runs(host, 0, SentFrames())
     with host._lock:
         # Simulate post-HELLO: running cartridge replaces its
         # registration-time cap_groups with the manifest's cap_groups.
-        host._cartridges[0].running = True
         host._cartridges[0].cap_groups = [{
             "name": "default",
             "caps": [
@@ -1726,7 +1729,7 @@ def test_665_advertised_caps_mixed_running_and_non_running():
 
 # TEST1871: SyncRoster updates the LIVE host inventory in place — the engine sees an added registered-dir cartridge via a fresh RelayNotify without reconnecting, and a subsequent empty sync removes it. This is the macOS-XPC `syncDiscoveryOutcomes` parity path the daemon uses after a registry verdict flips a held cartridge to Listed.
 def test_1871_sync_roster_adds_and_removes_registered_dir_live(tmp_path):
-    from capdag.bifaci.host_runtime import RegisteredDirSpec
+    from capdag.bifaci.host_runtime import RegisteredDirSpec, Roster
     from capdag.bifaci.cartridge_repo import CartridgeChannel
 
     # A valid registered-dir cartridge (hashable dir + cartridge.json).
@@ -1765,7 +1768,7 @@ def test_1871_sync_roster_adds_and_removes_registered_dir_live(tmp_path):
         result["initial"] = read_notify_ids(r)
 
         # Add the cartridge live.
-        handle.sync_roster([
+        handle.sync_roster(Roster(attached=[
             RegisteredDirSpec(
                 entry_point=str(entry),
                 interpreter=None,
@@ -1784,13 +1787,13 @@ def test_1871_sync_roster_adds_and_removes_registered_dir_live(tmp_path):
                     }],
                     "adapter_urns": [],
                 }],
-                bundle_sha256=None,
+                sha256=hash_cartridge_directory(tmp_path),
             )
-        ])
+        ]))
         result["after_add"] = read_notify_ids(r)
 
         # Remove it again (empty roster).
-        handle.sync_roster([])
+        handle.sync_roster(Roster())
         result["after_remove"] = read_notify_ids(r)
 
         close_socks(engine_socks)
@@ -1818,33 +1821,8 @@ def test_1871_sync_roster_adds_and_removes_registered_dir_live(tmp_path):
 # advertisement carrying a handshake_failed attachment error and no cap
 # groups — failure is named, never silently absent; a roster-retired
 # cartridge disappears entirely.
-def test_7089_hello_failed_stays_in_inventory_with_error(tmp_path):
-    from capdag.bifaci.relay_switch import (
-        CartridgeAttachmentError,
-        CartridgeAttachmentErrorKind,
-        InstalledCartridgeRecord,
-    )
-
-    (tmp_path / "cartridge.json").write_text(
-        '{"name":"stalecart","version":"1.0.0","channel":"release","registry_url":null,'
-        '"entry":"bin","installed_at":"2026-01-01T00:00:00Z","installed_from":"dev"}',
-        encoding="utf-8",
-    )
-    entry = tmp_path / "bin"
-    entry.write_text("#!/bin/sh\n", encoding="utf-8")
-
-    host = _policed_host()
-    host.register_cartridge_dir(
-        str(entry),
-        None,
-        str(tmp_path),
-        "stalecart",
-        CartridgeChannel.RELEASE,
-        None,
-        "1.0.0",
-        [],
-        None,
-    )
+def test_7089_hello_failed_stays_in_inventory_with_error():
+    host, out = driven_host(spec_of("stalecart", caps=(CAP_IDENTITY,)))
 
     # Healthy (never spawned): advertised without an attachment error.
     with host._lock:
@@ -1852,55 +1830,35 @@ def test_7089_hello_failed_stays_in_inventory_with_error(tmp_path):
     assert len(records) == 1
     assert records[0].get("attachment_error") is None
 
-    # HELLO permanently fails (e.g. a pre-v4 binary rejected by the version
-    # check): the record STAYS, carrying the failure — the UI must always be
-    # able to name why a cartridge is not serving.
+    # Its start fails (e.g. a pre-v4 binary rejected by the version check): the
+    # record STAYS, carrying the failure — the UI must always be able to name why
+    # a cartridge is not serving.
+    fails_to_start(host, 0, out, CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, "it is of another protocol")
     with host._lock:
-        host._cartridges[0].hello_failed = True
         records = host._build_installed_cartridge_identities()
     assert len(records) == 1, (
         "a hello-failed cartridge must remain in the inventory (never silent)"
     )
     record = records[0]
     assert record["id"] == "stalecart"
-    assert record.get("cap_groups", []) == [], "failed ⇒ never routable"
+    assert "cap_groups" not in record, "failed ⇒ never routable"
+    assert record["declared_caps"] == [CAP_IDENTITY], "what it could do is still named"
     error = record.get("attachment_error")
     assert error is not None, "failure must be named on the record"
     assert error["kind"] == CartridgeAttachmentErrorKind.HANDSHAKE_FAILED.value, (
         "the failure kind identifies the handshake as the cause"
     )
 
-    # Static inventory records (discovery outcomes the host doesn't manage)
-    # ride every advertisement too.
-    host.set_static_inventory_records([
-        InstalledCartridgeRecord(
-            registry_url=None,
-            channel=CartridgeChannel.RELEASE.value,
-            id="rejectedcart",
-            version="2.0.0",
-            sha256="",
-            cap_groups=[],
-            attachment_error=CartridgeAttachmentError(
-                kind=CartridgeAttachmentErrorKind.INCOMPATIBLE,
-                message="version not listed in registry",
-                detected_at_unix_seconds=1,
-            ),
-            runtime_stats=None,
-            lifecycle=CartridgeLifecycle.DISCOVERED,
-        )
-    ])
-    with host._lock:
-        records = host._build_installed_cartridge_identities()
-    assert len(records) == 2, "static inventory merges into every advertisement"
-    assert any(r["id"] == "rejectedcart" for r in records)
-
-    # Roster retirement is NOT a failure: a removed cartridge disappears
-    # from the inventory entirely (there is nothing to report).
-    with host._lock:
-        host._cartridges[0].removed = True
-        records = host._build_installed_cartridge_identities()
-    assert len(records) == 1, "retired installs vanish from the inventory"
-    assert records[0]["id"] == "rejectedcart"
+    # Those the roster refuses, which the host was never given to run, ride
+    # every announcement too; one that is gone is not announced: there is nothing
+    # to report.
+    gone = Roster(refused=[refused_as(spec_of("rejectedcart", sha256=""), CartridgeAttachmentErrorKind.INCOMPATIBLE)])
+    host._sync_roster(gone)
+    assert [r["id"] for r in host._build_installed_cartridge_identities()] == ["rejectedcart"]
+    host._sync_roster(dataclasses.replace(gone, attached=[spec_of("stalecart")]))
+    assert {r["id"]: "attachment_error" in r for r in host._build_installed_cartridge_identities()} == {
+        "stalecart": False, "rejectedcart": True
+    }, "and one found again is tried afresh"
 
 
 # TEST7090: The cartridge's cumulative protocol drop counter (`drops_total`
@@ -1963,19 +1921,6 @@ def test_7090_heartbeat_drops_total_reaches_inventory_stats():
     assert records[0]["runtime_stats"]["protocol_drops_total"] == 45
 
 
-def _cap_groups_from_urns(urns):
-    """Single-group cap_groups from cap URN strings, in the wire shape the
-    host stores. Mirrors the reference test helper."""
-    return [{
-        "name": "default",
-        "caps": [
-            {"urn": u, "title": "Retiring", "aliases": ["retiring"], "args": []}
-            for u in urns
-        ],
-        "adapter_urns": [],
-    }]
-
-
 def _start_bundled(directory, recorded):
     """Register a bundled cartridge whose entry point cannot be started, held
     to ``recorded(directory)``, send one REQ for its cap, and answer the ERR
@@ -1995,20 +1940,11 @@ def _start_bundled(directory, recorded):
 
     cap = 'cap:in="media:void";test;out="media:void"'
     host = _policed_host()
-    host.register_cartridge_dir(
-        str(entry),
-        None,
-        str(directory),
-        "cart",
-        CartridgeChannel.RELEASE,
-        None,
-        "1.0.0",
-        _cap_groups_from_urns([cap]),
-        sha256,
-    )
+    spec = spec_of("cart", directory, sha256, entry, caps=(cap,))
+    host.register_cartridge_dir(dataclasses.replace(spec, bundled=True))
     # Registration takes the recorded hash as the cartridge's identity rather
     # than hashing the directory.
-    assert host._cartridges[0].installed_cartridge_record().sha256 == sha256
+    assert host._cartridges[0].installed_identity.sha256 == sha256
 
     hr, hw, pr, pw, hs, ps = make_conn()
     answered = [None]
@@ -2034,7 +1970,7 @@ def _start_bundled(directory, recorded):
     return (
         frame.error_code(),
         frame.error_message(),
-        host._cartridges[0].installed_cartridge_record(),
+        host._cartridges[0].installed_identity,
         advertised,
     )
 
@@ -2077,123 +2013,58 @@ def test_1962_a_changed_bundled_cartridge_is_refused_when_started(tmp_path):
     assert record.attachment_error.kind == CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING, record.attachment_error
 
 
-def _retire_fixture(tmp_path):
-    """A registered-dir cartridge, marked running, for roster-retire tests.
-    Mirrors the reference test helper."""
-    from capdag.bifaci.cartridge_repo import CartridgeChannel
+# TEST1945: a roster that no longer holds a busy cartridge lets it finish: it
+# leaves the announcement and takes no new call at once, its process is not
+# killed, and it is stopped when the last call it serves has ended.
+#
+# The incident this pins: a transient registry outage shrank the roster and the
+# host killed three cartridges outright, ERRing every request they were serving.
+def test_1945_roster_retire_drains_a_busy_cartridge_before_killing_it():
+    host, out = driven_host(spec_of())
+    runs(host, 0, out)
+    first, second = call_to(host, 0, out), call_to(host, 0, out)
+    out.take()
 
-    (tmp_path / "cartridge.json").write_text(
-        '{"name":"retiring","version":"1.0.0","channel":"release","registry_url":null,'
-        '"entry":"bin","installed_at":"2026-01-01T00:00:00Z","installed_from":"dev"}',
-        encoding="utf-8",
-    )
-    entry = tmp_path / "bin"
-    entry.write_text("#!/bin/sh\n", encoding="utf-8")
+    host._sync_roster(Roster())
+    said, errs = out.take()
+    assert said.installed_cartridges == [], "a retired cartridge leaves the announcement at once"
+    assert errs == [], "and the calls it serves go on"
+    assert host._cartridges[0].running
 
-    host = _policed_host()
-    host.register_cartridge_dir(
-        str(entry),
-        None,
-        str(tmp_path),
-        "retiring",
-        CartridgeChannel.RELEASE,
-        None,
-        "1.0.0",
-        _cap_groups_from_urns(['cap:in="media:void";out="media:void";retiring']),
-        None,
-    )
-    # Pretend it started: retirement only has to make a decision about a LIVE
-    # process.
-    host._cartridges[0].running = True
-    return host, entry
+    late = call_to(host, 0, out)
+    _, [err] = out.take()
+    assert (err.id, err.error_code()) == (late.id, "CARTRIDGE_NOT_FOUND"), "it takes no new call"
 
-
-# TEST1945: a roster retire DRAINS a busy cartridge instead of killing it. The incident this pins: a transient registry outage shrank the roster and the host killed three cartridges outright, ERRing every request they were serving. Retirement means "no NEW work" — the process must survive until the requests it is already handling terminate.
-def test_1945_roster_retire_drains_a_busy_cartridge_before_killing_it(tmp_path):
-    from capdag.bifaci.host_runtime import _RoutingEntry
-
-    host, _entry = _retire_fixture(tmp_path)
-
-    # One request in flight on this cartridge.
-    host._request_routing["req-1"] = _RoutingEntry(cartridge_idx=0, msg_id=None)
-
-    host._sync_registered_roster([])
-
-    cartridge = host._cartridges[0]
-    assert cartridge.removed and cartridge.hello_failed, (
-        "a retired cartridge must leave the cap table and inventory immediately"
-    )
-    assert cartridge.retiring_since is not None, (
-        "a busy retired cartridge must be marked draining"
-    )
-    assert cartridge.running, (
-        "a cartridge mid-request must not be killed by a roster change"
-    )
-
-    # Still busy → still alive.
-    with host._lock:
-        host._reap_drained_cartridges_locked()
-    assert cartridge.running
-
-    # The request terminates; the next reap collects it.
-    host._request_routing.pop("req-1")
-    with host._lock:
-        host._reap_drained_cartridges_locked()
-    assert not cartridge.running, (
-        "a drained cartridge must be shut down once its last request ends"
-    )
-    assert cartridge.retiring_since is None
+    end_call(host, 0, first, out)
+    assert host._cartridges[0].running, "one call is still served"
+    end_call(host, 0, second, out)
+    assert not host._cartridges[0].running, "it is stopped when its last call has ended"
+    assert host._cartridges[0].process is None
+    assert out.take()[1] == []
 
 
-# TEST1946: an IDLE cartridge is retired immediately (no reason to keep a process nothing routes to).
-def test_1946_roster_retire_kills_an_idle_cartridge_as_retired(tmp_path):
-    host, _entry = _retire_fixture(tmp_path)
-
-    host._sync_registered_roster([])
-
-    cartridge = host._cartridges[0]
-    assert cartridge.retiring_since is None
-    assert not cartridge.running
-    assert cartridge.removed
+# TEST1946: an idle cartridge the roster no longer holds is stopped at once.
+def test_1946_roster_retire_kills_an_idle_cartridge_as_retired():
+    host, out = driven_host(spec_of())
+    runs(host, 0, out)
+    host._sync_roster(Roster())
+    assert not host._cartridges[0].running
+    assert host._cartridges[0].retired
 
 
-# TEST1947: a roster that flaps — retire then restore the same identity — keeps the SAME live process. This is the incident's shape end to end: the registry became unreachable, the roster shrank, and 26 seconds later it came back. Nothing about that sequence should cost a running cartridge, its warm model, or the work queued on it.
-def test_1947_roster_flap_cancels_retirement_instead_of_respawning(tmp_path):
-    from capdag.bifaci.host_runtime import RegisteredDirSpec, _RoutingEntry
-    from capdag.bifaci.cartridge_repo import CartridgeChannel
+# TEST1947: a roster that flaps — retire, then restore the same identity — keeps
+# the same live process, with its warm model and the work queued on it.
+def test_1947_roster_flap_cancels_retirement_instead_of_respawning():
+    host, out = driven_host(spec_of())
+    process = runs(host, 0, out)
+    busy = call_to(host, 0, out)
+    host._sync_roster(Roster())
+    assert host._cartridges[0].draining_since is not None
 
-    host, entry = _retire_fixture(tmp_path)
-    spec = RegisteredDirSpec(
-        entry_point=str(entry),
-        interpreter=None,
-        version_dir=str(tmp_path),
-        id="retiring",
-        channel=CartridgeChannel.RELEASE,
-        registry_url=None,
-        version="1.0.0",
-        cap_groups=_cap_groups_from_urns(['cap:in="media:void";out="media:void";retiring']),
-        bundle_sha256=None,
-    )
-
-    # Busy, so the outage puts it into a drain rather than killing it.
-    host._request_routing["req-1"] = _RoutingEntry(cartridge_idx=0, msg_id=None)
-    host._sync_registered_roster([])
-    assert host._cartridges[0].retiring_since is not None
-
-    # The registry answers again and the roster is restored.
-    host._sync_registered_roster([spec])
-
-    assert len(host._cartridges) == 1, (
-        "the restored identity must reuse the draining process, not spawn a second one"
-    )
-    cartridge = host._cartridges[0]
-    assert cartridge.retiring_since is None
-    assert not cartridge.removed
-    assert not cartridge.hello_failed
-    assert cartridge.running, "the process must never have been killed"
-
-    # And it is not reaped afterwards.
-    host._request_routing.pop("req-1")
-    with host._lock:
-        host._reap_drained_cartridges_locked()
-    assert cartridge.running
+    host._sync_roster(Roster(attached=[spec_of()]))
+    [cartridge] = host._cartridges
+    assert cartridge.attached, "the restored identity is the cartridge it was"
+    assert cartridge.draining_since is None
+    end_call(host, 0, busy, out)
+    assert cartridge.running, "and it is not stopped when its call ends"
+    assert cartridge.process is process

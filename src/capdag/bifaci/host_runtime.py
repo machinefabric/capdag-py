@@ -24,32 +24,35 @@ host.run(relay_reader, relay_writer, resource_fn=lambda: b"")
 ```
 """
 
+import dataclasses
 import hashlib
-import logging
 import json
-import os
-import signal
-import subprocess
-import sys
-import threading
 import queue
+import subprocess
+import threading
 import time
-from collections import deque
-from pathlib import Path
-from typing import Any, Callable, List, Optional, Tuple
-from dataclasses import dataclass
+from collections import Counter, deque
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from capdag.bifaci import cartridge_log, launch
+from capdag import _formal as model
+from capdag.bifaci.death import EXIT_WAIT_LIMIT, StreamEnd, death_report
 from capdag.bifaci.frame import (
     AttributionClass,
     Frame,
+    FlowKey,
     FrameType,
     Limits,
     DropReason,
     CreditDirection,
-    DEFAULT_MAX_FRAME,
-    DEFAULT_MAX_CHUNK,
-    DEFAULT_MAX_REORDER_BUFFER,
+)
+from capdag.bifaci.hosted import (
+    CartridgeProcess,
+    CartridgeStart,
+    StartOutcome,
+    StartSpec,
+    attachment_error_now,
+    start_hosted,
 )
 from capdag.bifaci.io import (
     FrameReader,
@@ -57,15 +60,13 @@ from capdag.bifaci.io import (
     handshake,
     verify_identity,
     CborError,
-    UnexpectedEofError,
 )
-from capdag.bifaci.cartridge_start import CARTRIDGE_START_TIMEOUT
 from capdag.bifaci.relay_switch import (
     InstalledCartridgeRecord,
-    CartridgeLifecycle,
     CartridgeAttachmentError,
     CartridgeAttachmentErrorKind,
     CartridgeRuntimeStats,
+    _extract_parent_rid,
     _installed_cartridge_record_to_wire,
 )
 from capdag.bifaci.cartridge_repo import CartridgeChannel
@@ -74,8 +75,7 @@ from capdag.bifaci.cartridge_address import (
     CartridgeAddress,
     take_target_cartridge,
 )
-from capdag.bifaci.cartridge_json import hash_cartridge_directory
-from capdag.bifaci.bundle_manifest import BundleError, verify_content
+from capdag.bifaci.cartridge_standing import cap_urns_of, twins_among
 from capdag.bifaci.stats import DropCounters, HostProtocolStats, StragglerCounters
 from capdag.urn.cap_urn import CapUrn, CapUrnError
 
@@ -128,14 +128,6 @@ class ProcessExited(AsyncHostError):
 
 class Handshake(AsyncHostError):
     """Handshake failed"""
-    pass
-
-
-class CartridgeRefused(AsyncHostError):
-    """The host will not start this cartridge, and says why: a bundled
-    cartridge whose directory no longer matches its build's signed bundle
-    manifest. The request that would have started it is answered with this
-    reason, under CARTRIDGE_REFUSED; the host and its other cartridges go on."""
     pass
 
 
@@ -279,153 +271,23 @@ def cbor_decode_response(response: CartridgeResponse) -> CartridgeResponse:
 
 
 # =========================================================================
-# How a cartridge died
-# =========================================================================
-
-# How long a cartridge whose output ended on its own is given to exit before
-# the host takes it to be still running. A crashing process closes its output
-# before it can be collected, so the end of the stream usually arrives first;
-# asked at once, a crash read as a process still running. Mirrors the
-# reference host's EXIT_WAIT_LIMIT.
-EXIT_WAIT_LIMIT = 5.0
-
-
-@dataclass(frozen=True)
-class _StreamEnd:
-    """How a cartridge's output stream ended, as its reader saw it."""
-    # "closed": between two frames. "broken": a read failed, or the stream
-    # ended part way through a frame. "malformed": the cartridge wrote
-    # something that is not a frame.
-    kind: str
-    error: str = ""
-
-    @staticmethod
-    def closed() -> "_StreamEnd":
-        return _StreamEnd("closed")
-
-    @staticmethod
-    def from_read_error(error: BaseException) -> "_StreamEnd":
-        # A failed read is raised as the base CborError ("Read failed: …");
-        # every subclass but UnexpectedEofError says the bytes were not a frame.
-        if isinstance(error, UnexpectedEofError) or type(error) is CborError:
-            return _StreamEnd("broken", str(error))
-        if isinstance(error, CborError):
-            return _StreamEnd("malformed", str(error))
-        # The stream object itself failed (closed under the reader, an OS error).
-        return _StreamEnd("broken", f"{type(error).__name__}: {error}")
-
-
-_WINDOWS_EXCEPTIONS = {
-    0x80000003: "STATUS_BREAKPOINT",
-    0xC0000005: "STATUS_ACCESS_VIOLATION",
-    0xC000001D: "STATUS_ILLEGAL_INSTRUCTION",
-    0xC0000094: "STATUS_INTEGER_DIVIDE_BY_ZERO",
-    0xC00000FD: "STATUS_STACK_OVERFLOW",
-    0xC0000374: "STATUS_HEAP_CORRUPTION",
-    0xC0000409: "STATUS_STACK_BUFFER_OVERRUN",
-    0xC0000417: "STATUS_INVALID_CRUNTIME_PARAMETER",
-    0xC0000420: "STATUS_ASSERTION_FAILURE",
-}
-_WINDOWS_STATUSES = {
-    0xC0000135: "STATUS_DLL_NOT_FOUND",
-    0xC0000139: "STATUS_ENTRYPOINT_NOT_FOUND",
-    0xC000013A: "STATUS_CONTROL_C_EXIT",
-    0xC0000142: "STATUS_DLL_INIT_FAILED",
-}
-
-
-def describe_windows_exit_code(code: int) -> str:
-    """A Windows process's exit code, in words: a crash names the exception it
-    ended with, a process the loader could not start the status that stopped
-    it, and anything else is the program's own exit code."""
-    code &= 0xFFFFFFFF
-    if code in _WINDOWS_EXCEPTIONS:
-        return f"exception 0x{code:08X} ({_WINDOWS_EXCEPTIONS[code]})"
-    if code in _WINDOWS_STATUSES:
-        return f"status 0x{code:08X} ({_WINDOWS_STATUSES[code]})"
-    if code >= 0x80000000:
-        return f"exit code {code - 0x100000000} (0x{code:08X})"
-    return f"exit code {code}"
-
-
-def describe_exit(returncode: int) -> str:
-    """How a process ended, from its ``returncode``: its exit code, the signal
-    that killed it, or on Windows the exception it ended with."""
-    if sys.platform == "win32":
-        return describe_windows_exit_code(returncode)
-    if returncode < 0:
-        number = -returncode
-        try:
-            return f"killed by signal {number} ({signal.Signals(number).name})"
-        except ValueError:
-            return f"killed by signal {number}"
-    return f"exit code {returncode}"
-
-
-def _death_report(cartridge: str, stream: _StreamEnd, process_end: tuple) -> str:
-    """What happened to a cartridge that died without the host ending it: how
-    its output ended and how its process did, in one sentence naming it.
-
-    ``process_end`` is ``("exited", returncode)``, ``("killed",)`` (still
-    running when the host gave up on it), ``("unknown", error)`` or
-    ``("no_process",)`` (an attached cartridge)."""
-    waited = int(EXIT_WAIT_LIMIT)
-    if process_end[0] == "killed":
-        if stream.kind == "closed":
-            return (
-                f"Cartridge {cartridge} closed its output and was still running "
-                f"{waited}s later, so it was killed."
-            )
-        if stream.kind == "broken":
-            return (
-                f"Cartridge {cartridge} stopped answering: reading its output failed: "
-                f"{stream.error}, and it was still running {waited}s later, so it was killed."
-            )
-        return f"Cartridge {cartridge} wrote output that is not a frame ({stream.error}), so it was killed."
-    if process_end[0] == "exited":
-        ended = f"Cartridge {cartridge} exited unexpectedly ({describe_exit(process_end[1])})"
-    elif process_end[0] == "no_process":
-        ended = f"Cartridge {cartridge} disconnected unexpectedly"
-    else:
-        ended = (
-            f"Cartridge {cartridge} stopped unexpectedly, and was killed because whether it "
-            f"had exited could not be read ({process_end[1]})"
-        )
-    if stream.kind == "closed":
-        return f"{ended}."
-    if stream.kind == "broken":
-        return f"{ended}: reading its output failed: {stream.error}."
-    return f"{ended}: its output is not a frame: {stream.error}."
-
-
-# =========================================================================
 # Internal types
 # =========================================================================
 
 @dataclass
 class _CartridgeEvent:
-    """Internal event from a cartridge reader thread."""
+    """An event of a cartridge: a frame its reader read, the end of its output
+    (``stream_end``), or what its start came to (``started``)."""
     cartridge_idx: int
-    generation: int
-    frame: Optional[Frame]  # None = death
-    is_death: bool
-    # How the cartridge's output ended, on a death.
-    stream_end: Optional[_StreamEnd] = None
-
-
-@dataclass
-class _RoutingEntry:
-    """Tracks a routed request with its original MessageId."""
-    cartridge_idx: int
-    msg_id: object  # MessageId
+    generation: int = 0
+    frame: Optional[Frame] = None
+    stream_end: Optional[StreamEnd] = None
+    started: Optional[StartOutcome] = None
 
 
 @dataclass
 class RegisteredDirSpec:
-    """A directory-registered cartridge in a roster sync. Mirrors the
-    parameters of ``CartridgeHost.register_cartridge_dir`` so a caller can
-    describe the full desired registered-dir set without reaching into
-    runtime internals."""
+    """A cartridge a host attaches by its version directory."""
     entry_point: str
     #: The interpreter its install recorded for a script entry
     #: (``DiscoveredCartridgeDirectory.interpreter``); ``None`` for none.
@@ -436,101 +298,95 @@ class RegisteredDirSpec:
     registry_url: Optional[str]
     version: str
     cap_groups: List[Any]
-    #: For a bundled cartridge, the directory hash its build's signed bundle
-    #: manifest records (``DiscoveredCartridgeDirectory.bundle_sha256``);
-    #: ``None`` for an installed or dev one.
-    bundle_sha256: Optional[str]
+    #: The SHA-256 of the directory, part of the cartridge's identity: the same
+    #: version with other bytes is another cartridge.
+    sha256: str
+    #: It is a bundled cartridge, whose directory is held to ``sha256`` each
+    #: time it is started.
+    bundled: bool = False
+
+    def address(self) -> CartridgeAddress:
+        """The cartridge's full identity."""
+        return CartridgeAddress(
+            registry_url=self.registry_url, channel=self.channel, id=self.id, version=self.version, sha256=self.sha256
+        )
 
 
-# How long a retired cartridge may keep running to finish the requests it is
-# already serving.
+@dataclass
+class Roster:
+    """What one discovery found, whole: everything installed, each attached or
+    with why it is not. A host takes it in place of the one before
+    (:meth:`CartridgeHost.take_roster`,
+    :meth:`CartridgeProcessHandle.sync_roster`)."""
+    #: The cartridges the host attaches, started when they are called.
+    attached: List[RegisteredDirSpec] = field(default_factory=list)
+    #: The record of each one refused or held back, with its
+    #: ``attachment_error``: never started, and announced with why.
+    refused: List[InstalledCartridgeRecord] = field(default_factory=list)
+
+    @classmethod
+    def of(cls, discovered: List[Any]) -> "Roster":
+        """The roster of what a discovery found."""
+        from capdag.bifaci.cartridge_discovery import DiscoveredCartridgeDirectory
+
+        roster = cls()
+        for found in discovered:
+            if isinstance(found, DiscoveredCartridgeDirectory):
+                roster.attached.append(RegisteredDirSpec(
+                    entry_point=str(found.entry_point),
+                    interpreter=found.interpreter,
+                    version_dir=str(found.version_dir),
+                    id=found.id,
+                    channel=found.channel,
+                    registry_url=found.registry_url,
+                    version=found.version,
+                    cap_groups=found.cap_groups,
+                    sha256=found.sha256,
+                    bundled=found.bundled,
+                ))
+            else:
+                roster.refused.append(InstalledCartridgeRecord(
+                    registry_url=found.registry_url,
+                    id=found.id,
+                    channel=found.channel.value,
+                    version=found.version,
+                    sha256=found.sha256,
+                    attachment_error=found.error,
+                    declared_caps=list(found.declared_caps),
+                ))
+        return roster
+
+
+# How long a cartridge that may no longer be used keeps running to finish the
+# requests it is already serving.
 #
-# Retirement means "stop giving this install NEW work", not "destroy the work
-# it is doing". The cartridge is dropped from the cap table immediately (so
-# nothing new routes to it) and killed only once its in-flight requests have
-# terminated. This bound is a backstop for a cartridge that never finishes;
-# heartbeat monitoring still applies during the drain. Mirrors the reference
-# ``RETIRE_DRAIN_TIMEOUT``.
+# Refusing or retiring one means "stop giving this install NEW work", not
+# "destroy the work it is doing". It takes no call from then on, and is stopped
+# when the last it serves has ended. This bound is a backstop for a cartridge
+# that never finishes. Mirrors the reference ``RETIRE_DRAIN_TIMEOUT``.
 RETIRE_DRAIN_TIMEOUT_SECONDS = 600.0
+
+# How often a running host says again what it holds, with fresh runtime stats,
+# while a cartridge runs, in seconds.
+STATS_INTERVAL_SECONDS = 2.0
 
 
 class CartridgeProcessHandle:
     """Thread-safe handle for sending commands to a running
-    ``CartridgeHost``. Obtained via ``process_handle()`` before calling
-    ``run()``. Commands are delivered through a queue the run loop drains
-    on each iteration."""
+    ``CartridgeHost``, each applied in the host's own loop. Obtained via
+    ``process_handle()``."""
 
-    def __init__(self, command_queue: "queue.Queue"):
-        self._command_queue = command_queue
+    def __init__(self, deliver: Callable[[tuple], None]):
+        self._deliver = deliver
 
-    def sync_roster(self, cartridges: List[RegisteredDirSpec]) -> None:
-        """Replace the live registered-dir roster (see SyncRoster). The
-        run loop adds newly-desired specs, retires dir-registered
-        cartridges no longer present, and re-publishes RelayNotify."""
-        self._command_queue.put(("sync_roster", list(cartridges)))
+    def sync_roster(self, roster: Roster) -> None:
+        """Replace everything the host holds of the installed cartridges, in one
+        step, and announce it once (:meth:`CartridgeHost.take_roster`)."""
+        self._deliver(("roster", roster))
 
     def kill_cartridge(self, pid: int) -> None:
         """Request that the host kill a specific cartridge process by PID."""
-        self._command_queue.put(("kill_cartridge", pid))
-
-
-#: How long a cartridge stopped at a failed start gets for its stderr drain
-#: to read the last lines it wrote.
-STDERR_DRAIN_GRACE = 0.5
-
-
-def _stopped_stderr(cartridge: "_ManagedCartridge", proc: Optional[subprocess.Popen]) -> str:
-    """Stop a cartridge's process, and take the end of what it wrote on
-    stderr: the process's end ends the stream, and the drain is given
-    :data:`STDERR_DRAIN_GRACE` to read to its last line. A descendant still
-    holding the pipe keeps it open; what was read by then is what is taken."""
-    if proc is not None:
-        try:
-            proc.kill()
-        except Exception:
-            pass
-        try:
-            proc.wait(timeout=STDERR_DRAIN_GRACE)
-        except Exception:
-            pass
-    if cartridge.stderr_thread is not None:
-        cartridge.stderr_thread.join(timeout=STDERR_DRAIN_GRACE)
-    return cartridge.take_stderr_tail().rstrip()
-
-
-def _stopped_with_stderr(cartridge: "_ManagedCartridge", proc: subprocess.Popen, message: str) -> str:
-    """Stop a cartridge whose start failed, and return ``message`` followed
-    by the end of what it wrote on stderr, when it wrote anything."""
-    tail = _stopped_stderr(cartridge, proc)
-    return f"{message}. stderr:\n{tail}" if tail else message
-
-
-def _start_stderr_drain(cartridge: "_ManagedCartridge", stream: Any) -> threading.Thread:
-    """Drain a cartridge's stderr line by line for its whole life, ending at
-    EOF (the process closed stderr, normally at death). A cartridge logs
-    through LOG frames and writes nothing here itself, so what comes is a
-    native library's print or a crash message: each line is logged at debug
-    on :data:`cartridge_log.HOST_LOGGER`, and the end of it is kept in the
-    cartridge's bounded tail for a death report. Mirrors the reference host's
-    stderr drain."""
-    name = os.path.basename(cartridge.path)
-    logger = logging.getLogger(cartridge_log.HOST_LOGGER)
-
-    def run() -> None:
-        try:
-            for raw in iter(stream.readline, b""):
-                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                if not line:
-                    continue
-                logger.debug("[cartridge stderr] %s: %s", name, line)
-                cartridge.append_stderr(line)
-        except (OSError, ValueError):
-            # The pipe was closed under us (death teardown); nothing left to drain.
-            return
-
-    thread = threading.Thread(target=run, name=f"cartridge-stderr[{name}]", daemon=True)
-    thread.start()
-    return thread
+        self._deliver(("kill_cartridge", pid))
 
 
 class _ManagedCartridge:
@@ -542,66 +398,44 @@ class _ManagedCartridge:
         #: entry is started under it. ``None`` for an entry that runs itself
         #: or runs under the interpreter PATH holds.
         self.interpreter: Optional[str] = None
-        # Version directory for directory-based cartridges. When set,
-        # identity hashing uses the full directory tree and the cartridge
-        # is part of a registered-dir roster sync. None for attached /
-        # probe-based registrations.
+        # The version directory of a cartridge registered from one; it takes
+        # part in rosters. None for a binary or an attached connection.
         self.cartridge_dir: Optional[str] = None
-        # For a bundled cartridge, the directory hash its build's signed
-        # bundle manifest records. The directory is held to it each time the
-        # cartridge is started, and a cartridge that was changed is refused
-        # there. None for every other cartridge.
-        self.bundle_sha256: Optional[str] = None
-        self.process: Optional[subprocess.Popen] = None
-        self.writer: Optional[FrameWriter] = None
-        self.writer_queue: Optional[queue.Queue] = None
-        self.manifest: bytes = b""
-        self.limits: Limits = Limits.default()
+        # A bundled cartridge: its directory is held to its identity's hash, the
+        # one its build's signed bundle manifest records, each time it is
+        # started, and one that was changed is refused there.
+        self.bundled: bool = False
+        # Where the cartridge stands with this host, its process and the calls it
+        # serves (hosted.py): one state, decided by the model.
+        self.hosted: model.Hosted = model.hosted_taken(True)
+        # The running process; None while none runs.
+        self.process: Optional[CartridgeProcess] = None
+        # The start under way, and every frame that came for the cartridge
+        # meanwhile, in order.
+        self.start: Optional[CartridgeStart] = None
+        self.kept: List[Frame] = []
+        # When a cartridge that may no longer be used was left to finish the
+        # calls it serves.
+        self.draining_since: Optional[float] = None
+        # The host itself refused it, as one of two artifacts of one identity
+        # (``_refuse_twins_locked``): it is attached again when the other has
+        # gone. A copy a discovery refused is not one.
+        self.twin: bool = False
         # Cartridge's cap_groups: the single source of truth for what
         # caps this cartridge claims — populated at registration
         # time (probe HELLO at discovery) and refreshed on each
         # spawn/HELLO. The flat cap-URN list is derived from these on
-        # demand via ``cap_urns()``; we don't carry a parallel
-        # ``known_caps`` field that could drift. Mirrors the Rust
+        # demand via ``cap_urns()``. Mirrors the Rust
         # ``ManagedCartridge.cap_groups`` design.
         self.cap_groups: List[Any] = list(cap_groups) if cap_groups else []
         # Resolved installed-cartridge identity (registry_url, id,
-        # channel, version, sha256). None for attached/probe-based
-        # registrations that carry no on-disk anchor. Gates whether the
-        # cartridge is advertised in the RelayNotify aggregate.
+        # channel, version, sha256), with why it may not be used when it may
+        # not. None for a cartridge that carries no on-disk anchor. Gates
+        # whether the cartridge is announced at all.
         self.installed_identity: Optional["InstalledCartridgeRecord"] = None
-        self.running: bool = False
         # Monotonic process identity. Reader events carry this generation so
-        # a delayed event from a retired process cannot affect its replacement.
+        # a delayed event from a stopped process cannot affect its replacement.
         self.generation: int = 0
-        self.hello_failed: bool = False
-        # Retired by a roster sync (the install was removed/replaced on
-        # disk). A removed cartridge disappears from the inventory entirely
-        # — unlike ``hello_failed``, which stays visible carrying an
-        # attachment error. Mirrors the reference ``ManagedCartridge.removed``
-        # (Swift ``isRemoved``).
-        self.removed: bool = False
-        # The cartridge's stderr, drained CONTINUOUSLY by a thread for the
-        # process's whole life (the reference host forwards it line by
-        # line). A pipe nobody reads fills its 64 KiB buffer and then blocks
-        # the cartridge's next write — inside whatever it was doing; DEVNULL
-        # hid every complaint a living cartridge made and every crash
-        # message a dying one left. The bounded tail is what the death
-        # report quotes.
-        self._stderr_lock = threading.Lock()
-        self._stderr_tail: str = ""
-        self.stderr_thread: Optional[threading.Thread] = None
-        # Set when a roster sync retired this cartridge while it still had
-        # work in flight. It is already out of the cap table and the
-        # inventory, so nothing new routes to it; the process stays alive
-        # until its in-flight requests terminate or ``RETIRE_DRAIN_TIMEOUT``
-        # expires. Mirrors the reference ``retiring_since``.
-        self.retiring_since: Optional[float] = None
-        # Set before killing a retired cartridge so the death handler
-        # attributes its pending work to the retirement rather than reporting
-        # an unexpected crash. Mirrors the reference
-        # ``ShutdownReason::RosterRetired``.
-        self.retired: bool = False
         # Cumulative protocol drop count self-reported by the cartridge as
         # ``drops_total`` in heartbeat response meta. ``None`` until the
         # first heartbeat round-trip carries the counter. Survives across
@@ -611,10 +445,6 @@ class _ManagedCartridge:
         # ``bifaci.pools``): captured at HELLO and refreshed by every
         # heartbeat reply. This IS the capacity surface; there is no scalar.
         self.pool_states: Dict[str, Any] = {}
-        # Operator ``configured`` values queued for delivery on the next
-        # heartbeat probe (the heartbeat is the config channel). Cleared
-        # when a probe carries them.
-        self.pending_desired: Dict[str, int] = {}
         # Pending host-initiated heartbeat probes sent to this cartridge
         # (MessageId -> monotonic sent time). A heartbeat frame whose id
         # matches an entry here is a RESPONSE to our own probe (ingest
@@ -622,85 +452,60 @@ class _ManagedCartridge:
         # heartbeat request (echo immediately). Mirrors the reference
         # ``ManagedCartridge.pending_heartbeats``.
         self.pending_heartbeats: dict = {}
-        # Most recent death/failure message (handshake failure, spawn
-        # failure, process death), surfaced verbatim on the inventory
-        # attachment error when the cartridge has permanently failed HELLO.
-        self.last_death_message: Optional[str] = None
 
+    @property
+    def attached(self) -> bool:
+        """Whether the cartridge may be called."""
+        return isinstance(self.hosted.place, model.HostedPlaceAttached)
 
-    STDERR_TAIL_LIMIT = 2000
+    @property
+    def retired(self) -> bool:
+        """Whether the host no longer holds the cartridge: it is in no
+        announcement, and its slot waits for the same artifact to come back."""
+        return isinstance(self.hosted.place, model.HostedPlaceRetired)
 
-    def append_stderr(self, line: str) -> None:
-        with self._stderr_lock:
-            self._stderr_tail += line + "\n"
-            if len(self._stderr_tail) > self.STDERR_TAIL_LIMIT:
-                self._stderr_tail = self._stderr_tail[-self.STDERR_TAIL_LIMIT:]
+    @property
+    def starting(self) -> bool:
+        return isinstance(self.hosted.process, model.HostedProcessStarting)
 
-    def take_stderr_tail(self) -> str:
-        with self._stderr_lock:
-            tail = self._stderr_tail
-            self._stderr_tail = ""
-            return tail
-    def installed_cartridge_record(self) -> Optional["InstalledCartridgeRecord"]:
-        """The cartridge's resolvable install identity, or None for an
-        attached/probe-based registration with no on-disk anchor."""
-        return self.installed_identity
+    @property
+    def running(self) -> bool:
+        return isinstance(self.hosted.process, model.HostedProcessRunning)
 
-    def record_attachment_error(self, kind: CartridgeAttachmentErrorKind, message: str) -> None:
-        """Mark the cartridge permanently failed and record why on its
-        install identity, so the failure is named rather than hidden.
-
-        A cartridge without an install identity has no channel to report the
-        failure under, and synthesizing one would collapse the
-        release/nightly distinction at the wire boundary — so that is a bug,
-        raised as one. Mirrors the reference
-        ``ManagedCartridge::record_attachment_error``.
-        """
+    def refused_for(self, why: Optional[CartridgeAttachmentError]) -> None:
+        """Record why the cartridge may not be used on its identity, so every
+        announcement carries the reason until the host looks again. A cartridge
+        without an identity has no channel to report it under, and synthesizing
+        one would collapse the release/nightly distinction at the wire boundary
+        — so that is a bug, raised as one."""
         if self.installed_identity is None:
             raise RuntimeError(
-                "BUG: record_attachment_error fired on a cartridge without an "
-                f"InstalledCartridgeRecord (path '{self.path}'). Channels are part of "
-                "identity; we never synthesize one without channel info."
+                "BUG: a cartridge without an InstalledCartridgeRecord was refused "
+                f"(path '{self.path}'). Channels are part of identity; we never synthesize "
+                "one without channel info."
             )
-        self.hello_failed = True
-        self.installed_identity.attachment_error = CartridgeAttachmentError(
-            kind=kind,
-            message=message,
-            detected_at_unix_seconds=int(time.time()),
-        )
+        self.installed_identity.attachment_error = why
 
-    def is_duplicate(self) -> bool:
-        """Whether the host left this cartridge unattached as a twin of
-        another artifact of its identity."""
-        identity = self.installed_identity
-        return (
-            identity is not None
-            and identity.attachment_error is not None
-            and identity.attachment_error.kind == CartridgeAttachmentErrorKind.DUPLICATE
-        )
-
-    def named_refusal(self, target: "CartridgeAddress") -> Optional[Tuple[str, str]]:
-        """What a call addressed to this cartridge is told when the cartridge
-        cannot serve it (``namedRefusal``), or ``None`` when it can. One whose
-        handshake failed, or that cannot be started at all, is
-        ``CARTRIDGE_UNAVAILABLE``; one the host refused — a twin of another
-        artifact of its identity, a failed identity check, a misplaced or
-        changed install — is ``CARTRIDGE_REFUSED`` with the refusal's words.
-        Mirrors the reference ``ManagedCartridge::named_refusal``."""
-        if not self.hello_failed:
-            return None
+    def unusable(self, idx: int) -> Tuple[str, str]:
+        """What a call is told of this cartridge, which may not be used: the ERR's
+        code and words. One that did not greet, or that cannot be started at
+        all, is ``CARTRIDGE_UNAVAILABLE``; one the host refused — a twin of
+        another artifact of its identity, a failed identity check, a disabled,
+        misplaced or changed install — is ``CARTRIDGE_REFUSED``. Either way with
+        the refusal's words. Mirrors the reference
+        ``ManagedCartridge::named_refusal``."""
+        if self.retired:
+            return ("CARTRIDGE_RETIRED", f"cartridge {idx} retired: it is no longer in the host's desired roster")
         error = self.installed_identity.attachment_error if self.installed_identity else None
-        if error is not None and error.kind not in (
+        if error is None:
+            raise RuntimeError(f"BUG: the cartridge at '{self.path}' is refused, and no reason was recorded")
+        unavailable = error.kind in (
             CartridgeAttachmentErrorKind.HANDSHAKE_FAILED,
             CartridgeAttachmentErrorKind.MANIFEST_INVALID,
             CartridgeAttachmentErrorKind.INCOMPATIBLE,
             CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING,
-        ):
-            return ("CARTRIDGE_REFUSED", error.message)
-        return (
-            "CARTRIDGE_UNAVAILABLE",
-            f"Cartridge '{target}' failed handshake and cannot be spawned",
         )
+        return ("CARTRIDGE_UNAVAILABLE" if unavailable else "CARTRIDGE_REFUSED", error.message)
 
     def location(self, idx: int) -> str:
         """Where this cartridge is, as a refusal names it: its version
@@ -713,115 +518,220 @@ class _ManagedCartridge:
 
     def cap_urns(self) -> List[str]:
         """Flat de-duped view of this cartridge's caps, derived from cap_groups."""
-        seen = set()
-        out: List[str] = []
-        for group in self.cap_groups:
-            for cap in group.get("caps", []):
-                urn = cap.get("urn", "") if isinstance(cap, dict) else getattr(cap, "urn", "")
-                if urn and urn not in seen:
-                    seen.add(urn)
-                    out.append(urn)
-        return out
+        return cap_urns_of(self.cap_groups)
 
 
 # =========================================================================
 # CartridgeHost — multi-cartridge relay-based host
 # =========================================================================
 
-class CartridgeHost:
-    """Manages N cartridge binaries with cap-based routing.
+class _HostEnded(Exception):
+    """The relay closed: the host's loop ends."""
 
-    Cartridges are either registered (for on-demand spawning) or attached
-    (pre-connected). REQ frames from the relay are routed to the correct
-    cartridge by cap URN. Continuation frames (STREAM_START, CHUNK,
-    STREAM_END, END) are routed by request ID.
+
+class CartridgeHost:
+    """Manages N cartridges, each called by its full identity.
+
+    Cartridges are either registered (started when a call needs them) or
+    attached (pre-connected). The switch names the cartridge of each REQ; its
+    continuation frames follow it by ``(XID, RID)``. Where each cartridge stands,
+    when it is started and stopped, and what becomes of the calls that wait is
+    the proved model's (hosted.py).
 
     Matches the Rust CartridgeHostRuntime and Go CartridgeHost architectures.
+
+    **Routing.** The ``incoming_rxids`` entry for a request lives from REQ until
+    the request's RESPONSE terminal, not the request-body END — the body END only
+    sets a body-done marker (``incoming_body_done``) so self-loop peer-response
+    data frames fall through to ``outgoing_rids`` routing; the handler's response
+    terminal passing outbound (plus body-done) is what releases the entry. A
+    response terminating BEFORE the body END arrives (response-first race) is
+    remembered in ``incoming_response_done`` so the body END releases the entry
+    immediately. Keeping the entry alive through the response phase is what
+    routes engine→cartridge CREDIT grants for the handler's output streams —
+    without it, any response larger than the initial window deadlocks. A
+    cartridge that creates many distinct request IDs without dying would still
+    accumulate entries forever, so the GC evicts the oldest entries by
+    touch-sequence once a table crosses its soft watermark.
     """
 
-    def __init__(self):
+    # Generous cap on the per-host routing tables. ~14x headroom over a
+    # long-session steady state (~568 entries) so the GC runs ahead of
+    # bursts while still catching a runaway producer.
+    ROUTING_TABLE_HARD_CAP: int = 8192
+    # Soft watermark — when a table reaches this size, the GC fires and
+    # evicts the oldest 25% by touch sequence. ~80% of the hard cap so the
+    # GC runs ahead of the cap rather than spinning right at it.
+    ROUTING_TABLE_SOFT_WATERMARK: int = 6553
+    # Fraction of entries to drop in one GC pass.
+    ROUTING_TABLE_GC_EVICTION_FRACTION: float = 0.25
+
+    def __init__(self, discovered: bool = True):
         self._cartridges: List[_ManagedCartridge] = []
         # What this host allows its cartridges to do (12.2 §Policy): given by
         # the relay's POLICY frames, or by set_policy for a host its builder
         # tells directly. Sent to each cartridge before anything is routed to
         # it; None until the first one, and no routed request is served then.
         self._policy = None
-        self._request_routing: dict = {}  # req_id_str → _RoutingEntry
-        self._peer_requests: dict = {}  # req_id_str → True (cartridge-initiated)
         self._capabilities: Optional[bytes] = None
-        self._event_queue: queue.Queue = queue.Queue(maxsize=256)
         self._lock = threading.Lock()
-        # External commands (SyncRoster / KillCartridge) delivered via
-        # ``process_handle()``; drained each run-loop iteration.
-        self._command_queue: queue.Queue = queue.Queue()
-        # Relay writer captured during ``run()`` so command handlers can
-        # re-publish RelayNotify to the engine. None outside ``run()``.
+        # What the loop takes, in order: ("relay", frame), ("relay_closed",
+        # error), ("event", _CartridgeEvent), ("roster", Roster) and
+        # ("kill_cartridge", pid).
+        self._inbox: queue.Queue = queue.Queue(maxsize=1024)
+        # Set when run() has ended: what a reader or a start still has to say
+        # then is nobody's.
+        self._ended = threading.Event()
+        # The relay's writer while run() is under way; None before.
         self._relay_writer: Optional[FrameWriter] = None
-        # Inventory records this host does NOT manage as processes —
-        # discovery outcomes like incompatible installs (verdict-rejected,
-        # wrong manifest version, quarantined). Merged into EVERY
-        # capabilities advertisement so a host-originated RelayNotify can
-        # never erase them from the engine's inventory. Mirrors the
-        # reference ``static_inventory_records``.
-        self._static_inventory_records: List["InstalledCartridgeRecord"] = []
+        # The records of the roster's cartridges this host was never given to
+        # run: those it refuses or holds back, each with its
+        # ``attachment_error``. Announced with the others, each time.
+        self._refused: List["InstalledCartridgeRecord"] = []
+        # Whether what this host holds is the outcome of a look at what is
+        # installed. False only on a host made by ``awaiting_discovery``, until
+        # its first roster.
+        self._discovered = discovered
+        # Starts a cartridge (``hosted.start_hosted``).
+        self._start_cartridge = lambda spec, start: start_hosted(spec, start, _parse_cap_groups_from_manifest)
+
+        # List 1: OUTGOING_RIDS — peer requests sent by cartridges
+        # (RID -> cartridge_idx) plus its parallel touched clock.
+        self.outgoing_rids: dict = {}
+        self.outgoing_rids_touched: dict = {}
+        # Bounded ring of RIDs whose routing entries were released by an
+        # OBSERVED terminal — a completed request, a completed peer response,
+        # or a cartridge death (which synthesizes the ERR terminal itself).
+        # This is the discriminator between the two ways a frame can arrive
+        # with no routing entry: a hit means the frame crossed its request's
+        # terminal in flight (the ordinary teardown race of credit-based flow
+        # control — counted as a benign straggler), a miss means the host never
+        # routed this RID within the ring's horizon (no_route, a genuine
+        # anomaly). GC evictions are deliberately NOT recorded here: an
+        # evicted entry never saw its terminal, so a frame for it is real
+        # routing loss and stays no_route beside the GC eviction counter.
+        self.recent_released_rids: deque = deque()
+        # List 2: INCOMING_RXIDS — incoming requests from relay
+        # ((XID, RID) -> cartridge_idx). Continuations route by this table.
+        self.incoming_rxids: dict = {}
+        self.incoming_rxids_touched: dict = {}
+        # Which incoming request spawned which outgoing peer RIDs
+        # (parent (XID, RID) -> list of child peer RIDs) for cancel cascade.
+        self.incoming_to_peer_rids: dict = {}
+        self.incoming_to_peer_rids_touched: dict = {}
+        # The last sequence number a cartridge sent on each flow that has not
+        # ended (FlowKey -> seq): the ERR this host ends a flow with, for a
+        # cartridge that no longer can, is the next.
+        self.outgoing_max_seq: dict = {}
+        self.outgoing_max_seq_touched: dict = {}
+        # Monotonic stamp source — a strict ordering, not wall-clock.
+        self.routing_touch_seq: int = 0
+        # Observability counters.
+        self.routing_gc_runs_total: int = 0
+        self.routing_gc_evicted_total: int = 0
+        # Protocol v4 (L6): keys in ``incoming_rxids`` whose REQUEST BODY has
+        # terminated (END/ERR delivered to the handler) while the entry
+        # stays alive for the response phase. Data/terminal frames for a
+        # body-done key are self-loop peer responses and route via
+        # ``outgoing_rids``. Cleared with the entry.
+        self.incoming_body_done: set = set()
+        # Keys whose handler RESPONSE has terminated before the request
+        # body END arrived (response-first race). When the body END then
+        # arrives, the entry is released immediately. Cleared with the
+        # entry.
+        self.incoming_response_done: set = set()
+        # Requests in ``incoming_rxids`` whose answer has ended: their cartridge
+        # no longer serves them. Cleared with the entry.
+        self._incoming_ended: set = set()
+        # Dropped-frame accounting (L8): unroutable continuations and
+        # frames for dead cartridges are counted drops, never silent
+        # losses.
+        self.drops: DropCounters = DropCounters()
+        # Benign post-terminal stragglers — the expected teardown race,
+        # counted per frame type, never drops (nothing went wrong).
+        self.stragglers: StragglerCounters = StragglerCounters()
+
+    @classmethod
+    def awaiting_discovery(cls) -> "CartridgeHost":
+        """A host whose cartridges are still being looked for: it announces
+        nothing installed and that it has not looked, until it is given its
+        roster."""
+        return cls(discovered=False)
 
     def process_handle(self) -> CartridgeProcessHandle:
-        """Return a thread-safe handle for sending commands (SyncRoster /
-        KillCartridge) to this host. Must be obtained before ``run()``;
-        the handle stays valid for the lifetime of ``run()``."""
-        return CartridgeProcessHandle(self._command_queue)
+        """A thread-safe handle for sending commands to this host's loop. It
+        stays valid for the lifetime of ``run()``."""
+        return CartridgeProcessHandle(self._deliver)
 
-    def set_static_inventory_records(self, records: List["InstalledCartridgeRecord"]) -> None:
-        """Provide inventory records for cartridges this host does NOT
-        manage as processes — discovery outcomes such as incompatible
-        installs, carrying their ``attachment_error``. They are merged into
-        every capabilities advertisement (initial and republished), so the
-        engine's inventory — and therefore the UI — always shows every
-        on-disk cartridge with its status. Mirrors the reference
-        ``set_static_inventory_records``."""
+    def _deliver(self, item: tuple) -> None:
+        """Hand ``item`` to the loop, waiting for room; once the host has ended it
+        is nobody's."""
+        while not self._ended.is_set():
+            try:
+                self._inbox.put(item, timeout=0.5)
+                return
+            except queue.Full:
+                continue
+
+    def take_roster(self, roster: Roster) -> None:
+        """Give a host that is not running yet what discovery found.
+        :meth:`CartridgeProcessHandle.sync_roster` gives it to a running one."""
         with self._lock:
-            self._static_inventory_records = list(records)
+            if self._relay_writer is not None:
+                raise RuntimeError(
+                    "BUG: take_roster on a running host; its handle's sync_roster gives it a roster in its own loop"
+                )
+        self._sync_roster(roster)
 
-    def _refuse_duplicates_locked(self) -> None:
+    def announcement(self) -> dict:
+        """What the host announces: everything it knows to be installed, each
+        attached or with why it is not."""
+        with self._lock:
+            return self._announcement_locked()
+
+    def _announcement_locked(self) -> dict:
+        return {
+            "discovered": self._discovered,
+            "installed_cartridges": self._build_installed_cartridge_identities(),
+            "host_protocol_stats": self.protocol_stats().to_dict(),
+        }
+
+    def _refuse_twins_locked(self) -> None:
         """Leave unattached every cartridge another artifact of whose full
         identity (registry, channel, id, version and directory SHA-256) is on
-        this host. A call is addressed to a cartridge by its identity, so two
-        of one identity cannot be addressed apart: each carries the
-        attachment error ``Duplicate``, naming the identity and where each
-        is, and none of their caps is advertised. One that is running drains
-        its calls and is shut down, as a retired cartridge is. A cartridge
-        whose twin has gone is attached again. Run after every change to the
-        cartridges; caller must hold ``self._lock``. Mirrors the reference
-        ``refuse_duplicates``."""
-        addresses = [
-            CartridgeAddress.of(c.installed_identity)
-            if not c.removed and c.installed_identity is not None
-            else None
-            for c in self._cartridges
+        this host: which those are is the model's
+        (``formal/CapDAG/Registry/Standing.lean``, ``twinsOf``). A call is
+        addressed to a cartridge by its identity, so two of one identity cannot
+        be addressed apart: each carries the attachment error ``Duplicate``,
+        naming the identity and where each is, and none of their caps is
+        advertised. Only those the host would attach are asked about: one
+        refused for a reason of its own keeps that reason. A cartridge whose twin
+        has gone is attached again. Run after every change to the cartridges;
+        caller must hold ``self._lock``."""
+        held = [
+            idx
+            for idx, c in enumerate(self._cartridges)
+            if (c.attached or c.twin) and not c.retired and c.installed_identity is not None
         ]
-        for idx, cartridge in enumerate(self._cartridges):
-            address = addresses[idx]
-            if address is None:
-                continue
-            twins = [i for i, other in enumerate(addresses) if other == address]
-            if len(twins) == 1:
-                if cartridge.is_duplicate():
-                    cartridge.installed_identity.attachment_error = None
-                    cartridge.hello_failed = False
-                    cartridge.retiring_since = None
-                continue
-            places = ", ".join(self._cartridges[i].location(i) for i in twins)
-            message = (
-                f"cartridge {address} is on this host {len(twins)} times ({places}): "
-                "a call is addressed to a cartridge by its identity, so none of them is "
-                "attached; remove all but one"
+        twins = {
+            held[at]: message
+            for at, message in twins_among(
+                [CartridgeAddress.of(self._cartridges[idx].installed_identity) for idx in held],
+                lambda at: self._cartridges[held[at]].location(held[at]),
             )
-            error = cartridge.installed_identity.attachment_error
-            if not (cartridge.is_duplicate() and error.message == message):
-                cartridge.record_attachment_error(CartridgeAttachmentErrorKind.DUPLICATE, message)
-            cartridge.hello_failed = True
-            if cartridge.running and cartridge.retiring_since is None:
-                cartridge.retiring_since = time.monotonic()
+        }
+        for idx in held:
+            cartridge = self._cartridges[idx]
+            if idx in twins:
+                if not cartridge.twin or cartridge.installed_identity.attachment_error.message != twins[idx]:
+                    cartridge.refused_for(attachment_error_now(CartridgeAttachmentErrorKind.DUPLICATE, twins[idx]))
+                cartridge.twin = True
+                if cartridge.attached:
+                    self._hosted_on_locked(idx, model.HostedEventRefuse(False))
+            elif cartridge.twin:
+                cartridge.twin = False
+                cartridge.refused_for(None)
+                self._hosted_on_locked(idx, model.HostedEventAttach())
 
     def register_cartridge(
         self,
@@ -854,96 +764,41 @@ class CartridgeHost:
             cap_groups: Cap groups this cartridge handles.
         """
         with self._lock:
-            cartridge_idx = len(self._cartridges)
             cartridge = _ManagedCartridge(path=path, cap_groups=cap_groups)
             cartridge.installed_identity = _installed_cartridge_record_from_binary(
                 path, name, version, channel, registry_url
             )
             self._cartridges.append(cartridge)
-            self._refuse_duplicates_locked()
+            self._refuse_twins_locked()
 
-    def register_cartridge_dir(
-        self,
-        entry_point: str,
-        interpreter: Optional[str],
-        version_dir: str,
-        cartridge_id: str,
-        channel: CartridgeChannel,
-        registry_url: Optional[str],
-        version: str,
-        cap_groups: List[Any],
-        bundle_sha256: Optional[str],
-    ) -> None:
-        """Register a directory-based cartridge for on-demand spawning.
-
-        The ``version_dir`` must contain a valid ``cartridge.json`` with
-        an entry point. Identity is computed from the directory tree hash,
-        or, for a bundled cartridge, is ``bundle_sha256``: the hash its
-        build's signed bundle manifest records, which the directory is held
-        to each time the cartridge is started. A script entry is started
-        under ``interpreter`` when its install recorded one. ``channel`` and
-        ``registry_url`` come from ``cartridge.json`` (the host has already
-        validated the charter rule); they propagate
-        through ``InstalledCartridgeRecord`` to the engine's RelayNotify
-        so consumers preserve the (registry, channel) provenance
-        end-to-end. A directory that is unhashable at registration time is
-        recorded as ``hello_failed`` so it drops out of the aggregate
-        rather than being silently dropped. Mirrors the Rust
-        ``register_cartridge_dir`` / ``new_registered_dir``.
-        """
+    def register_cartridge_dir(self, spec: RegisteredDirSpec) -> None:
+        """Register a directory-based cartridge for on-demand spawning. Its
+        identity's hash is the one discovery took of its directory, or, for a
+        bundled one, the one its build's signed bundle manifest records, which
+        the directory is held to each time the cartridge is started. Mirrors the
+        Rust ``register_cartridge_dir``."""
         with self._lock:
-            cartridge_idx = len(self._cartridges)
-            cartridge = _ManagedCartridge(path=entry_point, cap_groups=cap_groups)
-            cartridge.interpreter = interpreter
-            cartridge.cartridge_dir = version_dir
-            cartridge.bundle_sha256 = bundle_sha256
-            try:
-                # A bundled cartridge's identity is the hash its build
-                # recorded; its directory is held to it when the cartridge is
-                # started, not here.
-                if bundle_sha256 is not None:
-                    sha256 = bundle_sha256
-                else:
-                    sha256 = hash_cartridge_directory(Path(version_dir))
-                cartridge.installed_identity = InstalledCartridgeRecord(
-                    registry_url=registry_url,
-                    id=cartridge_id,
-                    channel=channel.value,
-                    version=version,
-                    sha256=sha256,
-                    cap_groups=list(cap_groups),
-                    # Engine-spawned external cartridges are operational by
-                    # construction: discovery validated the install context and
-                    # probed the cartridge before this registration.
-                    lifecycle=CartridgeLifecycle.OPERATIONAL,
-                )
-            except Exception as e:
-                # Unhashable directory: record an identity carrying the
-                # attachment error and mark the cartridge permanently failed so
-                # it is excluded from the cap table and RelayNotify aggregate
-                # (never hosted), but still surfaces the real reason. Mirrors
-                # the reference new_registered_dir error path.
-                import time
-                cartridge.installed_identity = InstalledCartridgeRecord(
-                    registry_url=registry_url,
-                    id=cartridge_id,
-                    channel=channel.value,
-                    version=version,
-                    sha256="",
-                    cap_groups=list(cap_groups),
-                    attachment_error=CartridgeAttachmentError(
-                        kind=CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING,
-                        message=f"Cartridge directory not hashable at '{version_dir}': {e}",
-                        detected_at_unix_seconds=int(time.time()),
-                    ),
-                    # attachment_error is set ⇒ lifecycle is irrelevant per the
-                    # mutual-exclusivity contract; default to DISCOVERED (the
-                    # safe sentinel) rather than asserting OPERATIONAL.
-                    lifecycle=CartridgeLifecycle.DISCOVERED,
-                )
-                cartridge.hello_failed = True
-            self._cartridges.append(cartridge)
-            self._refuse_duplicates_locked()
+            self._register_cartridge_dir_locked(spec)
+            self._refuse_twins_locked()
+
+    def _register_cartridge_dir_locked(self, spec: RegisteredDirSpec) -> None:
+        if not spec.sha256:
+            raise ValueError(
+                f"cartridge '{spec.id}' at '{spec.version_dir}' is registered without the hash of its "
+                "directory, which is part of its identity"
+            )
+        cartridge = _ManagedCartridge(path=spec.entry_point, cap_groups=spec.cap_groups)
+        cartridge.interpreter = spec.interpreter
+        cartridge.cartridge_dir = str(spec.version_dir)
+        cartridge.bundled = spec.bundled
+        cartridge.installed_identity = InstalledCartridgeRecord(
+            registry_url=spec.registry_url,
+            id=spec.id,
+            channel=spec.channel.value,
+            version=spec.version,
+            sha256=spec.sha256,
+        )
+        self._cartridges.append(cartridge)
 
     def attach_cartridge(self, cartridge_stdout, cartridge_stdin) -> int:
         """Attach a pre-connected cartridge (already running).
@@ -960,56 +815,213 @@ class CartridgeHost:
         Raises:
             AsyncHostError: If handshake fails
         """
-        reader = FrameReader(cartridge_stdout)
-        writer = FrameWriter(cartridge_stdin)
-
+        process = CartridgeProcess("", None, FrameReader(cartridge_stdout), FrameWriter(cartridge_stdin))
         try:
-            result = handshake(reader, writer)
-            verify_identity(reader, writer)
+            result = handshake(process.reader, process.writer)
+            verify_identity(process.reader, process.writer)
         except Exception as e:
             raise Handshake(f"handshake failed: {e}")
-
-        cap_groups = _parse_cap_groups_from_manifest(result.manifest)
+        process.manifest, process.limits, process.pool_states = result.manifest, result.limits, result.pool_states
+        process.cap_groups = _parse_cap_groups_from_manifest(result.manifest)
 
         with self._lock:
             cartridge_idx = len(self._cartridges)
-
-            writer_q = queue.Queue(maxsize=64)
             cartridge = _ManagedCartridge()
-            cartridge.writer = writer
-            cartridge.writer_queue = writer_q
-            cartridge.manifest = result.manifest
-            cartridge.limits = result.limits
-            cartridge.pool_states = result.pool_states
-            cartridge.cap_groups = cap_groups
-            cartridge.running = True
-            cartridge.generation = 1
             # Derive the install identity from the HELLO manifest. Advertisement
             # is identity-gated, so without this the attached cartridge is
             # silently excluded from every RelayNotify and the engine can never
             # route to it (the dev/interop relay path).
-            cartridge.installed_identity = _installed_cartridge_record_from_manifest(
-                result.manifest
-            )
-
+            cartridge.installed_identity = _installed_cartridge_record_from_manifest(result.manifest)
             self._cartridges.append(cartridge)
-            self._refuse_duplicates_locked()
-            # Given its policy before anything is routed to it.
-            self._give_policy_locked(cartridge_idx)
-
+            # It comes started and checked: its start is over, and no call
+            # waited. It is given its policy before anything is routed to it.
+            self._hosted_on_locked(cartridge_idx, model.HostedEventCall())
+            self._hosted_on_locked(cartridge_idx, model.HostedEventStarted(0))
+            self._take_process_locked(cartridge_idx, process)
+            self._refuse_twins_locked()
             self._rebuild_capabilities()
-
-        # Start reader and writer threads
-        threading.Thread(
-            target=self._writer_loop, args=(writer, writer_q),
-            daemon=True
-        ).start()
-        threading.Thread(
-            target=self._reader_loop, args=(cartridge_idx, cartridge.generation, reader),
-            daemon=True
-        ).start()
-
         return cartridge_idx
+
+    # --- one cartridge: its standing, its process, its calls (hosted.py) ---
+
+    def _hosted_on_locked(self, idx: int, event: Any) -> "model.HostedAct":
+        """Take one event of a cartridge to the model and carry out what it says
+        of the process; what it says of a call is the caller's, who has the
+        call. Caller holds ``self._lock``."""
+        cartridge = self._cartridges[idx]
+        turn = model.hosted_on(cartridge.hosted, event)
+        cartridge.hosted = turn.next
+        if isinstance(turn.act, model.HostedActStop):
+            code, message = cartridge.unusable(idx)
+            self._lose_process_locked(idx)
+            self._end_calls_locked(idx, code, AttributionClass.ENVIRONMENT, message)
+        elif isinstance(turn.act, model.HostedActDrain) and cartridge.draining_since is None:
+            cartridge.draining_since = time.monotonic()
+        if cartridge.attached or not cartridge.running:
+            cartridge.draining_since = None
+        return turn.act
+
+    def _begin_start_locked(self, idx: int) -> None:
+        """Start the cartridge's process beside the loop, which hears what it
+        came to (:meth:`_start_ended_locked`). Caller holds ``self._lock``."""
+        cartridge = self._cartridges[idx]
+        start = cartridge.start = CartridgeStart()
+        identity = cartridge.installed_identity
+        spec = StartSpec(
+            path=cartridge.path,
+            interpreter=cartridge.interpreter,
+            bundled=cartridge.bundled,
+            dir=cartridge.cartridge_dir or "",
+            id=identity.id if identity else "",
+            version=identity.version if identity else "",
+            sha256=identity.sha256 if identity else "",
+        )
+
+        def run() -> None:
+            outcome = self._start_cartridge(spec, start)
+            self._deliver(("event", _CartridgeEvent(idx, started=outcome)))
+            if self._ended.is_set() and outcome.process is not None:
+                outcome.process.discard()
+
+        threading.Thread(target=run, name="cartridge-start", daemon=True).start()
+
+    def _start_ended_locked(self, idx: int, outcome: StartOutcome) -> None:
+        """A cartridge's start has ended. Caller holds ``self._lock``."""
+        cartridge = self._cartridges[idx]
+        if cartridge.start is not outcome.start:
+            raise RuntimeError(f"BUG: a start of cartridge {idx} ended that is not the one under way")
+        cartridge.start = None
+        kept, cartridge.kept = cartridge.kept, []
+        if outcome.refused is not None:
+            if cartridge.attached:
+                cartridge.refused_for(outcome.refused)
+            self._hosted_on_locked(idx, model.HostedEventStartFailed())
+            self._refuse_kept_locked(idx)
+            return
+        calls = sum(1 for frame in kept if frame.frame_type == FrameType.REQ)
+        act = self._hosted_on_locked(idx, model.HostedEventStarted(calls))
+        if isinstance(act, model.HostedActDeliverKept):
+            self._take_process_locked(idx, outcome.process)
+            for frame in kept:
+                cartridge.process.writer_queue.put(frame)
+            self._rebuild_capabilities(emit=True)
+        else:
+            outcome.process.discard()
+            self._refuse_kept_locked(idx)
+
+    def _refuse_kept_locked(self, idx: int) -> None:
+        """Tell the calls kept for a start why the cartridge cannot serve them.
+        What the host holds is said first, so whoever hears the refusal has the
+        reason with the cartridge. Caller holds ``self._lock``."""
+        self._rebuild_capabilities(emit=True)
+        code, message = self._cartridges[idx].unusable(idx)
+        self._end_calls_locked(idx, code, AttributionClass.ENVIRONMENT, message)
+
+    def _take_process_locked(self, idx: int, process: CartridgeProcess) -> None:
+        """Make ``process`` the cartridge's: its policy goes first, before
+        anything routed. Caller holds ``self._lock``."""
+        cartridge = self._cartridges[idx]
+        cartridge.generation += 1
+        cartridge.process = process
+        cartridge.pool_states = process.pool_states
+        cartridge.cap_groups = process.cap_groups
+        self._give_policy_locked(idx)
+        if process.writer is not None:
+            threading.Thread(target=self._writer_loop, args=(process.writer, process.writer_queue), daemon=True).start()
+        if process.reader is not None:
+            threading.Thread(
+                target=self._reader_loop, args=(idx, cartridge.generation, process.reader), daemon=True
+            ).start()
+
+    def _lose_process_locked(self, idx: int) -> None:
+        """Take the process from its cartridge and end it: what its reader still
+        delivers is nobody's. Caller holds ``self._lock``."""
+        cartridge = self._cartridges[idx]
+        process, cartridge.process = cartridge.process, None
+        cartridge.generation += 1
+        cartridge.pending_heartbeats.clear()
+        if process is not None:
+            process.discard()
+
+    def _end_calls_locked(self, idx: int, code: str, attribution: AttributionClass, message: str) -> None:
+        """End every call a cartridge was serving, or that waited for its start,
+        and every call it had made, each with an ERR saying why. Caller holds
+        ``self._lock``."""
+        for key in [key for key, at in self.incoming_rxids.items() if at == idx]:
+            # One whose answer has already ended is only released.
+            if key not in self._incoming_ended:
+                self._send_err_locked(key[1], key[0], code, attribution, message)
+            self.remove_incoming_rxid(key)
+        for rid in [rid for rid, at in self.outgoing_rids.items() if at == idx]:
+            self._send_err_locked(rid, None, code, attribution, message)
+            self._remove_outgoing_rid(rid)
+
+    def _send_err_locked(self, rid, xid, code: str, attribution: AttributionClass, message: str) -> None:
+        """Answer a request with an ERR. A relay that has closed has nobody to
+        hear it, and its reader ends the host."""
+        if self._relay_writer is None:
+            raise RuntimeError("BUG: an ERR for the relay of a host that has none: nothing can be under way before run()")
+        err = Frame.err(rid, code, attribution, message)
+        err.routing_id = xid
+        err.seq = self._end_flow(err)
+        self._write_relay(err)
+
+    def _write_relay(self, frame: Frame) -> None:
+        try:
+            self._relay_writer.write(frame)
+        except (OSError, ValueError, CborError):
+            pass  # the relay closed mid-write: its reader ends the host
+
+    def _call_ended_locked(self, key) -> None:
+        """The answer to a request has ended: its cartridge serves one call less,
+        and one that waited for its last is stopped. Caller holds
+        ``self._lock``."""
+        idx = self.incoming_rxids.get(key)
+        if idx is None or key in self._incoming_ended:
+            return
+        self._incoming_ended.add(key)
+        if idx < len(self._cartridges) and self._cartridges[idx].running:
+            self._hosted_on_locked(idx, model.HostedEventEnded())
+
+    def _cancel_locked(self, frame: Frame) -> None:
+        """The switch cancels a request, for a stated reason. A call still kept
+        for a start is taken out and never delivered; the start goes on. A
+        running one is told, and ends the call itself, and the calls the request
+        made are cancelled under the same reason; or, when the reason says so,
+        its process is killed, with every call it served. Caller holds
+        ``self._lock``."""
+        key = (frame.routing_id, frame.id)
+        idx = self.incoming_rxids.get(key)
+        if idx is None:
+            return
+        self.touch_incoming_rxid(key)
+        reason = frame.cancel_reason()
+        cartridge = self._cartridges[idx]
+        terminal = (reason.terminal_code(), reason.terminal_class(), reason.terminal_message())
+        if cartridge.starting:
+            if not isinstance(self._hosted_on_locked(idx, model.HostedEventKeptCancelled()), model.HostedActEndKept):
+                raise RuntimeError(f"BUG: cartridge {idx} is starting, and the model keeps no call for it")
+            cartridge.kept = [kept for kept in cartridge.kept if (kept.routing_id, kept.id) != key]
+            self._send_err_locked(frame.id, frame.routing_id, *terminal)
+            self.remove_incoming_rxid(key)
+        elif reason.force_kill:
+            self._hosted_on_locked(idx, model.HostedEventDied())
+            self._lose_process_locked(idx)
+            self._end_calls_locked(idx, *terminal)
+            self._rebuild_capabilities(emit=True)
+        else:
+            self._send_to_cartridge(idx, frame)
+            for peer in self.incoming_to_peer_rids.get(key, ()):
+                self._write_relay(Frame.cancel(peer, dataclasses.replace(reason, force_kill=False)))
+
+    def _expire_drains_locked(self, now: float) -> None:
+        """Stop the cartridges that were given
+        :data:`RETIRE_DRAIN_TIMEOUT_SECONDS` to finish their calls and have not.
+        Called on the host's periodic tick. Caller holds ``self._lock``."""
+        for idx, cartridge in enumerate(self._cartridges):
+            since = cartridge.draining_since
+            if since is not None and now - since >= RETIRE_DRAIN_TIMEOUT_SECONDS:
+                self._hosted_on_locked(idx, model.HostedEventExpired())
 
     def capabilities(self) -> Optional[bytes]:
         """Return the aggregate capabilities of all running cartridges as JSON."""
@@ -1027,101 +1039,78 @@ class CartridgeHost:
             resource_fn: Optional function returning resource state bytes
         """
         relay_reader = FrameReader(relay_read)
-        relay_writer = FrameWriter(relay_write)
-        # Bind the relay writer so command handlers (SyncRoster) and
-        # cartridge HELLO/death can re-publish RelayNotify to the engine.
-        self._relay_writer = relay_writer
 
         # Send the initial RelayNotify so the engine learns about
         # pre-registered cartridges (possibly an empty roster) without
         # waiting for the first cap change.
         with self._lock:
+            self._relay_writer = FrameWriter(relay_write)
             self._rebuild_capabilities(emit=True)
 
-        relay_queue = queue.Queue(maxsize=64)
-        relay_done = threading.Event()
-        relay_error = [None]
-
         def relay_reader_thread():
+            error = None
             try:
-                while True:
-                    frame = relay_reader.read()
-                    if frame is None:
-                        relay_done.set()
-                        return
-                    relay_queue.put(frame)
+                while (frame := relay_reader.read()) is not None:
+                    self._deliver(("relay", frame))
             except Exception as e:
-                relay_error[0] = e
-                relay_done.set()
+                error = e
+            self._deliver(("relay_closed", error))
 
         threading.Thread(target=relay_reader_thread, daemon=True).start()
 
-        # Periodic runtime-stats refresh cadence. The reference republishes
-        # RelayNotify on a ~2s stats interval so the engine sees current
-        # request counts / memory / heartbeat ages even when no cap change
-        # has fired. Only republished when at least one cartridge is running,
-        # keeping idle hosts quiet.
-        STATS_INTERVAL_SECONDS = 2.0
-        last_stats_publish = time.monotonic()
+        next_stats = time.monotonic() + STATS_INTERVAL_SECONDS
+        try:
+            while True:
+                try:
+                    item = self._inbox.get(timeout=max(0.0, next_stats - time.monotonic()))
+                except queue.Empty:
+                    item = None
+                if item is not None:
+                    self._take(item)
+                # Say again what is so with fresh stats, so the engine sees
+                # current request counts and memory also when nothing else
+                # changed. Only while a cartridge runs, keeping idle hosts quiet.
+                now = time.monotonic()
+                if now >= next_stats:
+                    next_stats = now + STATS_INTERVAL_SECONDS
+                    with self._lock:
+                        self._expire_drains_locked(now)
+                        if any(c.running for c in self._cartridges):
+                            self._rebuild_capabilities(emit=True)
+        except _HostEnded:
+            return
+        finally:
+            self._end_all()
 
-        while True:
-            # Periodic runtime-stats republish — mirrors the reference
-            # ``stats_interval`` tick.
-            now = time.monotonic()
-            if now - last_stats_publish >= STATS_INTERVAL_SECONDS:
-                last_stats_publish = now
-                with self._lock:
-                    # Retired-but-draining cartridges are reaped here: the
-                    # tick is the host's regular opportunity to notice that
-                    # the last in-flight request of a retired install has
-                    # terminated.
-                    self._reap_drained_cartridges_locked()
-                    any_running = any(c.running for c in self._cartridges)
-                    if any_running:
-                        self._rebuild_capabilities(emit=True)
+    def _take(self, item: tuple) -> None:
+        """Take one item of the inbox."""
+        kind, what = item
+        if kind == "relay":
+            self._handle_relay_frame(what, self._relay_writer)
+        elif kind == "event":
+            self._handle_event(what)
+        elif kind == "roster":
+            self._sync_roster(what)
+        elif kind == "kill_cartridge":
+            self._kill_cartridge_by_pid(what)
+        elif what is not None:
+            raise IoError(str(what))
+        else:
+            raise _HostEnded()
 
-            # Drain external commands (SyncRoster / KillCartridge) first so
-            # roster changes are reflected before processing relay traffic.
-            try:
-                while True:
-                    cmd = self._command_queue.get_nowait()
-                    self._handle_command(cmd, relay_writer)
-            except queue.Empty:
-                pass
-
-            # Check relay done
-            if relay_done.is_set() and relay_queue.empty():
-                self._relay_writer = None
-                self._kill_all_cartridges()
-                if relay_error[0] is not None:
-                    raise IoError(str(relay_error[0]))
+    def _handle_event(self, event: _CartridgeEvent) -> None:
+        """Take an event of a cartridge. One of a process the cartridge no longer
+        has is nobody's."""
+        with self._lock:
+            if event.started is not None:
+                self._start_ended_locked(event.cartridge_idx, event.started)
                 return
-
-            # Try to get a relay frame or cartridge event (non-blocking check both)
-            try:
-                frame = relay_queue.get(timeout=0.01)
-                self._handle_relay_frame(frame, relay_writer)
-                continue
-            except queue.Empty:
-                pass
-
-            try:
-                event = self._event_queue.get_nowait()
-                with self._lock:
-                    is_current = (
-                        0 <= event.cartridge_idx < len(self._cartridges)
-                        and self._cartridges[event.cartridge_idx].generation == event.generation
-                    )
-                if not is_current:
-                    continue
-                if event.is_death:
-                    self._handle_cartridge_death(
-                        event.cartridge_idx, event.generation, event.stream_end, relay_writer
-                    )
-                elif event.frame is not None:
-                    self._handle_cartridge_frame(event.cartridge_idx, event.frame, relay_writer)
-            except queue.Empty:
-                pass
+            if self._cartridges[event.cartridge_idx].generation != event.generation:
+                return
+        if event.stream_end is not None:
+            self._handle_cartridge_death(event.cartridge_idx, event.generation, event.stream_end, self._relay_writer)
+        else:
+            self._handle_cartridge_frame(event.cartridge_idx, event.frame, self._relay_writer)
 
     def set_policy(self, policy) -> None:
         """Give this host its policy (12.2 §Policy) and pass it to every
@@ -1142,134 +1131,57 @@ class CartridgeHost:
         and is given it when it connects."""
         if self._policy is None:
             return
-        cartridge = self._cartridges[cartridge_idx]
-        if cartridge.writer_queue is None:
-            return
-        cartridge.writer_queue.put(Frame.policy(self._policy))
+        process = self._cartridges[cartridge_idx].process
+        if process is not None:
+            process.writer_queue.put(Frame.policy(self._policy))
 
     def _handle_relay_frame(self, frame: Frame, relay_writer: FrameWriter) -> None:
-        """Route an incoming frame from the relay to the correct cartridge."""
+        """Route an incoming frame from the relay to its cartridge."""
         with self._lock:
-            id_key = frame.id.to_string() if hasattr(frame.id, 'to_string') else str(frame.id)
-
+            self._relay_writer = relay_writer
             if frame.frame_type == FrameType.REQ:
-                cap_urn = frame.cap or ""
-
-                # Nothing is routed before the host has a policy to give the
-                # cartridge first (12.2 §Policy). The switch sends one before
-                # anything else, so this is a peer that skipped it.
-                if self._policy is None:
-                    err_frame = Frame.err(
-                        frame.id, "PROTOCOL_VIOLATION", AttributionClass.INTERNAL,
-                        f"request for '{cap_urn}' reached a host that has not been given a policy; "
-                        "the switch sends Policy before it routes anything",
-                    )
-                    err_frame.routing_id = frame.routing_id
-                    relay_writer.write(err_frame)
-                    return
-
-                # The switch names the cartridge every call is addressed
-                # to, by its full identity, the identity probe included; the
-                # host delivers the call there and chooses nothing of its
-                # own. A REQ naming none, or naming one in words that are no
-                # address, did not come from a switch: it is refused and
-                # routed nowhere.
-                try:
-                    target, named = take_target_cartridge(frame)
-                    why = None if named else f"names no cartridge ('{TARGET_CARTRIDGE_META}')"
-                except ValueError as e:
-                    target, why = None, str(e)
-                if why is not None:
-                    err_frame = Frame.err(
-                        frame.id, "PROTOCOL_VIOLATION", AttributionClass.INTERNAL,
-                        f"request for '{cap_urn}' {why}: the switch addresses every call to its cartridge",
-                    )
-                    err_frame.routing_id = frame.routing_id
-                    relay_writer.write(err_frame)
-                    return
-
-                # What a call naming a cartridge that cannot serve it is told
-                # (``namedRefusal``). Two artifacts of one identity are both
-                # refused (``Duplicate``), so a name matches one cartridge at
-                # most.
-                cartridge_idx = next(
-                    (
-                        idx
-                        for idx, c in enumerate(self._cartridges)
-                        if not c.removed
-                        and c.installed_identity is not None
-                        and target.names(c.installed_identity)
-                    ),
-                    None,
-                )
-                if cartridge_idx is None:
-                    refusal = ("CARTRIDGE_NOT_FOUND", f"Cartridge '{target}' not found on this host")
-                else:
-                    refusal = self._cartridges[cartridge_idx].named_refusal(target)
-                if refusal is not None:
-                    code, message = refusal
-                    err_frame = Frame.err(frame.id, code, AttributionClass.ENVIRONMENT, message)
-                    err_frame.routing_id = frame.routing_id
-                    relay_writer.write(err_frame)
-                    return
-                cartridge = self._cartridges[cartridge_idx]
-
-                if not cartridge.running:
-                    try:
-                        err = self._spawn_cartridge_locked(cartridge_idx)
-                    except CartridgeRefused as refusal:
-                        # A bundled cartridge the host will not start is
-                        # refused by name, with why — Environment.
-                        err_frame = Frame.err(frame.id, "CARTRIDGE_REFUSED", AttributionClass.ENVIRONMENT, str(refusal))
-                        err_frame.routing_id = frame.routing_id
-                        relay_writer.write(err_frame)
-                        return
-                    if err is not None:
-                        # A cartridge that could not be started is told why:
-                        # CARTRIDGE_UNAVAILABLE, with the failure recorded
-                        # against it when there is one, which the next
-                        # RelayNotify carries. The host and its other
-                        # cartridges go on. Mirrors the reference host.
-                        record = cartridge.installed_cartridge_record()
-                        if record is not None and record.attachment_error is not None:
-                            err = record.attachment_error.message
-                        self._rebuild_capabilities(emit=True)
-                        err_frame = Frame.err(frame.id, "CARTRIDGE_UNAVAILABLE", AttributionClass.ENVIRONMENT, str(err))
-                        err_frame.routing_id = frame.routing_id
-                        relay_writer.write(err_frame)
-                        return
-
-                self._request_routing[id_key] = _RoutingEntry(cartridge_idx=cartridge_idx, msg_id=frame.id)
-                self._send_to_cartridge(cartridge_idx, frame)
+                self._handle_req_locked(frame)
 
             elif frame.frame_type in (
                 FrameType.STREAM_START,
                 FrameType.CHUNK,
                 FrameType.STREAM_END,
+                FrameType.END,
+                FrameType.ERR,
                 FrameType.CREDIT,
             ):
-                # CREDIT rides the same continuation route as data frames
-                # (reference PATH C adds ``FrameType::Credit`` to this arm): an
-                # engine→cartridge grant targets the handler that is sending the
-                # credited output stream, routed by its request id. Dropping it
-                # here silently would starve the cartridge's credit gate and
-                # deadlock any response larger than the initial window.
-                entry = self._request_routing.get(id_key)
-                if entry is not None:
-                    self._send_to_cartridge(entry.cartridge_idx, frame)
+                # CREDIT rides the same continuation route as data frames: an
+                # engine→cartridge grant targets the cartridge that is sending
+                # the credited stream. Dropping it here silently would starve the
+                # cartridge's credit gate and deadlock any response larger than
+                # the initial window.
+                direction = frame.credit_direction_value() if frame.frame_type == FrameType.CREDIT else None
+                routed = self.route_continuation_frame(frame.routing_id, frame.id, frame.frame_type, direction)
+                if routed is not None:
+                    self._send_to_cartridge(routed[0], frame)
 
-            elif frame.frame_type.is_terminal():
-                entry = self._request_routing.get(id_key)
-                if entry is not None:
-                    self._send_to_cartridge(entry.cartridge_idx, frame)
-                    is_terminal = True
-                    # Only remove routing on terminal frames if this is a PEER response
-                    # (engine responding to a cartridge's peer invoke). For engine-initiated
-                    # requests, the relay END is just the end of the request body — the
-                    # cartridge still needs to respond, so routing must survive.
-                    if is_terminal and id_key in self._peer_requests:
-                        self._request_routing.pop(id_key, None)
-                        self._peer_requests.pop(id_key, None)
+            elif frame.frame_type == FrameType.LOG:
+                # LOG of a peer response, for the cartridge that made the peer
+                # request. A best-effort side channel: one that crossed its
+                # request's terminal is a benign straggler.
+                idx = self.outgoing_rids.get(frame.id)
+                if idx is None:
+                    self._account_unrouted(frame.id, frame.frame_type)
+                else:
+                    self._send_to_cartridge(idx, frame)
+
+            elif frame.frame_type == FrameType.CANCEL:
+                self._cancel_locked(frame)
+
+            elif frame.frame_type == FrameType.CLOSE_STREAM:
+                # The tap-off (15.2 §Runs Stop): told to the cartridge that
+                # handles the request, which closes the request's live inputs and
+                # ends it itself, later. Never cascaded, and no routing state
+                # changes. For a call kept for a start it is kept with the call.
+                key = (frame.routing_id, frame.id)
+                if key in self.incoming_rxids:
+                    self.touch_incoming_rxid(key)
+                    self._send_to_cartridge(self.incoming_rxids[key], frame)
 
             elif frame.frame_type == FrameType.HEARTBEAT:
                 # Engine-level heartbeat — not forwarded to cartridges
@@ -1290,45 +1202,104 @@ class CartridgeHost:
                     raise Protocol(str(e)) from None
                 self._set_policy_locked(policy)
 
+    def _handle_req_locked(self, frame: Frame) -> None:
+        """Take a call: delivered to the cartridge the switch names, kept while
+        that starts, or answered with why not. Caller holds ``self._lock``."""
+        cap_urn = frame.cap or ""
+
+        def refuse(code: str, attribution: AttributionClass, message: str) -> None:
+            self._send_err_locked(frame.id, frame.routing_id, code, attribution, message)
+            # The call has ended: the rest of its frames are stragglers.
+            self.note_released_rid(frame.id)
+
+        # Nothing is routed before the host has a policy to give the cartridge
+        # first (12.2 §Policy). The switch sends one before anything else, so
+        # this is a peer that skipped it.
+        if self._policy is None:
+            refuse(
+                "PROTOCOL_VIOLATION", AttributionClass.INTERNAL,
+                f"request for '{cap_urn}' reached a host that has not been given a policy; "
+                "the switch sends Policy before it routes anything",
+            )
+            return
+
+        # The switch names the cartridge every call is addressed to, by its full
+        # identity, the identity request included; the host delivers the call
+        # there and chooses nothing of its own. A REQ naming none, or naming one
+        # in words that are no address, did not come from a switch: it is
+        # refused and routed nowhere.
+        try:
+            target, named = take_target_cartridge(frame)
+            why = None if named else f"names no cartridge ('{TARGET_CARTRIDGE_META}')"
+        except ValueError as e:
+            target, why = None, str(e)
+        if why is not None:
+            refuse(
+                "PROTOCOL_VIOLATION", AttributionClass.INTERNAL,
+                f"request for '{cap_urn}' {why}: the switch addresses every call to its cartridge",
+            )
+            return
+
+        # Two artifacts of one identity are both refused (``Duplicate``), so a
+        # name matches one cartridge at most.
+        idx = next(
+            (
+                idx
+                for idx, c in enumerate(self._cartridges)
+                if not c.retired and c.installed_identity is not None and target.names(c.installed_identity)
+            ),
+            None,
+        )
+        if idx is None:
+            refuse("CARTRIDGE_NOT_FOUND", AttributionClass.ENVIRONMENT, f"Cartridge '{target}' not found on this host")
+            return
+        act = self._hosted_on_locked(idx, model.HostedEventCall())
+        if isinstance(act, model.HostedActRefuseCall):
+            code, message = self._cartridges[idx].unusable(idx)
+            refuse(code, AttributionClass.ENVIRONMENT, message)
+            return
+        if isinstance(act, model.HostedActStart):
+            self._begin_start_locked(idx)
+        key = (frame.routing_id, frame.id)
+        self.incoming_rxids[key] = idx
+        self.touch_incoming_rxid(key)
+        self.gc_routing_tables_if_needed()
+        self._send_to_cartridge(idx, frame)
+
     def _handle_cartridge_frame(self, cartridge_idx: int, frame: Frame, relay_writer: FrameWriter) -> None:
         """Process a frame from a cartridge."""
         with self._lock:
-            id_key = frame.id.to_string() if hasattr(frame.id, 'to_string') else str(frame.id)
-
+            self._relay_writer = relay_writer
+            cartridge = self._cartridges[cartridge_idx]
             if frame.frame_type == FrameType.HEARTBEAT:
-                cartridge = self._cartridges[cartridge_idx]
-                sent_at = cartridge.pending_heartbeats.pop(frame.id, None)
-                if sent_at is not None:
-                    # A response to our own probe: ingest the cartridge's
-                    # self-reported meta. The cumulative protocol drop
-                    # counter (L8) is the cartridge's running total — stored
-                    # as-is, never merged or maxed. Mirrors the reference
-                    # heartbeat-response handling.
-                    if frame.meta:
-                        drops_total = frame.meta.get("drops_total")
-                        if isinstance(drops_total, int):
-                            cartridge.protocol_drops_total = drops_total
-                        # The pool-state map is MANDATORY on every
-                        # heartbeat reply (see ``bifaci.pools``): a missing
-                        # or malformed map is a protocol violation, never a
-                        # default.
-                        from capdag.bifaci.pools import decode_pool_states
-                        pool_bytes = frame.pool_state_bytes()
-                        if pool_bytes is None:
-                            raise Protocol(
-                                "Cartridge heartbeat reply missing required concurrency-pool state map"
-                            )
-                        try:
-                            cartridge.pool_states = decode_pool_states(pool_bytes)
-                        except ValueError as pool_err:
-                            raise Protocol(
-                                f"Cartridge heartbeat reply pool map: {pool_err}"
-                            ) from pool_err
-                else:
+                if cartridge.pending_heartbeats.pop(frame.id, None) is None:
                     # Cartridge-initiated heartbeat request — respond locally,
                     # don't forward.
-                    response = Frame.heartbeat(frame.id)
-                    self._send_to_cartridge(cartridge_idx, response)
+                    self._send_to_cartridge(cartridge_idx, Frame.heartbeat(frame.id))
+                    return
+                # A response to our own probe: ingest the cartridge's
+                # self-reported meta. The cumulative protocol drop counter (L8)
+                # is the cartridge's running total — stored as-is, never merged
+                # or maxed. Mirrors the reference heartbeat-response handling.
+                if frame.meta:
+                    drops_total = frame.meta.get("drops_total")
+                    if isinstance(drops_total, int):
+                        cartridge.protocol_drops_total = drops_total
+                    # The pool-state map is MANDATORY on every heartbeat reply
+                    # (see ``bifaci.pools``): a missing or malformed map is a
+                    # protocol violation, never a default.
+                    from capdag.bifaci.pools import decode_pool_states
+                    pool_bytes = frame.pool_state_bytes()
+                    if pool_bytes is None:
+                        raise Protocol(
+                            "Cartridge heartbeat reply missing required concurrency-pool state map"
+                        )
+                    try:
+                        cartridge.pool_states = decode_pool_states(pool_bytes)
+                    except ValueError as pool_err:
+                        raise Protocol(
+                            f"Cartridge heartbeat reply pool map: {pool_err}"
+                        ) from pool_err
 
             elif frame.frame_type == FrameType.HELLO:
                 # HELLO post-handshake — protocol violation, ignore
@@ -1341,143 +1312,95 @@ class CartridgeHost:
                 )
 
             elif frame.frame_type == FrameType.REQ:
-                # Cartridge is invoking a peer cap (sending request to engine)
-                self._request_routing[id_key] = _RoutingEntry(cartridge_idx=cartridge_idx, msg_id=frame.id)
-                self._peer_requests[id_key] = True
-                relay_writer.write(frame)
+                # A peer request of the cartridge; what answers it comes back by
+                # its RID. It is a child of the call it was made for, and is
+                # cancelled with it.
+                self.outgoing_rids[frame.id] = cartridge_idx
+                self.touch_outgoing_rid(frame.id)
+                parent = _extract_parent_rid(frame.meta)
+                for key, at in self.incoming_rxids.items():
+                    if parent is not None and key[1] == parent and at == cartridge_idx:
+                        self.incoming_to_peer_rids.setdefault(key, []).append(frame.id)
+                        self.touch_incoming_to_peer_rids(key)
+                        break
+                self._note_seq(frame)
+                self.gc_routing_tables_if_needed()
+                self._write_relay(frame)
 
-            elif frame.frame_type == FrameType.LOG:
-                relay_writer.write(frame)
-
-            elif frame.frame_type in (
-                FrameType.STREAM_START,
-                FrameType.CHUNK,
-                FrameType.STREAM_END,
-                FrameType.CREDIT,
-            ):
-                # A cartridge-originated CREDIT grant (crediting the engine's
-                # request-body / peer-response streams) forwards outbound like
-                # any other continuation frame — the reference forwards every
-                # non-REQ cartridge frame to the relay. Silently dropping it
-                # would stall flow control in the cartridge→engine direction.
-                relay_writer.write(frame)
-
-            elif frame.frame_type == FrameType.END:
-                relay_writer.write(frame)
-                if id_key not in self._peer_requests:
-                    self._request_routing.pop(id_key, None)
-
-            elif frame.frame_type == FrameType.ERR:
-                relay_writer.write(frame)
-                self._request_routing.pop(id_key, None)
-                self._peer_requests.pop(id_key, None)
+            else:
+                # Everything else a cartridge says of a request, its CREDIT
+                # grants included, goes out as it is. The end of an answer is
+                # the call's.
+                self._write_relay(frame)
+                if not frame.frame_type.is_terminal():
+                    if frame.is_flow_frame():
+                        self._note_seq(frame)
+                        self.gc_routing_tables_if_needed()
+                else:
+                    self._end_flow(frame)
+                    self._call_ended_locked((frame.routing_id, frame.id))
+                    self.record_response_terminal(frame.routing_id, frame.id)
 
     def _handle_cartridge_death(
         self,
         cartridge_idx: int,
         generation: int,
-        stream_end: _StreamEnd,
+        stream_end: StreamEnd,
         relay_writer: FrameWriter,
     ) -> None:
-        """Process a cartridge death event: its reader saw its output end as
-        ``stream_end``."""
+        """A cartridge's process has ended on its own: its reader saw its output
+        end as ``stream_end``. The host ends one itself without waiting to hear
+        of it (:meth:`_lose_process_locked`)."""
         with self._lock:
-            if (
-                cartridge_idx < 0
-                or cartridge_idx >= len(self._cartridges)
-                or self._cartridges[cartridge_idx].generation != generation
-            ):
-                return
+            self._relay_writer = relay_writer
             cartridge = self._cartridges[cartridge_idx]
-            cartridge.generation += 1
-            cartridge.running = False
-            cartridge.pending_heartbeats.clear()
-
-            if cartridge.writer_queue is not None:
-                # Signal writer to stop
-                cartridge.writer_queue.put(None)
-                cartridge.writer_queue = None
-
-            # How the process ended. A retired one is ended by the host; one
-            # whose output ended on its own is given time to exit, since a
-            # crash closes its output before it is collected; one that wrote
-            # something that is not a frame is ended now.
+            if cartridge.generation != generation:
+                return
             process = cartridge.process
-            cartridge.process = None
+
+            # How the process ended. One whose output ended on its own is given
+            # time to exit, since a crash closes its output before it is
+            # collected; one that wrote something that is not a frame is ended
+            # now.
+            popen = process.popen
             process_end: tuple
-            if process is None:
+            if popen is None:
                 process_end = ("no_process",)
             else:
-                wait = (
-                    EXIT_WAIT_LIMIT
-                    if not cartridge.retired and stream_end.kind in ("closed", "broken")
-                    else 0.0
-                )
+                wait = EXIT_WAIT_LIMIT if stream_end.kind in ("closed", "broken") else 0.0
                 try:
-                    returncode = process.wait(timeout=wait)
+                    returncode = popen.wait(timeout=wait)
                 except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                    popen.kill()
+                    popen.wait()
                     process_end = ("killed",)
                 except OSError as error:
-                    process.kill()
-                    process.wait()
+                    popen.kill()
+                    popen.wait()
                     process_end = ("unknown", str(error))
                 else:
                     process_end = ("exited", returncode)
             # The process has ended, so its stderr ends: what it wrote to the
             # last line is what the report quotes.
-            stderr_tail = _stopped_stderr(cartridge, None)
-            cartridge.stderr_thread = None
+            reason = death_report(cartridge.path, stream_end, process_end)
+            stderr_tail = process.last_stderr()
+            if stderr_tail:
+                reason = f"{reason} stderr:\n{stderr_tail}"
 
-            # Send ERR for all pending requests routed to this cartridge
-            failed_keys = []
-            failed_entries = []
-            for req_id, entry in self._request_routing.items():
-                if entry.cartridge_idx == cartridge_idx:
-                    failed_keys.append(req_id)
-                    failed_entries.append(entry)
-
-            # A retirement is not a crash: the deployment said this install is
-            # no longer wanted. Reporting it as CARTRIDGE_DIED would tell the
-            # operator a healthy process crashed. Both are Environment — the
-            # cause is outside the engine either way.
-            code = "CARTRIDGE_RETIRED" if cartridge.retired else "CARTRIDGE_DIED"
-            if cartridge.retired:
-                reason = (
-                    f"cartridge {cartridge_idx} retired: it is no longer in the "
-                    "host's desired roster"
-                )
-            else:
-                reason = _death_report(cartridge.path, stream_end, process_end)
-                if stderr_tail:
-                    reason = f"{reason} stderr:\n{stderr_tail}"
-            for i, key in enumerate(failed_keys):
-                # A dead cartridge process is a runtime-environment
-                # failure — Environment (docs/failure-taxonomy.md).
-                err_frame = Frame.err(
-                    failed_entries[i].msg_id,
-                    code,
-                    AttributionClass.ENVIRONMENT,
-                    reason,
-                )
-                try:
-                    relay_writer.write(err_frame)
-                except Exception:
-                    pass  # Relay might already be gone
-                del self._request_routing[key]
-                self._peer_requests.pop(key, None)
-
-            self._rebuild_capabilities()
+            self._hosted_on_locked(cartridge_idx, model.HostedEventDied())
+            self._lose_process_locked(cartridge_idx)
+            self._end_calls_locked(cartridge_idx, "CARTRIDGE_DIED", AttributionClass.ENVIRONMENT, reason)
+            self._rebuild_capabilities(emit=True)
 
     def _send_to_cartridge(self, cartridge_idx: int, frame: Frame) -> None:
-        """Send a frame to a cartridge via its writer queue."""
+        """Give a frame to a cartridge, or keep it, in order, while the cartridge
+        starts. One for a cartridge with no process has nobody left to read it:
+        its calls were ended with the process."""
         cartridge = self._cartridges[cartridge_idx]
-        if cartridge.writer_queue is not None:
-            try:
-                cartridge.writer_queue.put_nowait(frame)
-            except queue.Full:
-                pass  # Cartridge probably dead, frame dropped
+        if cartridge.starting:
+            cartridge.kept.append(frame)
+        elif cartridge.process is not None:
+            cartridge.process.writer_queue.put(frame)
 
     def _writer_loop(self, writer: FrameWriter, q: queue.Queue) -> None:
         """Writer thread — reads frames from queue and writes to cartridge."""
@@ -1494,163 +1417,16 @@ class CartridgeHost:
         self, cartridge_idx: int, generation: int, reader: FrameReader
     ) -> None:
         """Reader thread — reads frames from cartridge and sends events."""
-        while True:
+        ended = None
+        while ended is None and not self._ended.is_set():
+            frame = None
             try:
                 frame = reader.read()
                 if frame is None:
-                    self._event_queue.put(_CartridgeEvent(
-                        cartridge_idx=cartridge_idx, generation=generation,
-                        frame=None, is_death=True, stream_end=_StreamEnd.closed()
-                    ))
-                    return
-                self._event_queue.put(_CartridgeEvent(
-                    cartridge_idx=cartridge_idx, generation=generation,
-                    frame=frame, is_death=False
-                ))
+                    ended = StreamEnd.closed()
             except Exception as error:
-                self._event_queue.put(_CartridgeEvent(
-                    cartridge_idx=cartridge_idx, generation=generation,
-                    frame=None, is_death=True,
-                    stream_end=_StreamEnd.from_read_error(error),
-                ))
-                return
-
-    def _spawn_cartridge_locked(self, cartridge_idx: int) -> Optional[str]:
-        """Spawn a registered cartridge process (caller must hold lock).
-
-        Returns None on success, error message string on failure.
-        """
-        cartridge = self._cartridges[cartridge_idx]
-
-        if not cartridge.path:
-            cartridge.hello_failed = True
-            cartridge.last_death_message = "cartridge has no path"
-            return "cartridge has no path"
-
-        # A bundled cartridge is held to the hash its build recorded each time
-        # it is started: discovery took its caps from the signed manifest and
-        # read none of its bytes, so this is where a changed bundle is caught,
-        # just before the bytes run. A refusal is permanent for this host.
-        if cartridge.bundle_sha256 is not None and cartridge.cartridge_dir is not None:
-            record = cartridge.installed_cartridge_record()
-            if record is None:
-                raise RuntimeError(
-                    "BUG: a directory-registered cartridge always carries its identity "
-                    f"(path '{cartridge.path}')"
-                )
-            try:
-                verify_content(
-                    record.id, record.version, cartridge.cartridge_dir, cartridge.bundle_sha256
-                )
-            except BundleError as refusal:
-                message = str(refusal)
-                cartridge.record_attachment_error(
-                    CartridgeAttachmentErrorKind.MISPLACED, message
-                )
-                raise CartridgeRefused(message)
-
-        generation = cartridge.generation + 1
-
-        try:
-            # Through the launcher: a dev cartridge's entry may be a
-            # script, and a published one is a binary.
-            # The level this host listens at is the level the cartridge
-            # sends its log at, as LOG frames (cartridge_log).
-            # In a process group of its own, and ended with this process
-            # however it ends (`launch.spawn`).
-            proc = launch.spawn(
-                launch.command(cartridge.path, cartridge.interpreter),
-                env=cartridge_log.child_env(),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-        except Exception as e:
-            message = f"failed to start cartridge: {e}"
-            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING, message)
-            cartridge.last_death_message = message
-            return message
-
-        cartridge.process = proc
-        cartridge.take_stderr_tail()
-        cartridge.stderr_thread = _start_stderr_drain(cartridge, proc.stderr)
-
-        reader = FrameReader(proc.stdout)
-        writer = FrameWriter(proc.stdin)
-
-        # The start — HELLO, then the identity check — has one deadline from
-        # the spawn. A process that ends before it greets ends its output,
-        # which ends the handshake at once.
-        started: dict = {}
-
-        def start() -> None:
-            try:
-                started["result"] = handshake(reader, writer)
-                verify_identity(reader, writer)
-            except Exception as e:  # the start's failure, said below
-                started["error"] = e
-
-        starter = threading.Thread(target=start, daemon=True)
-        starter.start()
-        starter.join(timeout=CARTRIDGE_START_TIMEOUT)
-        if starter.is_alive():
-            said = _stopped_stderr(cartridge, proc)
-            starter.join()  # the process is stopped, so its output ends
-            message = (
-                f"Cartridge '{cartridge.path}' was started but did not greet its host "
-                f"within {int(CARTRIDGE_START_TIMEOUT)} s, so it was stopped"
-                + (f". stderr:\n{said}" if said else "")
-            )
-            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, message)
-            cartridge.last_death_message = message
-            return message
-        if "error" in started:
-            try:
-                ended = f"ended while starting ({describe_exit(proc.wait(timeout=EXIT_WAIT_LIMIT))})"
-            except subprocess.TimeoutExpired:
-                ended = "did not start"
-            message = _stopped_with_stderr(
-                cartridge, proc, f"Cartridge '{cartridge.path}' {ended}: HELLO failed: {started['error']}"
-            )
-            cartridge.record_attachment_error(CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, message)
-            cartridge.last_death_message = message
-            return message
-        result = started["result"]
-
-        try:
-            cap_groups = _parse_cap_groups_from_manifest(result.manifest)
-        except Exception as e:
-            cartridge.hello_failed = True
-            message = _stopped_with_stderr(cartridge, proc, f"failed to parse manifest: {e}")
-            cartridge.last_death_message = message
-            return message
-
-        cartridge.manifest = result.manifest
-        cartridge.limits = result.limits
-        cartridge.pool_states = result.pool_states
-        cartridge.cap_groups = cap_groups
-        cartridge.running = True
-        cartridge.generation = generation
-        cartridge.writer = writer
-
-        writer_q = queue.Queue(maxsize=64)
-        cartridge.writer_queue = writer_q
-        # Given before the request it was spawned for is forwarded: the
-        # writer queue is ordered, so the policy precedes it.
-        self._give_policy_locked(cartridge_idx)
-
-        self._rebuild_capabilities()
-
-        threading.Thread(
-            target=self._writer_loop, args=(writer, writer_q),
-            daemon=True
-        ).start()
-        threading.Thread(
-            target=self._reader_loop, args=(cartridge_idx, generation, reader),
-            daemon=True
-        ).start()
-
-        return None
+                ended = StreamEnd.from_read_error(error)
+            self._deliver(("event", _CartridgeEvent(cartridge_idx, generation, frame, ended)))
 
     def _build_installed_cartridge_identities(self) -> List[dict]:
         """Build the ``installed_cartridges`` list for a RelayNotify
@@ -1664,65 +1440,38 @@ class CartridgeHost:
         than fabricating a synthetic ``cartridge-N`` record that would hide
         the gap.)
 
-        Retirement (``removed``) is NOT a failure — a roster-retired
-        cartridge disappears from the inventory entirely, there is nothing
-        to report. A cartridge whose HELLO permanently failed
-        (``hello_failed``, e.g. a pre-v4 binary hard-rejected by the version
-        check) STAYS in the inventory carrying a ``handshake_failed``
-        attachment error and no cap_groups — never silently absent; failure
-        is named, not hidden. Static inventory records (discovery outcomes
-        this host doesn't manage as processes) are merged in on every call
-        so a host-originated RelayNotify can never erase them from the
-        engine's inventory. Mirrors the reference
+        A cartridge the host no longer holds is not announced: there is nothing
+        to report. One that may not be used STAYS, with why, and carries no
+        cap_groups, so it is never routable; the caps the host knows of it are
+        named in ``declared_caps``. Those the host was never given to run are
+        announced with the others, each time. Mirrors the reference
         ``build_installed_cartridge_identities``."""
-        import dataclasses
-
         installed: List[dict] = []
-        for cartridge in self._cartridges:
-            if cartridge.removed:
+        serving = Counter(self.incoming_rxids.values())
+        calling = Counter(self.outgoing_rids.values())
+        for idx, cartridge in enumerate(self._cartridges):
+            if cartridge.retired:
                 continue
-            rec = cartridge.installed_cartridge_record()
+            rec = cartridge.installed_identity
             if rec is None:
                 continue
-            pid = None
-            if cartridge.process is not None:
-                pid = cartridge.process.pid
+            popen = cartridge.process.popen if cartridge.process is not None else None
             stats = CartridgeRuntimeStats(
                 pools=dict(cartridge.pool_states),
                 running=cartridge.running,
-                pid=pid,
+                pid=popen.pid if popen is not None else None,
+                active_request_count=serving[idx],
+                peer_request_count=calling[idx],
                 protocol_drops_total=cartridge.protocol_drops_total,
             )
-            if cartridge.hello_failed:
-                # The reason recorded against the cartridge is the one
-                # advertised; only a cartridge with none recorded is reported
-                # as a failed handshake.
-                error = rec.attachment_error or CartridgeAttachmentError(
-                    kind=CartridgeAttachmentErrorKind.HANDSHAKE_FAILED,
-                    message=cartridge.last_death_message or (
-                        "HELLO handshake failed (protocol version mismatch or "
-                        "malformed manifest) — rebuild the cartridge against the "
-                        "current protocol"
-                    ),
-                    detected_at_unix_seconds=int(time.time()),
-                )
+            if cartridge.attached:
+                out = dataclasses.replace(rec, cap_groups=cartridge.cap_groups, runtime_stats=stats)
+            else:
                 out = dataclasses.replace(
-                    rec,
-                    cap_groups=[],
-                    attachment_error=error,
-                    runtime_stats=stats,
+                    rec, cap_groups=[], declared_caps=cartridge.cap_urns(), runtime_stats=stats
                 )
-                installed.append(_installed_cartridge_record_to_wire(out))
-                continue
-            out = dataclasses.replace(
-                rec,
-                cap_groups=cartridge.cap_groups,
-                runtime_stats=stats,
-            )
             installed.append(_installed_cartridge_record_to_wire(out))
-        # Discovery outcomes the host doesn't manage (incompatible installs)
-        # ride every advertisement so no republish can erase them.
-        for rec in self._static_inventory_records:
+        for rec in self._refused:
             installed.append(_installed_cartridge_record_to_wire(rec))
         return installed
 
@@ -1737,15 +1486,11 @@ class CartridgeHost:
         added/removed cartridges without reconnecting. Mirrors the Rust
         ``rebuild_capabilities``.
         """
-        installed = self._build_installed_cartridge_identities()
-
-        if not installed:
-            self._capabilities = None
-        else:
-            self._capabilities = json.dumps({"installed_cartridges": installed}).encode("utf-8")
+        announcement = self._announcement_locked()
+        payload = json.dumps(announcement).encode("utf-8")
+        self._capabilities = payload if announcement["installed_cartridges"] else None
 
         if emit and self._relay_writer is not None:
-            payload = json.dumps({"installed_cartridges": installed}).encode("utf-8")
             # Advertise the host's REAL aggregate limits — the element-wise
             # minimum over every running cartridge's negotiated handshake
             # limits. The switch overwrites the master's limits on each
@@ -1760,11 +1505,7 @@ class CartridgeHost:
                 limits.max_reorder_buffer,
                 limits.initial_credit,
             )
-            try:
-                self._relay_writer.write(notify)
-            except Exception:
-                # Relay closed — ignore, mirrors Rust's best-effort send.
-                pass
+            self._write_relay(notify)
 
     def _aggregate_limits(self) -> Limits:
         """Element-wise minimum over the negotiated limits of every running
@@ -1773,456 +1514,103 @@ class CartridgeHost:
         ``self._lock``. Mirrors the reference ``aggregate_limits``."""
         limits = Limits.default()
         for cartridge in self._cartridges:
-            if not cartridge.running:
+            if cartridge.process is None:
                 continue
-            limits.max_frame = min(limits.max_frame, cartridge.limits.max_frame)
-            limits.max_chunk = min(limits.max_chunk, cartridge.limits.max_chunk)
+            negotiated = cartridge.process.limits
+            limits.max_frame = min(limits.max_frame, negotiated.max_frame)
+            limits.max_chunk = min(limits.max_chunk, negotiated.max_chunk)
             limits.max_reorder_buffer = min(
-                limits.max_reorder_buffer, cartridge.limits.max_reorder_buffer
+                limits.max_reorder_buffer, negotiated.max_reorder_buffer
             )
-            limits.initial_credit = min(limits.initial_credit, cartridge.limits.initial_credit)
+            limits.initial_credit = min(limits.initial_credit, negotiated.initial_credit)
         return limits
 
-    def _kill_all_cartridges(self) -> None:
-        """Stop all managed cartridges."""
+    def _end_all(self) -> None:
+        """End every process and every start: run() has ended, and nobody is left
+        to be told of their calls."""
         with self._lock:
+            self._ended.set()
+            self._relay_writer = None
             for cartridge in self._cartridges:
-                if cartridge.writer_queue is not None:
-                    cartridge.writer_queue.put(None)
-                    cartridge.writer_queue = None
+                if cartridge.start is not None:
+                    cartridge.start.abandon()
                 if cartridge.process is not None:
-                    try:
-                        cartridge.process.kill()
-                    except Exception:
-                        pass
-                cartridge.running = False
-
-    def _handle_command(self, cmd, relay_writer: FrameWriter) -> None:
-        """Dispatch an external command delivered via the process handle."""
-        kind = cmd[0]
-        if kind == "sync_roster":
-            self._sync_registered_roster(cmd[1])
-        elif kind == "kill_cartridge":
-            self._kill_cartridge_by_pid(cmd[1])
+                    cartridge.process.discard()
+                    cartridge.process = None
+                cartridge.generation += 1
+            # A start that ended just before is in the inbox.
+            while True:
+                try:
+                    kind, what = self._inbox.get_nowait()
+                except queue.Empty:
+                    return
+                if kind == "event" and what.started is not None and what.started.process is not None:
+                    what.started.process.discard()
 
     def _kill_cartridge_by_pid(self, pid: int) -> None:
         with self._lock:
             for cartridge in self._cartridges:
-                if cartridge.process is not None and cartridge.process.pid == pid:
-                    try:
-                        cartridge.process.kill()
-                    except Exception:
-                        pass
+                process = cartridge.process
+                if process is not None and process.popen is not None and process.popen.pid == pid:
+                    process.popen.kill()
 
-    def _in_flight_count_locked(self, cartridge: "_ManagedCartridge") -> int:
-        """Requests this cartridge is currently serving. Killing mid-request
-        strands the caller, so retirement must wait for these to finish.
-        Caller must hold ``self._lock``. Mirrors the reference
-        ``in_flight_count``."""
-        idx = self._cartridges.index(cartridge)
-        return sum(
-            1 for entry in self._request_routing.values() if entry.cartridge_idx == idx
-        )
+    def _sync_roster(self, roster: Roster) -> None:
+        """Make what a look at the installed cartridges came to what this host
+        holds, whole and in one step, and announce it once. An installed
+        cartridge is the same one when its full identity, its directory and its
+        bytes are: the same version with other bytes is another, which is started
+        anew while the old one finishes its calls.
 
-    def _retire_kill_locked(self, cartridge: "_ManagedCartridge") -> None:
-        """Kill a retired cartridge. Caller must hold ``self._lock``.
-        Mirrors the reference ``retire_kill``."""
-        cartridge.retiring_since = None
-        cartridge.retired = True
-        if cartridge.writer_queue is not None:
-            cartridge.writer_queue.put(None)
-            cartridge.writer_queue = None
-        if cartridge.process is not None:
-            try:
-                cartridge.process.kill()
-            except Exception:
-                pass
-            cartridge.process = None
-        cartridge.running = False
-
-    def _reap_drained_cartridges_locked(self) -> None:
-        """Kill retired cartridges that finished draining, and any whose
-        drain outlived ``RETIRE_DRAIN_TIMEOUT_SECONDS``. Called on the host's
-        periodic tick. Caller must hold ``self._lock``. Mirrors the reference
-        ``reap_drained_cartridges``."""
-        now = time.monotonic()
-        for cartridge in self._cartridges:
-            if cartridge.retiring_since is None:
-                continue
-            if not cartridge.running:
-                cartridge.retiring_since = None
-                continue
-            drained = self._in_flight_count_locked(cartridge) == 0
-            expired = now - cartridge.retiring_since >= RETIRE_DRAIN_TIMEOUT_SECONDS
-            if drained or expired:
-                self._retire_kill_locked(cartridge)
-
-    def _sync_registered_roster(self, desired: List[RegisteredDirSpec]) -> None:
-        """Replace the live registered-dir roster with a freshly-discovered
-        set and re-publish RelayNotify, so the engine sees added/removed
-        cartridges without reconnecting — the parity path the daemon uses
-        after a rescan (e.g. a registry verdict flipped a held cartridge to
-        Listed).
-
-        Running cartridges no longer in the set are killed and dropped from
-        the inventory; survivors keep their live process and stats. Only
-        dir-registered cartridges participate — attached/internal cartridges
-        are left untouched. Mirrors the Rust ``sync_registered_roster``.
-        """
-        # A registered install is keyed by its identity and its version
-        # directory: two directories may hold one identity, and each is its
-        # own install (a host attaches neither of two that are twins).
-        def roster_key(cartridge: "_ManagedCartridge"):
-            rec = cartridge.installed_cartridge_record()
-            if rec is None or cartridge.cartridge_dir is None:
-                return None
-            return (rec.registry_url, rec.channel, rec.id, rec.version, str(cartridge.cartridge_dir))
-
-        def spec_key(spec: RegisteredDirSpec):
-            return (spec.registry_url, spec.channel.value, spec.id, spec.version, str(spec.version_dir))
-
-        desired_keys = {spec_key(spec) for spec in desired}
-
-        new_specs: List[RegisteredDirSpec] = []
+        A cartridge that may be used is attached, and keeps a process it has; one
+        the host had refused is tried afresh. One that may not be used takes no
+        new call and stops when its last has ended, a disabled one at once. One
+        that is gone does the same and leaves the announcement. Only cartridges
+        registered from a directory take part; attached connections do not."""
+        for record in roster.refused:
+            if record.attachment_error is None:
+                raise ValueError(f"cartridge {CartridgeAddress.of(record)} is refused in the roster without why")
+        usable = {(spec.address(), str(spec.version_dir)): spec for spec in roster.attached}
+        refused = {CartridgeAddress.of(record): record for record in roster.refused}
         with self._lock:
-            # Retire registered-dir cartridges no longer desired. Only
-            # already-``removed`` cartridges are skipped here — a cartridge
-            # that failed HELLO but was never retired is still reconsidered
-            # (it may match a desired spec again after a rebuild). Mirrors
-            # the reference ``sync_registered_roster``.
-            for cartridge in self._cartridges:
-                if cartridge.removed:
+            held, shown = set(), set()
+            for idx, cartridge in enumerate(self._cartridges):
+                if cartridge.installed_identity is None or cartridge.cartridge_dir is None:
                     continue
-                # Only dir-registered cartridges with a resolvable identity;
-                # attached/internal cartridges are not part of a dir roster
-                # sync.
-                key = roster_key(cartridge)
-                if key is None:
-                    continue
-                if key in desired_keys:
-                    continue  # still desired — keep, preserving any live process
-                # Retire = stop giving it NEW work. Dropping it from the
-                # inventory entirely (not a failure — nothing to report) does
-                # that immediately; ``hello_failed`` also keeps it out of the
-                # cap table / dispatch / spawn paths. Mirrors the reference
-                # ``removed`` + ``hello_failed`` pair.
-                cartridge.removed = True
-                cartridge.hello_failed = True
-                if not cartridge.running:
-                    continue
-                if self._in_flight_count_locked(cartridge) == 0:
-                    self._retire_kill_locked(cartridge)
-                    continue
-                # DRAIN. Killing here would ERR every in-flight request of a
-                # cartridge that is healthy and doing exactly what it was
-                # asked to do. It finishes, then dies (see
-                # ``_reap_drained_cartridges_locked``).
-                cartridge.retiring_since = time.monotonic()
-
-            # A roster that flaps — retire, then restore the same identity
-            # moments later, exactly what a transient registry outage
-            # produces — must find the DRAINING process again rather than
-            # leave it to die and spawn a second one beside it. Un-retiring
-            # keeps the live process, its warm model, and its queue.
-            for cartridge in self._cartridges:
-                if cartridge.retiring_since is None:
-                    continue
-                if roster_key(cartridge) not in desired_keys:
-                    continue
-                cartridge.retiring_since = None
-                cartridge.retired = False
-                cartridge.removed = False
-                cartridge.hello_failed = False
-
-            # Compute which desired specs are not already registered. A
-            # registered install that failed is registered afresh, so a
-            # repaired one is tried again; the failed slot leaves the
-            # inventory. Twins stay registered, each refused, until one of
-            # them leaves the roster.
-            present_keys = {
-                roster_key(cartridge)
-                for cartridge in self._cartridges
-                if not cartridge.removed and (not cartridge.hello_failed or cartridge.is_duplicate())
-            }
-            for spec in desired:
-                key = spec_key(spec)
-                if key in present_keys:
-                    continue
-                for cartridge in self._cartridges:
-                    if not cartridge.removed and cartridge.hello_failed and roster_key(cartridge) == key:
-                        cartridge.removed = True
-                new_specs.append(spec)
-
-        # Register the new specs OUTSIDE the lock — register_cartridge_dir
-        # takes the lock itself (and hashes the directory, which may be
-        # slow). Re-entrant locking is avoided by deferring to it here.
-        for spec in new_specs:
-            self.register_cartridge_dir(
-                spec.entry_point,
-                spec.interpreter,
-                spec.version_dir,
-                spec.id,
-                spec.channel,
-                spec.registry_url,
-                spec.version,
-                spec.cap_groups,
-                spec.bundle_sha256,
-            )
-
-        with self._lock:
-            self._refuse_duplicates_locked()
+                address = CartridgeAddress.of(cartridge.installed_identity)
+                spec = usable.get((address, cartridge.cartridge_dir))
+                if spec is not None:
+                    held.add((address, cartridge.cartridge_dir))
+                    # How it is started is in its cartridge.json, which its
+                    # identity leaves out: its next start is as it is installed
+                    # now.
+                    cartridge.path, cartridge.interpreter = spec.entry_point, spec.interpreter
+                    if not cartridge.running:
+                        cartridge.cap_groups = list(spec.cap_groups)
+                    # One refused as a twin is attached again when its twin has
+                    # gone (_refuse_twins_locked).
+                    if not cartridge.attached and (cartridge.retired or not cartridge.twin):
+                        cartridge.twin = False
+                        cartridge.refused_for(None)
+                        self._hosted_on_locked(idx, model.HostedEventAttach())
+                elif address in refused:
+                    shown.add(address)
+                    error = refused[address].attachment_error
+                    cartridge.twin = False
+                    cartridge.refused_for(error)
+                    self._hosted_on_locked(
+                        idx, model.HostedEventRefuse(error.kind is CartridgeAttachmentErrorKind.DISABLED)
+                    )
+                elif not cartridge.retired:
+                    self._hosted_on_locked(idx, model.HostedEventRetire())
+            for key, spec in usable.items():
+                if key not in held:
+                    self._register_cartridge_dir_locked(spec)
+            self._refused = [record for address, record in refused.items() if address not in shown]
+            self._discovered = True
+            self._refuse_twins_locked()
             self._rebuild_capabilities(emit=True)
 
-
-# =========================================================================
-# Helpers
-# =========================================================================
-
-def _installed_cartridge_record_from_binary(
-    path: str,
-    name: str,
-    version: str,
-    channel: CartridgeChannel,
-    registry_url: Optional[str],
-) -> Optional["InstalledCartridgeRecord"]:
-    """Build the install identity for a cartridge registered by binary path
-    (on-demand spawn). The identity tuple ``(registry_url, channel, id,
-    version)`` comes from the cartridge's manifest (supplied by the caller —
-    the binary path has no bearing on them); the sha256 is taken over the
-    binary bytes. Mirrors the reference
-    ``installed_cartridge_record_from_binary``. Returns ``None`` if the binary
-    is unreadable (the cartridge is then dropped from advertisement rather
-    than advertised without a resolvable identity)."""
-    try:
-        with open(path, "rb") as f:
-            data = f.read()
-    except OSError:
-        return None
-    sha256 = hashlib.sha256(data).hexdigest()
-    return InstalledCartridgeRecord(
-        registry_url=registry_url,
-        id=name,
-        channel=channel.value,
-        version=version,
-        sha256=sha256,
-        # On-demand binary: not yet probed/verified at registration time.
-        lifecycle=CartridgeLifecycle.DISCOVERED,
-    )
-
-
-def _installed_cartridge_record_from_manifest(
-    manifest: bytes,
-) -> Optional["InstalledCartridgeRecord"]:
-    """Build the install identity for a cartridge attached over raw streams
-    (no on-disk anchor: the dev/host-embedded/interop path).
-
-    Advertisement is identity-gated — a cartridge with no identity is
-    silently dropped from every RelayNotify (see
-    ``_build_installed_cartridge_identities``), so an attached cartridge MUST
-    carry a resolvable identity or the host advertises an empty inventory and
-    the engine can never route to it. An attached cartridge has already
-    completed HELLO + identity verification by the time this is called, so it
-    is operational by construction; its identity is sourced from the manifest
-    it sent during HELLO (the same ``(registry_url, channel, id, version)``
-    tuple a registered install carries), with the sha256 taken over the
-    manifest bytes (the only stable artefact available without a file on
-    disk). Mirrors the reference ``installed_cartridge_record_from_manifest``.
-    Returns ``None`` if the manifest does not parse, or declares a cap
-    definition that breaks a definition rule (the caller still attaches; the
-    record is honestly absent): an identity is not made out of a manifest
-    nobody could take.
-    """
-    from capdag.bifaci.manifest import CapManifest, ManifestLoadError
-
-    if not manifest:
-        return None
-    try:
-        parsed = CapManifest.from_advertised(manifest)
-    except ManifestLoadError:
-        return None
-    sha256 = hashlib.sha256(manifest).hexdigest()
-    return InstalledCartridgeRecord(
-        registry_url=parsed.registry_url,
-        id=parsed.name,
-        channel=parsed.channel,
-        version=parsed.version,
-        sha256=sha256,
-        # Attached ⇒ HELLO + identity verification already succeeded.
-        lifecycle=CartridgeLifecycle.OPERATIONAL,
-    )
-
-
-def _parse_cap_groups_from_manifest(manifest: bytes) -> List[Any]:
-    """Parse the cartridge's cap_groups from a JSON manifest.
-
-    Returns the list of ``cap_groups`` dicts as declared in the
-    manifest. The flat cap-urn list is computed from these groups
-    elsewhere — the engine reads ``installed_cartridges[*].cap_groups``
-    and derives its own.
-    """
-    from capdag.standard.caps import CAP_IDENTITY, identity_urn
-
-    if not manifest:
-        return []
-
-    parsed = json.loads(manifest)
-    cap_groups = parsed.get("cap_groups")
-    if not cap_groups:
-        raise ValueError("Manifest missing required cap_groups array")
-
-    # The identity cap, by equivalence: every declared cap is parsed, and one
-    # that is no cap URN is an error naming it.
-    identity = identity_urn()
-    has_identity = False
-    for group in cap_groups:
-        for cap in group.get("caps", []):
-            text = cap.get("urn")
-            if not isinstance(text, str):
-                raise ValueError(f"Manifest cap has no urn text: {cap!r}")
-            try:
-                parsed_cap = CapUrn.from_string(text)
-            except CapUrnError as e:
-                raise ValueError(f"Manifest cap '{text}' is no cap URN: {e}") from e
-            if parsed_cap.is_equivalent(identity):
-                has_identity = True
-
-    if not has_identity:
-        raise ValueError(f"Manifest missing required CAP_IDENTITY ({CAP_IDENTITY})")
-
-    # The definitions the host is about to route by are held to the rules
-    # here, not taken on the cartridge's word.
-    from capdag.cap.definition import Cap
-    from capdag.cap.validation import ValidationError, validate_cap_definition
-
-    for group in cap_groups:
-        for declared in group.get("caps", []):
-            try:
-                validate_cap_definition(Cap.from_dict(declared))
-            except (ValidationError, ValueError, KeyError, TypeError) as error:
-                raise ValueError(
-                    f"Cartridge manifest declares an invalid cap definition: {error}"
-                ) from error
-
-    return cap_groups
-
-
-# =========================================================================
-# Cartridge host runtime — bounded routing tables with age-based GC
-# =========================================================================
-#
-# This is the engine-side per-host runtime that routes frames between a
-# relay connection and a single managed cartridge. The Python mirror does
-# not yet host the full async run loop (that lives in CartridgeHost above
-# for the relay-host path); what is ported here is the bounded routing-table
-# subsystem, its garbage collector, and the protocol-v4 routing/terminal-
-# bookkeeping algorithm that decides how a continuation frame is routed and
-# when a routing entry is released — exercised in isolation by the
-# routing-GC and routing-selection tests. It mirrors Rust
-# ``CartridgeHostRuntime`` exactly: four routing maps each with a parallel
-# ``*_touched`` clock map, a monotonic ``routing_touch_seq`` stamp, a GC
-# that evicts the least-recently-touched entries when a table crosses the
-# soft watermark (with a secondary hard-cap pass for extreme runaway), the
-# v4 ``incoming_body_done`` / ``incoming_response_done`` terminal-drain
-# markers, a per-reason drop counter, and the ``protocol_stats()``
-# observability snapshot.
-
-
-class CartridgeHostRuntime:
-    """Engine-side runtime owning bounded routing tables for one host.
-
-    Mirrors the Rust ``CartridgeHostRuntime`` routing-table discipline.
-    Protocol v4 (L6/L8/L11): the ``incoming_rxids`` entry for a request
-    lives from REQ until the request's RESPONSE terminal, not the
-    request-body END — the body END only sets a body-done marker
-    (``incoming_body_done``) so self-loop peer-response data frames fall
-    through to ``outgoing_rids`` routing; the handler's response terminal
-    passing outbound (plus body-done) is what releases the entry. A
-    response terminating BEFORE the body END arrives (response-first race)
-    is remembered in ``incoming_response_done`` so the body END releases the
-    entry immediately. Keeping the entry alive through the response phase is
-    what routes engine→cartridge CREDIT grants for the handler's output
-    streams — without it, any response larger than the initial window
-    deadlocks. A cartridge that creates many distinct request IDs without
-    dying would still accumulate entries forever, so the GC evicts the
-    oldest entries by touch-sequence once a table crosses its soft
-    watermark.
-    """
-
-    # Generous cap on the per-host routing tables. ~14x headroom over a
-    # long-session steady state (~568 entries) so the GC runs ahead of
-    # bursts while still catching a runaway producer.
-    ROUTING_TABLE_HARD_CAP: int = 8192
-    # Soft watermark — when a table reaches this size, the GC fires and
-    # evicts the oldest 25% by touch sequence. ~80% of the hard cap so the
-    # GC runs ahead of the cap rather than spinning right at it.
-    ROUTING_TABLE_SOFT_WATERMARK: int = 6553
-    # Fraction of entries to drop in one GC pass.
-    ROUTING_TABLE_GC_EVICTION_FRACTION: float = 0.25
-
-    def __init__(self) -> None:
-        # List 1: OUTGOING_RIDS — peer requests sent by cartridges
-        # (RID -> cartridge_idx) plus its parallel touched clock.
-        self.outgoing_rids: dict = {}
-        self.outgoing_rids_touched: dict = {}
-        # Bounded ring of RIDs whose routing entries were released by an
-        # OBSERVED terminal — a completed request, a completed peer response,
-        # or a cartridge death (which synthesizes the ERR terminal itself).
-        # This is the discriminator between the two ways a frame can arrive
-        # with no routing entry: a hit means the frame crossed its request's
-        # terminal in flight (the ordinary teardown race of credit-based flow
-        # control — counted as a benign straggler), a miss means the host never
-        # routed this RID within the ring's horizon (no_route, a genuine
-        # anomaly). GC evictions are deliberately NOT recorded here: an
-        # evicted entry never saw its terminal, so a frame for it is real
-        # routing loss and stays no_route beside the GC eviction counter.
-        self.recent_released_rids: deque = deque()
-        # List 2: INCOMING_RXIDS — incoming requests from relay
-        # ((XID, RID) -> cartridge_idx). Continuations route by this table.
-        self.incoming_rxids: dict = {}
-        self.incoming_rxids_touched: dict = {}
-        # Which incoming request spawned which outgoing peer RIDs
-        # (parent (XID, RID) -> list of child peer RIDs) for cancel cascade.
-        self.incoming_to_peer_rids: dict = {}
-        self.incoming_to_peer_rids_touched: dict = {}
-        # Max-seen seq per flow for cartridge-originated frames (FlowKey -> seq).
-        self.outgoing_max_seq: dict = {}
-        self.outgoing_max_seq_touched: dict = {}
-        # Monotonic stamp source — a strict ordering, not wall-clock.
-        self.routing_touch_seq: int = 0
-        # Observability counters.
-        self.routing_gc_runs_total: int = 0
-        self.routing_gc_evicted_total: int = 0
-        # Protocol v4 (L6): keys in ``incoming_rxids`` whose REQUEST BODY has
-        # terminated (END/ERR delivered to the handler) while the entry
-        # stays alive for the response phase. Data/terminal frames for a
-        # body-done key are self-loop peer responses and route via
-        # ``outgoing_rids``. Cleared with the entry.
-        self.incoming_body_done: set = set()
-        # Keys whose handler RESPONSE has terminated before the request
-        # body END arrived (response-first race). When the body END then
-        # arrives, the entry is released immediately. Cleared with the
-        # entry.
-        self.incoming_response_done: set = set()
-        # Dropped-frame accounting (L8): unroutable continuations and
-        # frames for dead cartridges are counted drops, never silent
-        # losses.
-        self.drops: DropCounters = DropCounters()
-        # Benign post-terminal stragglers — the expected teardown race,
-        # counted per frame type, never drops (nothing went wrong).
-        self.stragglers: StragglerCounters = StragglerCounters()
-        # Inventory records this host does NOT manage as processes —
-        # discovery outcomes like incompatible installs. Merged into every
-        # capabilities advertisement so a host-originated RelayNotify can
-        # never erase them from the engine's inventory. Mirrors the
-        # reference ``static_inventory_records``.
-        self.static_inventory_records: List[Any] = []
-
-    def set_static_inventory_records(self, records: List[Any]) -> None:
-        """Provide inventory records for cartridges this host does NOT
-        manage as processes — discovery outcomes such as incompatible
-        installs, carrying their ``attachment_error``. Mirrors the
-        reference ``set_static_inventory_records``."""
-        self.static_inventory_records = list(records)
+    # --- routing tables ---
 
     def protocol_stats(self) -> HostProtocolStats:
         """Protocol observability snapshot (L8): drop counters,
@@ -2253,17 +1641,21 @@ class CartridgeHostRuntime:
         self.routing_touch_seq += 1
         self.incoming_to_peer_rids_touched[key] = self.routing_touch_seq
 
-    def touch_outgoing_max_seq(self, key) -> None:
+    def _note_seq(self, frame: Frame) -> None:
+        """Record the sequence number a cartridge sent a flow's frame with."""
+        flow = FlowKey.from_frame(frame)
+        self.outgoing_max_seq[flow] = frame.seq
         self.routing_touch_seq += 1
-        self.outgoing_max_seq_touched[key] = self.routing_touch_seq
+        self.outgoing_max_seq_touched[flow] = self.routing_touch_seq
+
+    def _end_flow(self, frame: Frame) -> int:
+        """Forget the flow of ``frame``, and give the sequence number that would
+        have come next on it."""
+        flow = FlowKey.from_frame(frame)
+        self.outgoing_max_seq_touched.pop(flow, None)
+        return self.outgoing_max_seq.pop(flow, -1) + 1
 
     # --- v4 continuation-frame routing (PATH C) + terminal drain ---
-    #
-    # These implement the reference ``handle_relay_frame`` PATH C route
-    # selection and terminal bookkeeping, and the ``handle_cartridge_frame``
-    # response-terminal bookkeeping, as pure operations on the routing
-    # tables — the counterpart of the full frame-I/O loop this class does
-    # not yet host (see the module note above).
 
     def route_continuation_frame(
         self,
@@ -2348,17 +1740,12 @@ class CartridgeHostRuntime:
                 if key in self.incoming_response_done:
                     # Response already terminated (response-first race): the
                     # request is fully over — release.
-                    self.incoming_response_done.discard(key)
-                    self.incoming_rxids.pop(key, None)
-                    self.incoming_rxids_touched.pop(key, None)
-                    self.note_released_rid(rid)
+                    self.remove_incoming_rxid(key)
                 else:
                     self.incoming_body_done.add(key)
             else:
                 # Peer response completed — clean up outgoing_rids.
-                self.outgoing_rids.pop(rid, None)
-                self.outgoing_rids_touched.pop(rid, None)
-                self.note_released_rid(rid)
+                self._remove_outgoing_rid(rid)
 
         return (cartridge_idx, routed_via_incoming)
 
@@ -2412,10 +1799,7 @@ class CartridgeHostRuntime:
         """
         key = (xid, rid)
         if key in self.incoming_body_done:
-            self.incoming_body_done.discard(key)
-            self.incoming_rxids.pop(key, None)
-            self.incoming_rxids_touched.pop(key, None)
-            self.note_released_rid(rid)
+            self.remove_incoming_rxid(key)
         elif key in self.incoming_rxids:
             self.incoming_response_done.add(key)
 
@@ -2429,9 +1813,18 @@ class CartridgeHostRuntime:
         self.incoming_rxids_touched.pop(key, None)
         self.incoming_body_done.discard(key)
         self.incoming_response_done.discard(key)
+        self._incoming_ended.discard(key)
+        self.incoming_to_peer_rids.pop(key, None)
+        self.incoming_to_peer_rids_touched.pop(key, None)
         # A death/cancel sweep synthesizes the terminal for this request;
         # frames for it classify as benign stragglers, not routing anomalies.
         self.note_released_rid(key[1])
+
+    def _remove_outgoing_rid(self, rid) -> None:
+        """:meth:`remove_incoming_rxid` for a request a cartridge made."""
+        self.outgoing_rids.pop(rid, None)
+        self.outgoing_rids_touched.pop(rid, None)
+        self.note_released_rid(rid)
 
     # --- garbage collector ---
 
@@ -2442,7 +1835,9 @@ class CartridgeHostRuntime:
         there's no benefit to ganging them).
         """
         if len(self.incoming_rxids) >= self.ROUTING_TABLE_SOFT_WATERMARK:
-            self._gc_routing_table(self.incoming_rxids, self.incoming_rxids_touched)
+            self._gc_routing_table(
+                self.incoming_rxids, self.incoming_rxids_touched, evicting=self._evicting_incoming
+            )
         if len(self.outgoing_rids) >= self.ROUTING_TABLE_SOFT_WATERMARK:
             self._gc_routing_table(self.outgoing_rids, self.outgoing_rids_touched)
         if len(self.incoming_to_peer_rids) >= self.ROUTING_TABLE_SOFT_WATERMARK:
@@ -2452,12 +1847,20 @@ class CartridgeHostRuntime:
         if len(self.outgoing_max_seq) >= self.ROUTING_TABLE_SOFT_WATERMARK:
             self._gc_routing_table(self.outgoing_max_seq, self.outgoing_max_seq_touched)
 
-    def _gc_routing_table(self, primary: dict, touched: dict) -> None:
+    def _evicting_incoming(self, key) -> None:
+        """A request the GC forgets is no longer counted as served."""
+        self._call_ended_locked(key)
+        self._incoming_ended.discard(key)
+        self.incoming_body_done.discard(key)
+        self.incoming_response_done.discard(key)
+
+    def _gc_routing_table(self, primary: dict, touched: dict, evicting: Callable = lambda key: None) -> None:
         """Drop the oldest ``GC_EVICTION_FRACTION`` of ``primary`` (and its
         matching ``touched`` entries) by touch-sequence ascending.
 
         Keys missing from ``touched`` are treated as oldest (sequence 0) —
-        evicting them is safer than letting them linger.
+        evicting them is safer than letting them linger. ``evicting`` is told of
+        each key while its entry is still there.
         """
         before_count = len(primary)
         evict_count = max(
@@ -2469,6 +1872,7 @@ class CartridgeHostRuntime:
             primary.keys(), key=lambda k: touched.get(k, 0)
         )
         for key in candidates[:evict_count]:
+            evicting(key)
             primary.pop(key, None)
             touched.pop(key, None)
 
@@ -2484,6 +1888,138 @@ class CartridgeHostRuntime:
             )
             extras = sorted(primary.keys(), key=lambda k: touched.get(k, 0))
             for key in extras[:extra_evict]:
+                evicting(key)
                 primary.pop(key, None)
                 touched.pop(key, None)
             self.routing_gc_evicted_total += extra_evict
+
+# =========================================================================
+# Helpers
+# =========================================================================
+
+def _installed_cartridge_record_from_binary(
+    path: str,
+    name: str,
+    version: str,
+    channel: CartridgeChannel,
+    registry_url: Optional[str],
+) -> Optional["InstalledCartridgeRecord"]:
+    """Build the install identity for a cartridge registered by binary path
+    (on-demand spawn). The identity tuple ``(registry_url, channel, id,
+    version)`` comes from the cartridge's manifest (supplied by the caller —
+    the binary path has no bearing on them); the sha256 is taken over the
+    binary bytes. Mirrors the reference
+    ``installed_cartridge_record_from_binary``. Returns ``None`` if the binary
+    is unreadable (the cartridge is then dropped from advertisement rather
+    than advertised without a resolvable identity)."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    sha256 = hashlib.sha256(data).hexdigest()
+    return InstalledCartridgeRecord(
+        registry_url=registry_url,
+        id=name,
+        channel=channel.value,
+        version=version,
+        sha256=sha256,
+    )
+
+
+def _installed_cartridge_record_from_manifest(
+    manifest: bytes,
+) -> Optional["InstalledCartridgeRecord"]:
+    """Build the install identity for a cartridge attached over raw streams
+    (no on-disk anchor: the dev/host-embedded/interop path).
+
+    Advertisement is identity-gated — a cartridge with no identity is
+    silently dropped from every RelayNotify (see
+    ``_build_installed_cartridge_identities``), so an attached cartridge MUST
+    carry a resolvable identity or the host advertises an empty inventory and
+    the engine can never route to it. An attached cartridge has already
+    completed HELLO + identity verification by the time this is called; its identity is sourced from the manifest
+    it sent during HELLO (the same ``(registry_url, channel, id, version)``
+    tuple a registered install carries), with the sha256 taken over the
+    manifest bytes (the only stable artefact available without a file on
+    disk). Mirrors the reference ``installed_cartridge_record_from_manifest``.
+    Returns ``None`` if the manifest does not parse, or declares a cap
+    definition that breaks a definition rule (the caller still attaches; the
+    record is honestly absent): an identity is not made out of a manifest
+    nobody could take.
+    """
+    from capdag.bifaci.manifest import CapManifest, ManifestLoadError
+
+    if not manifest:
+        return None
+    try:
+        parsed = CapManifest.from_advertised(manifest)
+    except ManifestLoadError:
+        return None
+    sha256 = hashlib.sha256(manifest).hexdigest()
+    return InstalledCartridgeRecord(
+        registry_url=parsed.registry_url,
+        id=parsed.name,
+        channel=parsed.channel,
+        version=parsed.version,
+        sha256=sha256,
+    )
+
+
+class IncompatibleManifest(ValueError):
+    """A manifest that parses, and that this host cannot route by: it declares no
+    identity capability, or a cap definition that breaks a rule."""
+
+
+def _parse_cap_groups_from_manifest(manifest: bytes) -> List[Any]:
+    """Parse the cartridge's cap_groups from a JSON manifest.
+
+    Returns the list of ``cap_groups`` dicts as declared in the
+    manifest. The flat cap-urn list is computed from these groups
+    elsewhere — the engine reads ``installed_cartridges[*].cap_groups``
+    and derives its own.
+    """
+    from capdag.standard.caps import CAP_IDENTITY, identity_urn
+
+    if not manifest:
+        return []
+
+    parsed = json.loads(manifest)
+    cap_groups = parsed.get("cap_groups")
+    if not cap_groups:
+        raise ValueError("Manifest missing required cap_groups array")
+
+    # The identity cap, by equivalence: every declared cap is parsed, and one
+    # that is no cap URN is an error naming it.
+    identity = identity_urn()
+    has_identity = False
+    for group in cap_groups:
+        for cap in group.get("caps", []):
+            text = cap.get("urn")
+            if not isinstance(text, str):
+                raise ValueError(f"Manifest cap has no urn text: {cap!r}")
+            try:
+                parsed_cap = CapUrn.from_string(text)
+            except CapUrnError as e:
+                raise ValueError(f"Manifest cap '{text}' is no cap URN: {e}") from e
+            if parsed_cap.is_equivalent(identity):
+                has_identity = True
+
+    if not has_identity:
+        raise IncompatibleManifest(f"Manifest missing required CAP_IDENTITY ({CAP_IDENTITY})")
+
+    # The definitions the host is about to route by are held to the rules
+    # here, not taken on the cartridge's word.
+    from capdag.cap.definition import Cap
+    from capdag.cap.validation import ValidationError, validate_cap_definition
+
+    for group in cap_groups:
+        for declared in group.get("caps", []):
+            try:
+                validate_cap_definition(Cap.from_dict(declared))
+            except (ValidationError, ValueError, KeyError, TypeError) as error:
+                raise IncompatibleManifest(
+                    f"Cartridge manifest declares an invalid cap definition: {error}"
+                ) from error
+
+    return cap_groups
