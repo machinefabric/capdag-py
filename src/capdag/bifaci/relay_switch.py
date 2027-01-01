@@ -802,9 +802,10 @@ class RelaySwitch:
                 step = model.host_answered(host.view, step.ask, False)
         if host.view.heard:
             host.no_answers = {}
-        # The clock runs while there is one to ask, and begins anew when one was
-        # just asked, or when the last of them gave no answer.
-        waits = not master.detached and not host.view.unreadable and not master.ready()
+        # The clock runs while there is one to ask, also, where the host attaches
+        # nothing for now, until what it was asked before is cleared; and begins
+        # anew when one was just asked, or when the last of them gave no answer.
+        waits = not master.detached and not host.view.unreadable and (not master.ready() or bool(host.view.asked))
         if host.tick is not None and (not waits or asked or (not was_silent and model.host_silent(host.view))):
             host.tick.cancel()
             host.tick = None

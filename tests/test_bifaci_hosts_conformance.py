@@ -147,7 +147,11 @@ def test_25153_the_switch_follows_the_model_of_what_a_host_announces():
             else:
                 assert op["op"] == "tick", op
                 with switch._lock:
-                    switch._host_tick_locked(1)
+                    # Time passes for a host as long as its clock runs.
+                    if host.master.host.tick is not None:
+                        host.master.host.tick.cancel()
+                        host.master.host.tick = None
+                        switch._host_tick_locked(1)
             seen = {
                 "ask": host.newly_asked(), "ready": host.master.ready(),
                 "silent": model.host_silent(host.master.host.view), "routes": host.routes(),

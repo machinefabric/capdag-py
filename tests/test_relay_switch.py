@@ -405,6 +405,7 @@ class _ScriptedHost:
         #: answered: what the host announces first.
         self.says_first = lambda cartridge_id: None
         self._lock = threading.Lock()
+        self._hung_up = False
         self._writer = FrameWriter(self._write.makefile("wb"))
         self.rows = []
         for number, cartridge_id in enumerate(ids):
@@ -457,14 +458,21 @@ class _ScriptedHost:
         with self._lock:
             for frame in frames:
                 frame.routing_id = call.routing_id
-                self._writer.write(frame)
+                try:
+                    self._writer.write(frame)
+                except CborError:
+                    if not self._hung_up:
+                        raise
+                    return
 
     def announce(self, rows, **payload):
         with self._lock:
             send_notify(self._writer, {"discovered": True, "installed_cartridges": rows, **payload}, Limits.default())
 
     def hang_up(self):
-        """Close the host's end of its connection."""
+        """Close the host's end of its connection: what it was still to say is
+        said to nobody."""
+        self._hung_up = True
         for sock in (self._write, self._read):
             sock.shutdown(socket.SHUT_RDWR)
 
