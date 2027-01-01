@@ -1635,7 +1635,7 @@ def test_662_rebuild_capabilities_includes_non_running_cartridges():
 
 # TEST663: a cartridge that could not be started has no caps to route to, until its
 # host looks again
-def test_663_hello_failed_cartridge_removed_from_capabilities():
+def test_663_a_cartridge_that_failed_to_start_advertises_nothing():
     host = _policed_host()
     register_temp_cartridge(host, "broken", [{
         "name": "default",
@@ -1817,10 +1817,10 @@ def test_1871_sync_roster_adds_and_removes_registered_dir_live(tmp_path):
     )
 
 
-# TEST7089: A cartridge whose HELLO permanently failed stays IN the inventory
-# advertisement carrying a handshake_failed attachment error and no cap
-# groups — failure is named, never silently absent; a roster-retired
-# cartridge disappears entirely.
+# TEST7089: A cartridge that did not greet stays IN the inventory advertisement
+# carrying a handshake_failed attachment error and no cap groups, refused until
+# its host looks again — failure is named, never silently absent; a
+# roster-retired cartridge disappears entirely.
 def test_7089_hello_failed_stays_in_inventory_with_error():
     host, out = driven_host(spec_of("stalecart", caps=(CAP_IDENTITY,)))
 
@@ -1841,7 +1841,7 @@ def test_7089_hello_failed_stays_in_inventory_with_error():
     )
     record = records[0]
     assert record["id"] == "stalecart"
-    assert "cap_groups" not in record, "failed ⇒ never routable"
+    assert "cap_groups" not in record, "refused ⇒ not routable"
     assert record["declared_caps"] == [CAP_IDENTITY], "what it could do is still named"
     error = record.get("attachment_error")
     assert error is not None, "failure must be named on the record"
