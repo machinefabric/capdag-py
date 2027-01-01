@@ -652,6 +652,7 @@ def test_25132_what_a_cartridge_leaves_running_holds_nothing_up(tmp_path, does, 
     with pytest.raises(RuntimeError, match="it is broken") as failed:
         probe_cartridge_cap_groups(entry, None, limit)
     assert time.monotonic() - began < 5, "a greeting"
+    assert str(tmp_path) not in str(failed.value), "the same bytes in another folder share the words"
     assert ("did not greet its host within 1.5 s, so it was stopped" in str(failed.value)) == (comes_to == "hangs")
     ended(child)
     if comes_to == "fails":

@@ -515,7 +515,9 @@ def probe_cartridge_cap_groups(
             stderr=subprocess.PIPE,
         )
     except OSError as e:
-        raise RuntimeError(f"Failed to spawn cartridge {path}: {e}") from e
+        # What is said of a failure names no folder: cartridges of the same bytes in
+        # several greet once, and share what came of it.
+        raise RuntimeError(f"it could not be started: {e.strerror or e}") from e
     stderr_tail = _StderrTail(child.stderr)
 
     # The time is kept beside the greeting, not by it: stopping the process does
@@ -548,21 +550,21 @@ def probe_cartridge_cap_groups(
         pass  # What a cartridge that has ended was still to be told.
     if result is None:
         raise RuntimeError(_with_stderr(
-            f"cartridge {path} was started but did not greet its host within {limit:g} s, so it was stopped", stderr_tail
+            f"it was started but did not greet its host within {limit:g} s, so it was stopped", stderr_tail
         ))
     if isinstance(result, Exception):
-        raise RuntimeError(_with_stderr(f"cartridge {path} HELLO failed: {result}", stderr_tail)) from result
+        raise RuntimeError(_with_stderr(f"it was started and did not greet its host: {result}", stderr_tail)) from result
 
     manifest = result.manifest
     try:
         parsed = json.loads(manifest)
     except Exception as e:
         preview = manifest[: min(len(manifest), 500)]
-        raise RuntimeError(f"cartridge {path} invalid manifest ({e}): {preview!r}") from e
+        raise RuntimeError(f"it greeted its host with a manifest that cannot be taken ({e}): {preview!r}") from e
 
     cap_groups = parsed.get("cap_groups")
     if cap_groups is None:
-        raise RuntimeError(f"cartridge {path} manifest missing cap_groups")
+        raise RuntimeError("it greeted its host with a manifest that has no cap_groups")
     return cap_groups
 
 
@@ -951,7 +953,7 @@ def _greet(scanned: _Scanned, greetings: Greetings, limit: float) -> None:
             "Failed to probe cartridge entry point (%s) — surfacing as incompatible: %s", found.version_dir, e
         )
         said = KeptGreeting(failed=_error_now(
-            CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, f"HELLO handshake / cap discovery probe failed: {e}"
+            CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, str(e)
         ))
     greetings.keep(scanned.greets_as(), said)
 

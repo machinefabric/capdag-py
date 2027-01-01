@@ -138,7 +138,7 @@ class Greetings:
     def _write(self) -> None:
         """Replace the file, whole."""
         greetings = []
-        for key, said in sorted(self._kept.items(), key=lambda each: (each[0].sha256, each[0].entry)):
+        for key, said in sorted(self._kept.items(), key=lambda each: (each[0].sha256, each[0].entry, each[0].interpreter or "")):
             greeting: Dict[str, Any] = {"sha256": key.sha256, "entry": key.entry, "interpreter": key.interpreter}
             if said.failed is not None:
                 greeting["failed"] = {

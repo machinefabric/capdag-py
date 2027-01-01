@@ -10,14 +10,15 @@ import pytest
 
 from capdag.bifaci import launch
 from capdag.bifaci.cartridge_address import CartridgeAddress
-from capdag.bifaci.cartridge_discovery import DiscoveryPolicy, discover_cartridges
-from capdag.bifaci.cartridge_greetings import GREETINGS_FILE, Greetings
+from capdag.bifaci.cartridge_discovery import DiscoveryPolicy
+from capdag.bifaci.cartridge_greetings import GREETINGS_FILE, GreetingKey, Greetings, KeptGreeting
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION, CartridgeChannel
 from capdag.bifaci.frame import AttributionClass, FrameType
 from capdag.bifaci.host_runtime import CartridgeHost
 from capdag.bifaci.installed_cartridges import InstalledCartridges
 from capdag.bifaci.relay_switch import CartridgeAttachmentError, CartridgeAttachmentErrorKind as Kind
+from tests.host_fixtures import cap_groups_of
 from tests.test_cartridge_discovery import _nightly_dev_identity
 from tests.test_host_start import CAP_IDENTITY, _NamedPolicy, _place, _place_version, _RelayedHost, _times_started
 
@@ -97,11 +98,11 @@ def host_of_installed():
         host.close()
 
 
-# TEST25901: a cartridge that never greets holds back itself alone. The sound ones
+# TEST25256: a cartridge that never greets holds back itself alone. The sound ones
 # are attached as soon as they have greeted, at the first look and at a later one; it
 # is held back and then refused, and no later look starts it. A person's Refresh
 # does, and it stays refused meanwhile; so does enabling it.
-def test_25901_a_cartridge_that_never_greets_holds_back_itself_alone(tmp_path, host_of_installed):
+def test_25256_a_cartridge_that_never_greets_holds_back_itself_alone(tmp_path, host_of_installed):
     policy = _NamedPolicy()
     h = host_of_installed(tmp_path, policy, limit=3.0)
     assert h.host.announcement()["discovered"] is False
@@ -142,9 +143,9 @@ def test_25901_a_cartridge_that_never_greets_holds_back_itself_alone(tmp_path, h
     until(lambda: _times_started(broken) == 2, 5, lambda: "one that is enabled is tried again")
 
 
-# TEST25902: an update that is slow to greet, or never does, takes nothing away: the
+# TEST25257: an update that is slow to greet, or never does, takes nothing away: the
 # version before is called until the update is decided.
-def test_25902_the_version_before_is_called_until_its_update_is_decided(tmp_path, host_of_installed):
+def test_25257_the_version_before_is_called_until_its_update_is_decided(tmp_path, host_of_installed):
     h = host_of_installed(tmp_path, limit=4.0)
     first = _address_in(h.place("cart", "1.0.0"))
     h.looks(h.installed.look)
@@ -164,13 +165,13 @@ def test_25902_the_version_before_is_called_until_its_update_is_decided(tmp_path
     h.comes_to(8, cart="3.0.0 handshake_failed")
 
 
-# TEST25903: an update whose former has no files left, its folder gone or holding
+# TEST25258: an update whose former has no files left, its folder gone or holding
 # other bytes. A process the former has serves on; once it has ended, a call is told
 # that it is being replaced, and the new bytes are not started under its name. With
 # no process to begin with, the update is held back at once.
 @pytest.mark.parametrize("runs", [True, False])
 @pytest.mark.parametrize("gone", [True, False])
-def test_25903_nothing_is_started_from_a_folder_that_holds_other_files(tmp_path, host_of_installed, gone, runs):
+def test_25258_nothing_is_started_from_a_folder_that_holds_other_files(tmp_path, host_of_installed, gone, runs):
     h = host_of_installed(tmp_path)
     directory = h.place("cart", "1.0.0")
     former = _address_in(directory)
@@ -198,11 +199,10 @@ def test_25903_nothing_is_started_from_a_folder_that_holds_other_files(tmp_path,
     assert _times_started(directory) == started + greeted, "nothing is started under the former's name"
 
 
-# TEST25904: what a cartridge said is kept over a restart of its host: it is attached
+# TEST25259: what a cartridge said is kept over a restart of its host: it is attached
 # without being started, and one that is disabled is named for what it can do. One
-# that did not greet is tried again. The file is the one every language writes; one
-# that cannot be read is begun anew.
-def test_25904_a_known_cartridge_is_attached_after_a_restart_without_a_process(tmp_path, host_of_installed):
+# that did not greet is tried again.
+def test_25259_a_known_cartridge_is_attached_after_a_restart_without_a_process(tmp_path, host_of_installed):
     root, data = tmp_path / "root", tmp_path / "data"
 
     def starts(policy, **want):
@@ -225,26 +225,46 @@ def test_25904_a_known_cartridge_is_attached_after_a_restart_without_a_process(t
     assert named["declared_caps"] == [CAP_IDENTITY]
     assert [_times_started(each) for each in (sound, disabled, broken)] == [1, 1, 2]
 
-    # Written by a host of another language.
-    groups = [{"name": "default", "caps": [
-        {"urn": CAP_IDENTITY, "title": "Identity", "aliases": ["identity"], "args": []}], "adapter_urns": []}]
-    unheard = {"message": "it said nothing", "at_unix_seconds": 7}
-    (data / GREETINGS_FILE).write_text(json.dumps({"format": 1, "greetings": [
-        {"sha256": hash_cartridge_directory(sound), "entry": "cart", "interpreter": None, "greeted": {"cap_groups": groups}},
-        {"sha256": hash_cartridge_directory(broken), "entry": "cart", "interpreter": None, "failed": unheard},
-        {"sha256": "gone", "entry": "cart", "interpreter": "/usr/bin/python3", "failed": unheard},
-    ]}))
-    found = discover_cartridges(root, _nightly_dev_identity(), policy, Greetings(data), 10.0)
-    assert [each.id for each in found] == ["broken", "disabled", "sound"]
-    assert found[0].error == CartridgeAttachmentError(Kind.HANDSHAKE_FAILED, "it said nothing", 7), "a command keeps why"
-    assert (_times_started(sound), _times_started(broken)) == (1, 2)
-    assert len(Greetings(data)._kept) == 2, "what is not installed any more is dropped"
 
-    for unreadable in (
-        "{", '{"format": 2, "greetings": []}', '{"format": 1, "greetings": [{"sha256": "a", "entry": "b", "interpreter": null}]}'
-    ):
-        (data / GREETINGS_FILE).write_text(unreadable)
-        assert Greetings(data)._kept == {}, unreadable
-    starts(DiscoveryPolicy(), **every)
-    assert _times_started(sound) == 2
-    assert len(Greetings(data)._kept) == 3, "and is whole again"
+# TEST25254: greetings are kept for the next process, in the form every language
+# reads and writes. Two that keep theirs in one file lose none of the other's; why one
+# did not greet is kept until it is to be tried again; and what is not installed any
+# more is dropped.
+def test_25254_greetings_are_kept_for_the_next_process(tmp_path):
+    data = tmp_path / "data"
+    groups = cap_groups_of(CAP_IDENTITY)
+    known, script = GreetingKey("aa", "cart", None), GreetingKey("aa", "cart.py", "/usr/bin/python3")
+    silent = GreetingKey("bb", "cart", None)
+    one, other = Greetings(data), Greetings(data)
+    one.keep(known, KeptGreeting(cap_groups=groups))
+    other.keep(script, KeptGreeting(cap_groups=groups))
+    one.keep(silent, KeptGreeting(failed=CartridgeAttachmentError(Kind.HANDSHAKE_FAILED, "it said nothing", 7)))
+    following = Greetings(data)
+    assert following._kept == one._kept
+    assert len(following._kept) == 3
+    assert following.declared("aa") == [CAP_IDENTITY]
+    assert following.declared("bb") == []
+
+    assert json.loads((data / GREETINGS_FILE).read_text()) == {"format": 1, "greetings": [
+        {"sha256": "aa", "entry": "cart", "interpreter": None, "greeted": {"cap_groups": groups}},
+        {"sha256": "aa", "entry": "cart.py", "interpreter": "/usr/bin/python3", "greeted": {"cap_groups": groups}},
+        {"sha256": "bb", "entry": "cart", "interpreter": None, "failed": {"message": "it said nothing", "at_unix_seconds": 7}},
+    ]}
+    assert len(list(data.iterdir())) == 1, "nothing is left beside it"
+
+    following.forget_failures()
+    assert Greetings(data).of(silent) is None
+    following.retain({"bb"})
+    assert Greetings(data)._kept == {}
+
+
+# TEST25255: a file of greetings that cannot be read is begun anew.
+@pytest.mark.parametrize("unreadable", [
+    "", "{", '{"format": 2, "greetings": []}', '{"format": 1, "greetings": [{"sha256": "a", "entry": "b", "interpreter": null}]}',
+])
+def test_25255_a_file_of_greetings_that_cannot_be_read_is_begun_anew(tmp_path, unreadable):
+    (tmp_path / GREETINGS_FILE).write_text(unreadable)
+    greetings = Greetings(tmp_path)
+    assert greetings._kept == {}
+    greetings.keep(GreetingKey("aa", "cart", None), KeptGreeting(cap_groups=cap_groups_of(CAP_IDENTITY)))
+    assert len(Greetings(tmp_path)._kept) == 1
