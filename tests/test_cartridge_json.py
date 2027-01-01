@@ -3,14 +3,17 @@
 Tests use TEST###: comments matching the Rust implementation for cross-tracking.
 """
 
+import hashlib
 import json
 import sys
+import tracemalloc
 
 import pytest
 
 from capdag.bifaci.cartridge_json import (
     CartridgeJsonEntryPathEscape,
     format_rfc3339_utc,
+    hash_cartridge_directory,
     install_timestamp_now,
     read_cartridge_json_from_dir,
 )
@@ -145,3 +148,25 @@ def test_1246_read_from_dir_rejects_path_escape(tmp_path):
         }))
         with pytest.raises(CartridgeJsonEntryPathEscape):
             read_cartridge_json_from_dir(directory, RegistryFolder())
+
+
+# TEST25327: hashing a cartridge's folder never holds a file of it in memory,
+# however large it is: a file of 64 MiB is read for less than a quarter of it,
+# and the hash covers all of it.
+def test_25327_hashing_a_cartridge_never_holds_a_file_in_memory(tmp_path):
+    size = 64 * 1024 * 1024
+    piece = bytes(i % 251 for i in range(1024 * 1024))
+    expected = hashlib.sha256(b"binary")
+    with open(tmp_path / "binary", "wb") as file:
+        for _ in range(size // len(piece)):
+            file.write(piece)
+            expected.update(piece)
+
+    tracemalloc.start()
+    try:
+        found = hash_cartridge_directory(tmp_path)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert found == expected.hexdigest()
+    assert peak < size // 4, f"{peak} bytes held to hash a file of {size}"

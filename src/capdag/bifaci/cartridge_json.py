@@ -453,6 +453,9 @@ def hash_cartridge_directory(directory: Path) -> str:
     hasher = hashlib.sha256()
     for rel_str, abs_path in files:
         hasher.update(rel_str.encode("utf-8"))
-        hasher.update(abs_path.read_bytes())
+        # In pieces: no file is held in memory whole, however large.
+        with abs_path.open("rb") as file:
+            while piece := file.read(1024 * 1024):
+                hasher.update(piece)
 
     return hasher.hexdigest()
