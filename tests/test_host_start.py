@@ -579,3 +579,21 @@ def test_25169_the_calls_of_a_cartridge_its_host_stops_end_as_retired(kind, why)
     for err in errs:
         assert err.attribution_class() == AttributionClass.ENVIRONMENT
         assert why in err.error_message() and spec_of().entry_point in err.error_message()
+
+
+# TEST25130: discovery gives the cartridges in the order of their folders, whatever
+# order they were installed in and whichever greets first: a host attaches them in
+# this order, and is asked through the first.
+def test_25130_discovery_gives_the_cartridges_in_the_order_of_their_folders(tmp_path):
+    from tests.test_cartridge_discovery import _nightly_dev_identity
+
+    tree = tmp_path / "dev" / f"v{CARTRIDGE_REGISTRY_VERSION}" / "nightly"
+    for cartridge_id in ("delta", "bravo", "echo", "alpha", "charlie"):
+        directory = _place_version(tree, cartridge_id, "1.0.0", cartridge_id, "1.0.0")
+        if cartridge_id == "alpha":
+            _place(directory, "serves", "sleep 0.5")
+        if cartridge_id == "bravo":
+            (directory / "cartridge.json").write_text("{")
+    found = discover_cartridges(tmp_path, _nightly_dev_identity(), DiscoveryPolicy(), Greetings(), 20.0)
+    assert [each.id for each in found] == ["alpha", "bravo", "charlie", "delta", "echo"]
+    assert [spec.id for spec in Roster.of(found).attached] == ["alpha", "charlie", "delta", "echo"]

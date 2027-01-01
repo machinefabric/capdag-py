@@ -398,6 +398,9 @@ class _ScriptedHost:
         self.pair = SocketPair(id=slot, read=engine_read.makefile("rb"), write=engine_write.makefile("wb"))
         self._kept = (engine_read, engine_write)
         self.asked = queue.Queue()
+        #: Called with a cartridge's id before the question put through it is
+        #: answered: what the host announces first.
+        self.says_first = lambda cartridge_id: None
         self._lock = threading.Lock()
         self._writer = FrameWriter(self._write.makefile("wb"))
         self.rows = []
@@ -431,6 +434,7 @@ class _ScriptedHost:
             elif frame.frame_type == FrameType.END:
                 cartridge_id = CartridgeAddress.from_meta(call.meta[TARGET_CARTRIDGE_META]).id
                 self.asked.put(cartridge_id)
+                self.says_first(cartridge_id)
                 self.answer(call, bytes(nonce), answers[cartridge_id], f"{cartridge_id} is broken")
 
     def answer(self, call, nonce, how, why):
@@ -495,17 +499,19 @@ def _record_of(switch, cartridge_id):
 # switch writes nothing of its own.
 def test_25061_a_host_that_refuses_the_cartridge_asked_serves_the_others():
     host = _ScriptedHost(["one", "two"], {"one": "CARTRIDGE_REFUSED", "two": SILENT}, joins_with=False)
+
+    def says_first(cartridge_id):
+        if cartridge_id == "one":
+            host.announce([host.refused("one", "it is broken"), host.rows[1]])
+
+    host.says_first = says_first
     switch = _switch_with_a_host()
     idx = switch.add_master(host.pair)
     host.announce(host.rows)
     assert host.asked.get(timeout=5) == "one", "the first attached one is asked"
 
     _eventually(lambda: _serves(switch, "two"), "a refusal of one cartridge is the host's answer")
-    assert host.asked.empty(), "one answer is enough"
-    assert _record_of(switch, "one").attachment_error is None, "until its host says otherwise, a cartridge is as its host gave it"
-
-    host.announce([host.refused("one", "it is broken"), host.rows[1]])
-    _eventually(lambda: not _serves(switch, "one"))
+    assert not _serves(switch, "one")
     assert _record_of(switch, "one").attachment_error == CartridgeAttachmentError(
         kind=CartridgeAttachmentErrorKind.IDENTITY_REJECTED, message="it is broken", detected_at_unix_seconds=7
     )

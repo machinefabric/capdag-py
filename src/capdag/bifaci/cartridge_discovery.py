@@ -657,7 +657,7 @@ def discover_cartridges(
         return []
 
     try:
-        slug_entries = sorted(cartridges_root.iterdir())
+        slug_entries = sorted(cartridges_root.iterdir(), key=lambda entry: entry.name)
     except OSError as e:
         raise RuntimeError(f"read_dir({cartridges_root}): {e}") from e
 
@@ -923,7 +923,7 @@ def _scan_channel_root(
     ``folder_error`` why it could not be. Appends results to
     ``scanned``; starts none."""
     try:
-        name_entries = sorted(scan_root.iterdir())
+        name_entries = sorted(scan_root.iterdir(), key=lambda entry: entry.name)
     except OSError as e:
         raise RuntimeError(f"read_dir({scan_root}): {e}") from e
 
