@@ -1384,7 +1384,7 @@ def test_7423_a_host_refuses_a_call_addressed_to_no_cartridge_it_carries():
 # Duplicate, naming the identity and where each is, and neither's caps are
 # advertised. A call addressed to that identity is refused CARTRIDGE_REFUSED
 # with those words and reaches neither. When one of them leaves, the other is
-# attached again.
+# attached again, and where one is refused the other is called.
 def test_7425_two_artifacts_of_one_identity_on_a_host_are_both_left_unattached(tmp_path):
     caps = [{"name": "default", "caps": [json.loads(IDENTITY_CAP_JSON)], "adapter_urns": []}]
     first, second, other = tmp_path / "first", tmp_path / "second", tmp_path / "other"
@@ -1463,6 +1463,16 @@ def test_7425_two_artifacts_of_one_identity_on_a_host_are_both_left_unattached(t
     assert len(twins) == 1
     assert twins[0].get("attachment_error") is None, "the one left is attached"
     assert twins[0].get("cap_groups"), "and advertises its caps"
+
+    # One is refused and the other sound: a call reaches the sound one.
+    copied, sound = spec_of(), spec_of(version_dir="/sound")
+    driven, out = driven_host(copied)
+    runs(driven, 0, out)
+    driven._sync_roster(Roster(attached=[sound], refused=[refused_as(copied, CartridgeAttachmentErrorKind.DUPLICATE)]))
+    out.take()
+    call_to(driven, 1, out)
+    assert out.take()[1] == []
+    assert driven._cartridges[1].starting, "a refused one shuts out no sound one of its identity"
 
 
 # TEST424: Concurrent requests to the same cartridge are handled independently
@@ -2033,7 +2043,7 @@ def test_1945_roster_retire_drains_a_busy_cartridge_before_killing_it():
 
     late = call_to(host, 0, out)
     _, [err] = out.take()
-    assert (err.id, err.error_code()) == (late.id, "CARTRIDGE_NOT_FOUND"), "it takes no new call"
+    assert (err.id, err.error_code()) == (late.id, "CARTRIDGE_RETIRED"), "it takes no new call"
 
     end_call(host, 0, first, out)
     assert host._cartridges[0].running, "one call is still served"

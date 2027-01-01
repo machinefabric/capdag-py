@@ -389,6 +389,21 @@ class CartridgeProcessHandle:
         self._deliver(("kill_cartridge", pid))
 
 
+def _refusal_said(why: CartridgeAttachmentError) -> Tuple[str, str]:
+    """What a call addressed to a cartridge refused for ``why`` is told: the ERR's
+    code and words. One that did not greet, or that cannot be started at all, is
+    ``CARTRIDGE_UNAVAILABLE``; one the host refused — a twin of another artifact of
+    its identity, a failed identity check, a disabled, misplaced or changed install
+    — is ``CARTRIDGE_REFUSED``. Either way with the refusal's words."""
+    unavailable = why.kind in (
+        CartridgeAttachmentErrorKind.HANDSHAKE_FAILED,
+        CartridgeAttachmentErrorKind.MANIFEST_INVALID,
+        CartridgeAttachmentErrorKind.INCOMPATIBLE,
+        CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING,
+    )
+    return ("CARTRIDGE_UNAVAILABLE" if unavailable else "CARTRIDGE_REFUSED", why.message)
+
+
 class _ManagedCartridge:
     """A cartridge managed by the CartridgeHost."""
 
@@ -486,26 +501,26 @@ class _ManagedCartridge:
             )
         self.installed_identity.attachment_error = why
 
-    def unusable(self, idx: int) -> Tuple[str, str]:
-        """What a call is told of this cartridge, which may not be used: the ERR's
-        code and words. One that did not greet, or that cannot be started at
-        all, is ``CARTRIDGE_UNAVAILABLE``; one the host refused — a twin of
-        another artifact of its identity, a failed identity check, a disabled,
-        misplaced or changed install — is ``CARTRIDGE_REFUSED``. Either way with
-        the refusal's words. Mirrors the reference
-        ``ManagedCartridge::named_refusal``."""
+    def unusable(self) -> Tuple[str, str]:
+        """What a call addressed to this cartridge, or kept for its start, is told
+        when it may not be used: why it is refused, or that it is gone."""
         if self.retired:
-            return ("CARTRIDGE_RETIRED", f"cartridge {idx} retired: it is no longer in the host's desired roster")
+            return ("CARTRIDGE_RETIRED", f"Cartridge '{self.path}' is no longer among what its host holds")
+        return _refusal_said(self.refusal())
+
+    def refusal(self) -> CartridgeAttachmentError:
+        """Why this cartridge, which is refused, is."""
         error = self.installed_identity.attachment_error if self.installed_identity else None
         if error is None:
             raise RuntimeError(f"BUG: the cartridge at '{self.path}' is refused, and no reason was recorded")
-        unavailable = error.kind in (
-            CartridgeAttachmentErrorKind.HANDSHAKE_FAILED,
-            CartridgeAttachmentErrorKind.MANIFEST_INVALID,
-            CartridgeAttachmentErrorKind.INCOMPATIBLE,
-            CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING,
-        )
-        return ("CARTRIDGE_UNAVAILABLE" if unavailable else "CARTRIDGE_REFUSED", error.message)
+        return error
+
+    def stopped(self) -> str:
+        """What the calls of this cartridge are told when its host stops its
+        process, because it may no longer be used."""
+        if self.retired:
+            return f"Cartridge {self.path} retired: it is no longer in the host's desired roster."
+        return f"Cartridge {self.path} was stopped: {self.refusal().message}"
 
     def location(self, idx: int) -> str:
         """Where this cartridge is, as a refusal names it: its version
@@ -852,9 +867,8 @@ class CartridgeHost:
         turn = model.hosted_on(cartridge.hosted, event)
         cartridge.hosted = turn.next
         if isinstance(turn.act, model.HostedActStop):
-            code, message = cartridge.unusable(idx)
             self._lose_process_locked(idx)
-            self._end_calls_locked(idx, code, AttributionClass.ENVIRONMENT, message)
+            self._end_calls_locked(idx, "CARTRIDGE_RETIRED", AttributionClass.ENVIRONMENT, cartridge.stopped())
         elif isinstance(turn.act, model.HostedActDrain) and cartridge.draining_since is None:
             cartridge.draining_since = time.monotonic()
         if cartridge.attached or not cartridge.running:
@@ -914,7 +928,7 @@ class CartridgeHost:
         What the host holds is said first, so whoever hears the refusal has the
         reason with the cartridge. Caller holds ``self._lock``."""
         self._rebuild_capabilities(emit=True)
-        code, message = self._cartridges[idx].unusable(idx)
+        code, message = self._cartridges[idx].unusable()
         self._end_calls_locked(idx, code, AttributionClass.ENVIRONMENT, message)
 
     def _take_process_locked(self, idx: int, process: CartridgeProcess) -> None:
@@ -1135,6 +1149,23 @@ class CartridgeHost:
         if process is not None:
             process.writer_queue.put(Frame.policy(self._policy))
 
+    def _called_locked(self, target: CartridgeAddress) -> Optional[int]:
+        """The cartridge a call naming ``target`` is for: the attached one, which a
+        refused or retired artifact of the same identity does not shut out; else
+        one that is refused, else one that is retired, for what the call is told
+        (:meth:`_ManagedCartridge.unusable`). Two artifacts of one identity are
+        never both attached. ``None`` when the host holds none. Caller holds
+        ``self._lock``."""
+        named = [
+            idx for idx, c in enumerate(self._cartridges)
+            if c.installed_identity is not None and target.names(c.installed_identity)
+        ]
+        return min(
+            named,
+            key=lambda idx: (not self._cartridges[idx].attached, self._cartridges[idx].retired),
+            default=None,
+        )
+
     def _handle_relay_frame(self, frame: Frame, relay_writer: FrameWriter) -> None:
         """Route an incoming frame from the relay to its cartridge."""
         with self._lock:
@@ -1240,22 +1271,20 @@ class CartridgeHost:
             )
             return
 
-        # Two artifacts of one identity are both refused (``Duplicate``), so a
-        # name matches one cartridge at most.
-        idx = next(
-            (
-                idx
-                for idx, c in enumerate(self._cartridges)
-                if not c.retired and c.installed_identity is not None and target.names(c.installed_identity)
-            ),
-            None,
-        )
+        idx = self._called_locked(target)
         if idx is None:
+            # One the last roster refuses, and that was never taken up, is told
+            # why as well.
+            for record in self._refused:
+                if target.names(record):
+                    code, message = _refusal_said(record.attachment_error)
+                    refuse(code, AttributionClass.ENVIRONMENT, message)
+                    return
             refuse("CARTRIDGE_NOT_FOUND", AttributionClass.ENVIRONMENT, f"Cartridge '{target}' not found on this host")
             return
         act = self._hosted_on_locked(idx, model.HostedEventCall())
         if isinstance(act, model.HostedActRefuseCall):
-            code, message = self._cartridges[idx].unusable(idx)
+            code, message = self._cartridges[idx].unusable()
             refuse(code, AttributionClass.ENVIRONMENT, message)
             return
         if isinstance(act, model.HostedActStart):

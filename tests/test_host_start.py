@@ -25,8 +25,8 @@ from capdag.bifaci.cartridge_discovery import (
 )
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION, CartridgeChannel
-from capdag.bifaci.frame import CancelReason, Frame, FrameType, MessageId, compute_checksum
-from capdag.bifaci.host_runtime import CartridgeHost, Roster
+from capdag.bifaci.frame import AttributionClass, CancelReason, Frame, FrameType, MessageId, compute_checksum
+from capdag.bifaci.host_runtime import RETIRE_DRAIN_TIMEOUT_SECONDS, CartridgeHost, Roster
 from capdag.bifaci.io import FrameReader, FrameWriter, handshake_accept, identity_probe_frames
 from capdag.bifaci.policy import HostPolicy, NetworkPolicy
 from capdag.bifaci.relay_switch import CartridgeAttachmentErrorKind
@@ -253,23 +253,25 @@ def test_25160_the_same_version_with_other_bytes_is_another_cartridge():
 
 
 # TEST25161: the rest of the frames of a call the host refused are stragglers of a
-# call that has ended, never counted as lost.
+# call that has ended, never counted as lost. One the host refused without ever
+# taking it up tells why as well.
 def test_25161_the_frames_of_a_refused_call_are_not_counted_as_lost():
     host, out = driven_host(spec_of())
-    host._sync_roster(Roster(refused=[refused_as(spec_of(), Kind.NOT_LISTED)]))
-    host._sync_roster(Roster(attached=[spec_of()]))
-    host._sync_roster(Roster(refused=[refused_as(spec_of(), Kind.NOT_LISTED)]))
+    never = spec_of("never", "/never")
+    host._sync_roster(Roster(refused=[refused_as(spec_of(), Kind.NOT_LISTED), refused_as(never, Kind.MANIFEST_INVALID)]))
     out.take()
-    for target in (spec_of().address(), CartridgeAddress(None, CartridgeChannel.RELEASE, "nobody", "1.0.0", "aa")):
+    nobody = CartridgeAddress(None, CartridgeChannel.RELEASE, "nobody", "1.0.0", "aa")
+    for target in (spec_of().address(), never.address(), nobody):
         frames = identity_probe_frames(MessageId.new_uuid(), MessageId(9))
         target.stamp(frames[0])
         for frame in frames:
             host._handle_relay_frame(frame, out)
     _, errs = out.take()
-    assert [err.error_code() for err in errs] == ["CARTRIDGE_REFUSED", "CARTRIDGE_NOT_FOUND"]
+    assert [err.error_code() for err in errs] == ["CARTRIDGE_REFUSED", "CARTRIDGE_UNAVAILABLE", "CARTRIDGE_NOT_FOUND"]
+    assert [err.error_message() for err in errs[:2]] == ["refused as not_listed", "refused as manifest_invalid"]
     stats = host.announcement()["host_protocol_stats"]
     assert stats["drops"]["total"] == 0
-    assert stats["stragglers"]["total"] == 8, "four frames of each"
+    assert stats["stragglers"]["total"] == 12, "four frames of each"
 
 
 # TEST25162: a call kept for its cartridge's start is cancelled: it ends with the
@@ -547,3 +549,33 @@ def test_25168_a_cartridge_runs_under_the_interpreter_its_install_recorded(tmp_p
             time.sleep(0.001)
     answers()
     assert started() == (2, 2), "and it is started under the new one"
+
+
+# TEST25169: the calls a running cartridge serves, and those it had made, end
+# CARTRIDGE_RETIRED when its host stops it because it may no longer be used: one
+# disabled at once, one refused otherwise or gone when its time to finish is over.
+@pytest.mark.parametrize("kind, why", [
+    (Kind.DISABLED, "refused as disabled"),
+    (Kind.NOT_LISTED, "refused as not_listed"),
+    (None, "no longer in the host's desired roster"),
+])
+def test_25169_the_calls_of_a_cartridge_its_host_stops_end_as_retired(kind, why):
+    host, out = driven_host(spec_of())
+    runs(host, 0, out)
+    served = call_to(host, 0, out)
+    made = Frame.req(MessageId.new_uuid(), "cap:peer", b"", "text/plain")
+    host._handle_cartridge_frame(0, made, out)
+    out.take()
+
+    host._sync_roster(Roster(refused=[refused_as(spec_of(), kind)] if kind else []))
+    _, errs = out.take()
+    if kind is not Kind.DISABLED:
+        assert errs == [], "it is given time to finish"
+        with host._lock:
+            host._expire_drains_locked(time.monotonic() + RETIRE_DRAIN_TIMEOUT_SECONDS)
+        _, errs = out.take()
+    assert not host._cartridges[0].running
+    assert {err.id: err.error_code() for err in errs} == {served.id: "CARTRIDGE_RETIRED", made.id: "CARTRIDGE_RETIRED"}
+    for err in errs:
+        assert err.attribution_class() == AttributionClass.ENVIRONMENT
+        assert why in err.error_message() and spec_of().entry_point in err.error_message()
