@@ -535,7 +535,8 @@ def test_25061_a_host_that_refuses_the_cartridge_asked_serves_the_others():
 
 # TEST25062: what a host attaches after it joined with nothing is asked and
 # routed, and its last announcement is what is so: a cartridge it refused once,
-# as it was asked too, is routed as soon as it attaches it again.
+# as it was asked too, is routed as soon as it attaches it again. So is what it
+# announces right behind its first word, while it joins.
 def test_25062_the_last_announcement_of_a_running_host_is_what_is_routed():
     host = _ScriptedHost(["one", "two"], {"one": "CARTRIDGE_UNAVAILABLE", "two": ECHO}, joins_with=False)
     switch = _switch_with_a_host()
@@ -552,10 +553,21 @@ def test_25062_the_last_announcement_of_a_running_host_is_what_is_routed():
     _eventually(lambda: _serves(switch, "one"), "a refusal does not outlast the host's word")
     assert host.asked.qsize() == 1, "a host that has answered is not asked again"
 
+    switch.start_background_pump()
+    for n in range(200):
+        joining = _ScriptedHost([], {}, joins_with=False, slot="joining", first={"discovered": False, "installed_cartridges": []})
+        joining.announce([])
+        idx = switch.add_master(joining.pair)
+        _eventually(lambda: switch._masters[idx].discovered, f"join {n}: the last word stands")
+        joining.hang_up()
+        _eventually(lambda: switch.slot_accepts_attach("joining"))
+
 
 # TEST7424: a host is asked by its attached cartridges in turn. One that is
 # silent holds nothing up past the interval: the next is asked as well, and what
-# it answers makes the host ready.
+# it answers makes the host ready. Nor does a host that has connected and says
+# nothing: another joins meanwhile, and the policy can be changed; it is given the
+# one in force when it joins.
 def test_7424_a_host_is_asked_by_its_attached_cartridges_in_turn():
     host = _ScriptedHost(["hangs", "runs", "last"], {"hangs": SILENT, "runs": ECHO, "last": ECHO}, joins_with=True)
     switch = _switch_with_a_host(QUICK)
@@ -566,6 +578,27 @@ def test_7424_a_host_is_asked_by_its_attached_cartridges_in_turn():
     _eventually(lambda: _serves(switch, "last"))
     time.sleep(2 * QUICK.ask_next)
     assert host.asked.empty(), "a host that has answered is asked no more"
+
+    engine, silent = socket.socketpair()
+    pair = SocketPair(id="says nothing", read=engine.makefile("rb"), write=engine.makefile("wb"))
+    joining = threading.Thread(target=switch.add_master, args=(pair,), daemon=True)
+    joining.start()
+    time.sleep(0.05)
+    other = _ScriptedHost([], {}, joins_with=False, slot="other")
+    offline = HostPolicy(NetworkPolicy.OFFLINE)
+
+    def beside():
+        switch.set_policy(offline)
+        switch.add_master(other.pair)
+
+    rest = threading.Thread(target=beside, daemon=True)
+    rest.start()
+    rest.join(timeout=5)
+    assert not rest.is_alive(), "a host that says nothing holds up the rest"
+    send_notify(FrameWriter(silent.makefile("wb")), {"discovered": True, "installed_cartridges": []}, Limits.default())
+    joining.join(timeout=5)
+    assert not joining.is_alive()
+    assert FrameReader(silent.makefile("rb")).read().meta == Frame.policy(offline).meta
 
 
 # TEST25150: a host whose every cartridge answers with an error that is not its

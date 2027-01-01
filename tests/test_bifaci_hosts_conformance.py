@@ -155,6 +155,7 @@ def test_25153_the_switch_follows_the_model_of_what_a_host_announces():
             seen = {
                 "ask": host.newly_asked(), "ready": host.master.ready(),
                 "silent": model.host_silent(host.master.host.view), "routes": host.routes(),
+                "timed": host.master.host.tick is not None,
             }
             expected = {**step, "ask": [] if step["ask"] is None else [step["ask"]]}
             if seen != expected:

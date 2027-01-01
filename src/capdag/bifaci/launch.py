@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -132,6 +133,26 @@ def spawn(argv: list[str], env: dict, **popen_args) -> subprocess.Popen:
             proc.wait()
             raise
     return proc
+
+
+def end(proc: subprocess.Popen) -> None:
+    """End a cartridge's process at once, one :func:`spawn` started, and with it
+    every process it left in its group: one of those may hold its output or its
+    stderr open, and would outlive it. One that has left the group goes on, so
+    nothing waits for an end of a pipe without a limit. On Windows, which ends no
+    group by its leader, what is left is in this process's job object and ends
+    with this process."""
+    end_group(proc)
+    proc.kill()
+
+
+def end_group(proc: subprocess.Popen) -> None:
+    """End what is left of the process group that ``proc`` leads."""
+    if os.name != "nt":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass  # None is left; macOS says so of one that is not collected yet.
 
 
 def own_group() -> dict:

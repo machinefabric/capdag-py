@@ -7,6 +7,7 @@ import os
 import queue
 import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -27,6 +28,7 @@ from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION, CartridgeChannel
 from capdag.bifaci.frame import AttributionClass, CancelReason, Frame, FrameType, MessageId, compute_checksum
 from capdag.bifaci.host_runtime import RETIRE_DRAIN_TIMEOUT_SECONDS, CartridgeHost, Roster
+from capdag.bifaci.hosted import CartridgeStart, StartSpec, start_hosted
 from capdag.bifaci.io import FrameReader, FrameWriter, handshake_accept, identity_probe_frames
 from capdag.bifaci.policy import HostPolicy, NetworkPolicy
 from capdag.bifaci.relay_switch import CartridgeAttachmentErrorKind
@@ -85,6 +87,20 @@ def _place(directory, how, before=""):
     )
     entry.chmod(0o755)
     return entry
+
+
+#: Starts a program outside the process group it is called in, where the system has
+#: the command for it.
+ESCAPES = "$(command -v setsid)"
+
+
+def ended(file):
+    """Wait until the process whose id ``file`` holds has ended."""
+    child, deadline = file.read_text().strip(), time.monotonic() + 5
+    runs = f"kill -0 {child} 2>/dev/null && ! ps -o stat= -p {child} | grep -q Z"
+    while subprocess.run(["sh", "-c", runs]).returncode == 0:
+        assert time.monotonic() < deadline, "what a cartridge left in its group ends with it"
+        time.sleep(0.02)
 
 
 def _times_started(directory):
@@ -168,7 +184,9 @@ def test_25156_another_cartridge_answers_while_one_starts_for_long(tmp_path, rel
 
 # TEST25157: a cartridge that greets its host and then does not pass the identity
 # check is refused at its start, with what was wrong, and the call that started it
-# is told.
+# is told. One that hangs is refused when its time is over, whatever it does not
+# heed and whatever process it left holds its output; and what it left in its group
+# ends with it.
 def test_25157_a_cartridge_with_a_wrong_echo_is_refused_at_its_start(tmp_path, relayed):
     spec = _stand_in(tmp_path, "garbled", "garbles")
     relay = relayed(spec)
@@ -185,6 +203,23 @@ def test_25157_a_cartridge_with_a_wrong_echo_is_refused_at_its_start(tmp_path, r
     relay.call(spec)
     assert relay.ends.get(timeout=5).error_code() == "CARTRIDGE_REFUSED"
     assert _times_started(tmp_path / "garbled") == 1
+
+    child = tmp_path / "child"
+    for leaves in (
+        "trap '' TERM INT HUP\nwhile :; do sleep 1; done",
+        f"{ESCAPES} sleep 30 </dev/null &\nexec sleep 30",
+        f"{ESCAPES} sleep 30 >/dev/null </dev/null &\nexec sleep 30",
+        f"{ESCAPES} sleep 30 2>/dev/null </dev/null &\nexec sleep 30",
+    ):
+        leaving = _stand_in(
+            tmp_path, "leaving", "serves", f"echo it is broken >&2\nsleep 30 </dev/null &\necho $! > '{child}'\n{leaves}"
+        )
+        began = time.monotonic()
+        outcome = start_hosted(StartSpec(leaving.entry_point), CartridgeStart(), lambda manifest: [], limit=1.0)
+        assert time.monotonic() - began < 15, leaves
+        assert outcome.refused.kind == Kind.HANDSHAKE_FAILED
+        assert "it is broken" in outcome.refused.message, leaves
+        ended(child)
 
 
 # TEST25158: a cartridge disabled while it starts is stopped when the start ends,

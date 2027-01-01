@@ -518,25 +518,27 @@ class RelaySwitch:
         # Every host's opening is read, and its policy sent, before any is
         # joined: a host that cannot open ends the construction with nothing
         # started.
-        openings = [
-            self._open_host(sock_pair, f"master {idx}") for idx, sock_pair in enumerate(sockets)
-        ]
+        openings = []
+        for idx, sock_pair in enumerate(sockets):
+            openings.append(self._open_host(sock_pair, f"master {idx}"))
+            # It goes first, before a question or anything routed, and the host
+            # gives it to each cartridge it connects.
+            openings[-1].writer.write(Frame.policy(self._policy))
         with self._lock:
             for sock_pair, opening in zip(sockets, openings):
                 self._masters.append(_MasterConnection(id=sock_pair.id))
                 self._join_host_locked(len(self._masters) - 1, opening)
 
-    def _open_host(self, sock_pair: SocketPair, who: str) -> "_Opening":
-        """Read what a host opens its connection with, and send it the policy:
-        that goes first, before a question or anything routed, and the host
-        gives it to each cartridge it connects."""
+    @staticmethod
+    def _open_host(sock_pair: SocketPair, who: str) -> "_Opening":
+        """Read what a host opens its connection with. It waits for the host, so
+        no lock is held."""
         reader = FrameReader(sock_pair.read)
         writer = FrameWriter(sock_pair.write)
         frame = reader.read()
         if frame is None or frame.frame_type != FrameType.RELAY_NOTIFY:
             raise ProtocolError(f"{who}: Expected RelayNotify during handshake")
         manifest, limits = _read_relay_notify(frame, who)
-        writer.write(Frame.policy(self._policy))
         return _Opening(reader, writer, manifest, limits)
 
     def _join_host_locked(self, master_idx: int, opening: "_Opening") -> None:
@@ -612,63 +614,48 @@ class RelaySwitch:
         Joining waits for no answer: the host's caps are routed once it has
         answered. Returns the slot index (stable across reattach).
         """
+        with self._lock:
+            self._slot_to_attach_locked(sock_pair.id)
+        # The host's first frame is waited for with no lock held: one that says
+        # nothing holds up neither another that joins nor a change of the policy.
+        opening = self._open_host(sock_pair, f"new master {sock_pair.id!r}")
+
+        # set_policy holds _add_master_lock, which is held until the host has
+        # joined, so the policy sent here is the one in force. Another connection
+        # may have taken the slot meanwhile.
         with self._add_master_lock:
-            # Existing-slot lookup under the lock so the linear scan
-            # observes a stable ``self._masters``.
-            existing_idx: Optional[int] = None
             with self._lock:
-                for idx, master in enumerate(self._masters):
-                    if master.id == sock_pair.id:
-                        # Attachment is decided by the SOCKET, never by
-                        # whether the host is ready: one that has not answered
-                        # yet is attached, and reattaching over it would strand
-                        # the host on the other end.
-                        if not master.detached:
-                            state = "ready" if master.ready() else "connected but not ready"
-                            raise ProtocolError(
-                                f"add_master: id {sock_pair.id!r} is already attached to a "
-                                f"{state} slot at index {idx} — cardinality violation "
-                                f"(each id may only be attached once at a time)"
-                            )
-                        existing_idx = idx
-                        break
-
-            # Reserve the slot index. For the append case this is
-            # the current length under ``_add_master_lock``; for
-            # reattach it is the existing slot index. The reader
-            # thread captures this value so per-frame routing
-            # always carries the right index.
+                master_idx = self._slot_to_attach_locked(sock_pair.id)
+            opening.writer.write(Frame.policy(self._policy))
+            # Slots are added here alone, under _add_master_lock, so the index
+            # stands.
             with self._lock:
-                master_idx = existing_idx if existing_idx is not None else len(self._masters)
-
-            # set_policy holds _add_master_lock, which this call holds, so the
-            # policy sent here is the one in force.
-            opening = self._open_host(sock_pair, f"master {master_idx}")
-            with self._lock:
-                if existing_idx is None:
-                    # Append. The captured ``master_idx`` MUST equal
-                    # the new length; if not, a concurrent appender
-                    # bypassed ``_add_master_lock``, which is a
-                    # protocol violation.
-                    if len(self._masters) != master_idx:
-                        raise ProtocolError(
-                            f"add_master: append-index race for id {sock_pair.id!r}: "
-                            f"reserved {master_idx} but len(masters) is now {len(self._masters)} "
-                            f"(a concurrent caller bypassed _add_master_lock)"
-                        )
+                if master_idx == len(self._masters):
                     self._masters.append(_MasterConnection(id=sock_pair.id))
                 else:
-                    slot = self._masters[master_idx]
-                    if slot.id != sock_pair.id:
-                        raise ProtocolError(
-                            f"add_master: reattach-id mismatch at index {master_idx}: "
-                            f"expected {sock_pair.id!r} but found {slot.id!r}"
-                        )
                     # The end of the former connection may still wait to be
                     # read: what it left is ended before the new one begins.
                     self._master_died_locked(master_idx, None)
                 self._join_host_locked(master_idx, opening)
             return master_idx
+
+    def _slot_to_attach_locked(self, master_id: str) -> int:
+        """The index of the slot a host of this id attaches to: its own, when its
+        connection is gone, or the next new one. ``ProtocolError`` while the slot
+        is attached: that is decided by the SOCKET, never by whether the host is
+        ready, since reattaching over one that has not answered yet would strand
+        the host on the other end. Caller holds ``self._lock``."""
+        for idx, master in enumerate(self._masters):
+            if master.id != master_id:
+                continue
+            if master.detached:
+                return idx
+            state = "ready" if master.ready() else "connected but not ready"
+            raise ProtocolError(
+                f"add_master: id {master_id!r} is already attached to a {state} slot at index {idx} — "
+                "cardinality violation (each id may only be attached once at a time)"
+            )
+        return len(self._masters)
 
     def slot_accepts_attach(self, master_id: str) -> bool:
         """Whether ``add_master(id)`` is legitimate RIGHT NOW: no slot
@@ -802,10 +789,10 @@ class RelaySwitch:
                 step = model.host_answered(host.view, step.ask, False)
         if host.view.heard:
             host.no_answers = {}
-        # The clock runs while there is one to ask, also, where the host attaches
-        # nothing for now, until what it was asked before is cleared; and begins
-        # anew when one was just asked, or when the last of them gave no answer.
-        waits = not master.detached and not host.view.unreadable and (not master.ready() or bool(host.view.asked))
+        # The clock runs as long as time counts for the host (the model's
+        # host_timed), and begins anew when one was just asked, or when the last
+        # of them gave no answer.
+        waits = not master.detached and model.host_timed(host.view)
         if host.tick is not None and (not waits or asked or (not was_silent and model.host_silent(host.view))):
             host.tick.cancel()
             host.tick = None

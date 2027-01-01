@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from capdag import _formal as model
+from capdag.bifaci import launch
 from capdag.bifaci.death import EXIT_WAIT_LIMIT, StreamEnd, death_report
 from capdag.bifaci.frame import (
     AttributionClass,
@@ -1400,14 +1401,15 @@ class CartridgeHost:
                 try:
                     returncode = popen.wait(timeout=wait)
                 except subprocess.TimeoutExpired:
-                    popen.kill()
+                    launch.end(popen)
                     popen.wait()
                     process_end = ("killed",)
                 except OSError as error:
-                    popen.kill()
+                    launch.end(popen)
                     popen.wait()
                     process_end = ("unknown", str(error))
                 else:
+                    launch.end_group(popen)
                     process_end = ("exited", returncode)
             # The process has ended, so its stderr ends: what it wrote to the
             # last line is what the report quotes.
@@ -1581,7 +1583,7 @@ class CartridgeHost:
             for cartridge in self._cartridges:
                 process = cartridge.process
                 if process is not None and process.popen is not None and process.popen.pid == pid:
-                    process.popen.kill()
+                    launch.end(process.popen)
 
     def _sync_roster(self, roster: Roster) -> None:
         """Make what a look at the installed cartridges came to what this host

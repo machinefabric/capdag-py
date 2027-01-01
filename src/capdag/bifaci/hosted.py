@@ -115,7 +115,7 @@ class CartridgeProcess:
         popen = self.popen
         if popen is None:
             return
-        popen.kill()
+        launch.end(popen)
         threading.Thread(target=popen.wait, name="cartridge-collect", daemon=True).start()
 
 
@@ -132,13 +132,13 @@ class CartridgeStart:
         with self._lock:
             self._popen = popen
             if self._abandoned:
-                popen.kill()
+                launch.end(popen)
 
     def abandon(self) -> None:
         with self._lock:
             self._abandoned = True
             if self._popen is not None:
-                self._popen.kill()
+                launch.end(self._popen)
 
 
 @dataclass(frozen=True)
@@ -173,10 +173,14 @@ class _Greeting:
     ended: threading.Event = field(default_factory=threading.Event)
 
 
-def start_hosted(spec: StartSpec, start: CartridgeStart, parse_cap_groups: Callable[[bytes], List[Any]]) -> StartOutcome:
+def start_hosted(
+    spec: StartSpec,
+    start: CartridgeStart,
+    parse_cap_groups: Callable[[bytes], List[Any]],
+    limit: float = CARTRIDGE_START_TIMEOUT,
+) -> StartOutcome:
     """Start a cartridge: its process, its greeting, and the identity check that
-    proves the whole path to it. All of it has
-    :data:`~capdag.bifaci.cartridge_start.CARTRIDGE_START_TIMEOUT`, from the
+    proves the whole path to it. All of it has ``limit`` seconds, from the
     spawn. Called without the host's lock: it may take as long."""
     Kind = CartridgeAttachmentErrorKind
 
@@ -237,25 +241,25 @@ def start_hosted(spec: StartSpec, start: CartridgeStart, parse_cap_groups: Calla
         greeting.ended.set()
 
     threading.Thread(target=greet, name="cartridge-greeting", daemon=True).start()
-    in_time = greeting.ended.wait(timeout=CARTRIDGE_START_TIMEOUT)
+    in_time = greeting.ended.wait(timeout=limit)
     if in_time and greeting.refused is None:
         return StartOutcome(start, process=process)
 
-    limit = int(CARTRIDGE_START_TIMEOUT)
     if not in_time:
-        popen.kill()
-        greeting.ended.wait()  # the process is stopped, so its output ends
+        # Its output may stay open, held by a process it left: what was said by
+        # now is all.
+        launch.end(popen)
         refused = attachment_error_now(
             *(
                 (
                     Kind.IDENTITY_REJECTED,
                     f"Cartridge '{spec.path}' greeted its host but did not answer the identity check "
-                    f"within {limit} s of starting, so it was stopped",
+                    f"within {limit:g} s of starting, so it was stopped",
                 )
                 if greeting.said
                 else (
                     Kind.HANDSHAKE_FAILED,
-                    f"Cartridge '{spec.path}' was started but did not greet its host within {limit} s, so it was stopped",
+                    f"Cartridge '{spec.path}' was started but did not greet its host within {limit:g} s, so it was stopped",
                 )
             )
         )
@@ -269,8 +273,12 @@ def start_hosted(spec: StartSpec, start: CartridgeStart, parse_cap_groups: Calla
             except subprocess.TimeoutExpired:
                 how = "did not start: "
         refused.message = f"Cartridge '{spec.path}' {how}{refused.message}"
-    popen.kill()
+    launch.end(popen)
     popen.wait()
+    try:
+        popen.stdin.close()
+    except BrokenPipeError:
+        pass  # What a cartridge that has ended was still to be told.
     tail = process.last_stderr()
     if tail:
         refused.message += f". stderr:\n{tail}"

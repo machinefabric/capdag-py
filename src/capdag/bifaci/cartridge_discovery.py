@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import subprocess
 import threading
 import time
@@ -52,6 +53,7 @@ from capdag.bifaci.cartridge_repo import CartridgeChannel, compare_versions
 from capdag.bifaci.cartridge_standing import cap_urns_of, twins_among
 from capdag.bifaci.cartridge_start import CARTRIDGE_START_TIMEOUT
 from capdag.bifaci.charter import CharterError, RegistryFolder
+from capdag.bifaci.hosted import STDERR_DRAIN_GRACE
 from capdag.bifaci.io import FrameReader, FrameWriter, handshake, verify_identity
 from capdag.bifaci.relay_switch import (
     CartridgeAttachmentError,
@@ -475,18 +477,15 @@ class _StderrTail:
         self._thread.start()
 
     def _drain(self, stream: Any) -> None:
-        try:
-            while True:
-                chunk = stream.read1(4096) if hasattr(stream, "read1") else stream.read(4096)
-                if not chunk:
-                    break
+        with stream:
+            while chunk := stream.read1(4096):
                 self._bytes = (self._bytes + chunk)[-PROBE_STDERR_TAIL:]
-        except (OSError, ValueError):
-            return
 
     def text(self) -> str:
-        """What was drained, once the process has ended and its stderr with it."""
-        self._thread.join()
+        """What was drained of a process that has ended: the drain is given
+        :data:`STDERR_DRAIN_GRACE` to read to its last line. A process it left may
+        hold the stream open, and what was read by then is what is taken."""
+        self._thread.join(timeout=STDERR_DRAIN_GRACE)
         return self._bytes.decode("utf-8", errors="replace")
 
 
@@ -537,57 +536,40 @@ def probe_cartridge_cap_groups(
         raise RuntimeError(f"Failed to spawn cartridge {path}: {e}") from e
     stderr_tail = _StderrTail(child.stderr)
 
-    if child.stdin is None or child.stdout is None:
-        child.kill()
-        raise RuntimeError(f"cartridge {path} stdin/stdout pipe missing")
+    # The time is kept beside the greeting, not by it: stopping the process does
+    # not end a read of output that a process it left holds open. The thread that
+    # reads closes what it reads.
+    greeting: "queue.SimpleQueue" = queue.SimpleQueue()
 
-    reader = FrameReader(child.stdout)
-    writer = FrameWriter(child.stdin)
+    def greet() -> None:
+        with child.stdout:
+            try:
+                reader, writer = FrameReader(child.stdout), FrameWriter(child.stdin)
+                result = handshake(reader, writer)
+                verify_identity(reader, writer)
+                greeting.put(result)
+            except Exception as e:  # the greeting's failure, said below
+                greeting.put(e)
 
-    # Stopping the process ends its output, which ends the read that waits on it.
-    late = threading.Event()
-
-    def stop() -> None:
-        late.set()
-        child.kill()
-
-    clock = threading.Timer(limit, stop)
-    clock.daemon = True
-    clock.start()
+    threading.Thread(target=greet, name="probe-greeting", daemon=True).start()
     try:
-        result = handshake(reader, writer)
-        verify_identity(reader, writer)
-    except Exception as e:
-        try:
-            child.kill()
-        except Exception:
-            pass
-        child.wait()
-        why = (
-            f"cartridge {path} was started but did not greet its host within {limit:g} s, so it was stopped"
-            if late.is_set()
-            else f"cartridge {path} HELLO failed: {e}"
-        )
-        raise RuntimeError(_with_stderr(why, stderr_tail)) from e
-    finally:
-        clock.cancel()
-        # SIGKILL immediately — we have the manifest and don't wait for a
-        # clean exit — then reap the process and release its pipes, so no
-        # pipe outlives the probe. Bytes still buffered for a child that
-        # already died cannot be delivered, and need not be: the probe is
-        # over either way.
-        try:
-            child.kill()
-        except Exception:
-            pass
-        child.wait()
-        try:
-            child.stdin.close()
-        except BrokenPipeError:
-            pass
-        child.stdout.close()
-        stderr_tail.text()
-        child.stderr.close()
+        result = greeting.get(timeout=limit)
+    except queue.Empty:
+        result = None
+    # It is stopped as soon as it has said what it can do, or failed to, and is
+    # collected.
+    launch.end(child)
+    child.wait()
+    try:
+        child.stdin.close()
+    except BrokenPipeError:
+        pass  # What a cartridge that has ended was still to be told.
+    if result is None:
+        raise RuntimeError(_with_stderr(
+            f"cartridge {path} was started but did not greet its host within {limit:g} s, so it was stopped", stderr_tail
+        ))
+    if isinstance(result, Exception):
+        raise RuntimeError(_with_stderr(f"cartridge {path} HELLO failed: {result}", stderr_tail)) from result
 
     manifest = result.manifest
     try:
