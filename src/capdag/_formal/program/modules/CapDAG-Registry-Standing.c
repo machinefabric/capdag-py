@@ -1574,31 +1574,29 @@ lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dStanding_drefused_delim_d_
 
 /* Lean: CapDAG.Registry.Standing.formerStays */
 /* Source: CapDAG/Registry/Standing.lean:142:1 */
-uint8_t capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(lungo_obj x_1, uint8_t x_2, lungo_obj x_3) {
-    uint8_t x_4;
-    lungo_obj x_5;
-    uint8_t x_6;
+uint8_t capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(lungo_obj x_1, uint8_t x_2, uint8_t x_3, lungo_obj x_4) {
+    uint8_t x_5;
+    lungo_obj x_6;
     uint8_t x_7;
     uint8_t x_8;
     uint8_t x_9;
     uint8_t x_10;
     uint8_t x_11;
     uint8_t x_12;
-    switch (lungo_obj_tag(x_3)) {
+    switch (lungo_obj_tag(x_4)) {
         case 1: {
-            x_4 = lungo_ctor_get_uint8(x_3, 0);
-            switch (x_4) {
+            x_5 = lungo_ctor_get_uint8(x_4, 0);
+            switch (x_5) {
                 case 1: {
                     switch (lungo_obj_tag(x_1)) {
                         case 1: {
-                            x_5 = lungo_ctor_get(x_1, 0);
-                            switch (lungo_obj_tag(x_5)) {
+                            x_6 = lungo_ctor_get(x_1, 0);
+                            switch (lungo_obj_tag(x_6)) {
                                 case 0: {
-                                    x_6 = (uint8_t)1u;
-                                    return x_6;
+                                    return x_3;
                                 }
                                 case 2: {
-                                    x_7 = lungo_ctor_get_uint8(x_5, 0);
+                                    x_7 = lungo_ctor_get_uint8(x_6, 0);
                                     switch (x_7) {
                                         case 5: {
                                             return x_2;
@@ -1637,16 +1635,18 @@ uint8_t capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(lungo_obj x_1, u
 /* Lean: CapDAG.Registry.Standing.formerStays._boxed */
 /* Compiled from: CapDAG.Registry.Standing.formerStays */
 /* Source: CapDAG/Registry/Standing.lean:142:1 */
-lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3) {
-    uint8_t x_4;
+lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4) {
     uint8_t x_5;
-    lungo_obj x_6;
-    x_4 = (uint8_t)lungo_unbox(x_2);
-    x_5 = capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(x_1, x_4, x_3);
-    lungo_dec(x_3);
+    uint8_t x_6;
+    uint8_t x_7;
+    lungo_obj x_8;
+    x_5 = (uint8_t)lungo_unbox(x_2);
+    x_6 = (uint8_t)lungo_unbox(x_3);
+    x_7 = capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(x_1, x_5, x_6, x_4);
+    lungo_dec(x_4);
     lungo_dec(x_1);
-    x_6 = lungo_box((size_t)x_5);
-    return x_6;
+    x_8 = lungo_box((size_t)x_7);
+    return x_8;
 }
 
 /* Lean: CapDAG.Registry.Standing.instDecidableEqCartridgeFacts */
@@ -5004,7 +5004,7 @@ lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dstandingOf_d__closed__7(vo
 }
 
 /* Lean: CapDAG.Registry.Standing.twinsOf */
-/* Source: CapDAG/Registry/Standing.lean:154:1 */
+/* Source: CapDAG/Registry/Standing.lean:157:1 */
 lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dtwinsOf(lungo_obj x_1) {
     lungo_obj x_2;
     lungo_obj x_3;
@@ -5019,7 +5019,7 @@ lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dtwinsOf(lungo_obj x_1) {
 
 /* Lean: CapDAG.Registry.Standing.twinsOf._boxed */
 /* Compiled from: CapDAG.Registry.Standing.twinsOf */
-/* Source: CapDAG/Registry/Standing.lean:154:1 */
+/* Source: CapDAG/Registry/Standing.lean:157:1 */
 lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dtwinsOf_d__boxed(lungo_obj x_1) {
     lungo_obj x_2;
     x_2 = capdagFormal__l_CapDAG_dRegistry_dStanding_dtwinsOf(x_1);

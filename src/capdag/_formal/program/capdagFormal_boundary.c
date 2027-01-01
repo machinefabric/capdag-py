@@ -2251,10 +2251,10 @@ static const uint8_t capdagFormal__t_335[] = {
     0x02,
 };
 static const uint8_t capdagFormal__t_336[] = {
-    0x1b, 0x36, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x02,
 };
 static const uint8_t capdagFormal__t_337[] = {
-    0x02,
+    0x1b, 0x36, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_338[] = {
     0x02,
@@ -2263,43 +2263,43 @@ static const uint8_t capdagFormal__t_339[] = {
     0x02,
 };
 static const uint8_t capdagFormal__t_340[] = {
-    0x1b, 0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_341[] = {
-    0x1b, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_342[] = {
-    0x1b, 0x36, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_343[] = {
-    0x15, 0x10,
-};
-static const uint8_t capdagFormal__t_344[] = {
-    0x15, 0x00,
-};
-static const uint8_t capdagFormal__t_345[] = {
-    0x14, 0x1b, 0x39, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_346[] = {
-    0x1b, 0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_347[] = {
-    0x14, 0x1b, 0x39, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_348[] = {
-    0x1b, 0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_349[] = {
     0x02,
 };
+static const uint8_t capdagFormal__t_341[] = {
+    0x1b, 0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_342[] = {
+    0x1b, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_343[] = {
+    0x1b, 0x36, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_344[] = {
+    0x15, 0x10,
+};
+static const uint8_t capdagFormal__t_345[] = {
+    0x15, 0x00,
+};
+static const uint8_t capdagFormal__t_346[] = {
+    0x14, 0x1b, 0x39, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_347[] = {
+    0x1b, 0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_348[] = {
+    0x14, 0x1b, 0x39, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_349[] = {
+    0x1b, 0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
 static const uint8_t capdagFormal__t_350[] = {
-    0x1b, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x02,
 };
 static const uint8_t capdagFormal__t_351[] = {
-    0x00,
+    0x1b, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_352[] = {
-    0x1b, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00,
 };
 static const uint8_t capdagFormal__t_353[] = {
     0x1b, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -2308,54 +2308,57 @@ static const uint8_t capdagFormal__t_354[] = {
     0x1b, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_355[] = {
-    0x1b, 0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x1b, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_356[] = {
-    0x1b, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_357[] = {
-    0x1b, 0x3d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_358[] = {
     0x1b, 0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
+static const uint8_t capdagFormal__t_357[] = {
+    0x1b, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_358[] = {
+    0x1b, 0x3d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
 static const uint8_t capdagFormal__t_359[] = {
-    0x02,
+    0x1b, 0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_360[] = {
     0x02,
 };
 static const uint8_t capdagFormal__t_361[] = {
-    0x1b, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_362[] = {
-    0x1b, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-};
-static const uint8_t capdagFormal__t_363[] = {
     0x02,
 };
-static const uint8_t capdagFormal__t_364[] = {
+static const uint8_t capdagFormal__t_362[] = {
+    0x1b, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_363[] = {
     0x1b, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
+static const uint8_t capdagFormal__t_364[] = {
+    0x02,
+};
 static const uint8_t capdagFormal__t_365[] = {
-    0x1b, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x1b, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_366[] = {
-    0x14, 0x1b, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x1b, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_367[] = {
-    0x10,
+    0x14, 0x1b, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_368[] = {
-    0x15, 0x17, 0x10, 0x1b, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x10,
 };
 static const uint8_t capdagFormal__t_369[] = {
-    0x14, 0x1b, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x15, 0x17, 0x10, 0x1b, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_370[] = {
-    0x1b, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x14, 0x1b, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 static const uint8_t capdagFormal__t_371[] = {
+    0x1b, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t capdagFormal__t_372[] = {
     0x17, 0x10, 0x15, 0x17, 0x10, 0x1b, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
@@ -4320,25 +4323,29 @@ int32_t capdagFormal__call_l_CapDAG_dRegistry_dServe_dserves(const uint8_t *inpu
     return lungo_call_end(call, out);
 }
 
-/* CapDAG.Registry.Standing.formerStays : Option CapDAG.Registry.Standing.Standing → Bool → CapDAG.Registry.Standing.Standing → Bool */
+/* CapDAG.Registry.Standing.formerStays : Option CapDAG.Registry.Standing.Standing → Bool → Bool → CapDAG.Registry.Standing.Standing → Bool */
 int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dformerStays(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
     lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_334, 10);
     lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_335, 1);
-    lungo_obj a_2 = lungo_call_read(call, capdagFormal__t_336, 9);
+    lungo_obj a_2 = lungo_call_read(call, capdagFormal__t_336, 1);
+    lungo_obj a_3 = lungo_call_read(call, capdagFormal__t_337, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         lungo_dec(a_1);
         lungo_dec(a_2);
+        lungo_dec(a_3);
         return lungo_call_end(call, out);
     }
     uint8_t p_1 = (uint8_t)lungo_unbox(a_1);
     lungo_dec(a_1);
-    uint8_t r = capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(a_0, p_1, a_2);
-    lungo_dec(a_0);
+    uint8_t p_2 = (uint8_t)lungo_unbox(a_2);
     lungo_dec(a_2);
-    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_337, 1);
+    uint8_t r = capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(a_0, p_1, p_2, a_3);
+    lungo_dec(a_0);
+    lungo_dec(a_3);
+    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_338, 1);
     return lungo_call_end(call, out);
 }
 
@@ -4346,8 +4353,8 @@ int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dformerStays(const uint8
 int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dlistingOf(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_338, 1);
-    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_339, 1);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_339, 1);
+    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_340, 1);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         lungo_dec(a_1);
@@ -4358,7 +4365,7 @@ int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dlistingOf(const uint8_t
     uint8_t p_1 = (uint8_t)lungo_unbox(a_1);
     lungo_dec(a_1);
     uint8_t r = capdagFormal__l_CapDAG_dRegistry_dStanding_dlistingOf(p_0, p_1);
-    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_340, 9);
+    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_341, 9);
     return lungo_call_end(call, out);
 }
 
@@ -4366,14 +4373,14 @@ int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dlistingOf(const uint8_t
 int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dstandingOf(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_341, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_342, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         return lungo_call_end(call, out);
     }
     lungo_obj r = capdagFormal__l_CapDAG_dRegistry_dStanding_dstandingOf(a_0);
     lungo_dec(a_0);
-    lungo_call_write(call, r, capdagFormal__t_342, 9);
+    lungo_call_write(call, r, capdagFormal__t_343, 9);
     return lungo_call_end(call, out);
 }
 
@@ -4381,14 +4388,14 @@ int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dstandingOf(const uint8_
 int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dtwinsOf(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_343, 2);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_344, 2);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         return lungo_call_end(call, out);
     }
     lungo_obj r = capdagFormal__l_CapDAG_dRegistry_dStanding_dtwinsOf(a_0);
     lungo_dec(a_0);
-    lungo_call_write(call, r, capdagFormal__t_344, 2);
+    lungo_call_write(call, r, capdagFormal__t_345, 2);
     return lungo_call_end(call, out);
 }
 
@@ -4397,8 +4404,8 @@ int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dtwinsOf(const uint8_t *
 int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dverdictAfter(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_345, 10);
-    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_346, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_346, 10);
+    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_347, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         lungo_dec(a_1);
@@ -4408,7 +4415,7 @@ int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dverdictAfter(const uint
     lungo_dec(a_1);
     lungo_obj r = capdagFormal__l_CapDAG_dRegistry_dStanding_dverdictAfter(a_0, p_1);
     lungo_dec(a_0);
-    lungo_call_write(call, r, capdagFormal__t_347, 10);
+    lungo_call_write(call, r, capdagFormal__t_348, 10);
     return lungo_call_end(call, out);
 }
 
@@ -4416,7 +4423,7 @@ int32_t capdagFormal__call_l_CapDAG_dRegistry_dStanding_dverdictAfter(const uint
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dadmits(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_348, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_349, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         return lungo_call_end(call, out);
@@ -4424,7 +4431,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dadmits(const uint8_t *input, 
     uint8_t p_0 = (uint8_t)lungo_unbox(a_0);
     lungo_dec(a_0);
     uint8_t r = capdagFormal__l_CapDAG_dRun_dControl_dadmits(p_0);
-    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_349, 1);
+    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_350, 1);
     return lungo_call_end(call, out);
 }
 
@@ -4432,7 +4439,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dadmits(const uint8_t *input, 
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dexitStatus(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_350, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_351, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         return lungo_call_end(call, out);
@@ -4440,7 +4447,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dexitStatus(const uint8_t *inp
     uint8_t p_0 = (uint8_t)lungo_unbox(a_0);
     lungo_dec(a_0);
     lungo_obj r = capdagFormal__l_CapDAG_dRun_dControl_dexitStatus(p_0);
-    lungo_call_write(call, r, capdagFormal__t_351, 1);
+    lungo_call_write(call, r, capdagFormal__t_352, 1);
     return lungo_call_end(call, out);
 }
 
@@ -4448,8 +4455,8 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dexitStatus(const uint8_t *inp
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_djoinOutcomes(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_352, 9);
-    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_353, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_353, 9);
+    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_354, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         lungo_dec(a_1);
@@ -4460,7 +4467,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_djoinOutcomes(const uint8_t *i
     uint8_t p_1 = (uint8_t)lungo_unbox(a_1);
     lungo_dec(a_1);
     uint8_t r = capdagFormal__l_CapDAG_dRun_dControl_djoinOutcomes(p_0, p_1);
-    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_354, 9);
+    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_355, 9);
     return lungo_call_end(call, out);
 }
 
@@ -4468,8 +4475,8 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_djoinOutcomes(const uint8_t *i
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dnext(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_355, 9);
-    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_356, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_356, 9);
+    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_357, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         lungo_dec(a_1);
@@ -4480,7 +4487,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dnext(const uint8_t *input, si
     uint8_t p_1 = (uint8_t)lungo_unbox(a_1);
     lungo_dec(a_1);
     lungo_obj r = capdagFormal__l_CapDAG_dRun_dControl_dnext(p_0, p_1);
-    lungo_call_write(call, r, capdagFormal__t_357, 9);
+    lungo_call_write(call, r, capdagFormal__t_358, 9);
     return lungo_call_end(call, out);
 }
 
@@ -4488,9 +4495,9 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_dnext(const uint8_t *input, si
 int32_t capdagFormal__call_l_CapDAG_dRun_dControl_doutcome(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_358, 9);
-    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_359, 1);
-    lungo_obj a_2 = lungo_call_read(call, capdagFormal__t_360, 1);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_359, 9);
+    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_360, 1);
+    lungo_obj a_2 = lungo_call_read(call, capdagFormal__t_361, 1);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         lungo_dec(a_1);
@@ -4504,7 +4511,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_doutcome(const uint8_t *input,
     uint8_t p_2 = (uint8_t)lungo_unbox(a_2);
     lungo_dec(a_2);
     uint8_t r = capdagFormal__l_CapDAG_dRun_dControl_doutcome(p_0, p_1, p_2);
-    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_361, 9);
+    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_362, 9);
     return lungo_call_end(call, out);
 }
 
@@ -4512,7 +4519,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dControl_doutcome(const uint8_t *input,
 int32_t capdagFormal__call_l_CapDAG_dRun_dStep_dStepState_dfinal(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_362, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_363, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         return lungo_call_end(call, out);
@@ -4520,7 +4527,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dStep_dStepState_dfinal(const uint8_t *
     uint8_t p_0 = (uint8_t)lungo_unbox(a_0);
     lungo_dec(a_0);
     uint8_t r = capdagFormal__l_CapDAG_dRun_dStep_dStepState_dfinal(p_0);
-    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_363, 1);
+    lungo_call_write(call, lungo_box((size_t)r), capdagFormal__t_364, 1);
     return lungo_call_end(call, out);
 }
 
@@ -4528,8 +4535,8 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dStep_dStepState_dfinal(const uint8_t *
 int32_t capdagFormal__call_l_CapDAG_dRun_dStep_don(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_364, 9);
-    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_365, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_365, 9);
+    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_366, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         lungo_dec(a_1);
@@ -4539,7 +4546,7 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dStep_don(const uint8_t *input, size_t 
     lungo_dec(a_0);
     lungo_obj r = capdagFormal__l_CapDAG_dRun_dStep_don(p_0, a_1);
     lungo_dec(a_1);
-    lungo_call_write(call, r, capdagFormal__t_366, 10);
+    lungo_call_write(call, r, capdagFormal__t_367, 10);
     return lungo_call_end(call, out);
 }
 
@@ -4547,15 +4554,15 @@ int32_t capdagFormal__call_l_CapDAG_dRun_dStep_don(const uint8_t *input, size_t 
 int32_t capdagFormal__call_l_TaggedUrn_dExec_dmake(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_367, 1);
-    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_368, 12);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_368, 1);
+    lungo_obj a_1 = lungo_call_read(call, capdagFormal__t_369, 12);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         lungo_dec(a_1);
         return lungo_call_end(call, out);
     }
     lungo_obj r = capdagFormal__l_TaggedUrn_dExec_dmake(a_0, a_1);
-    lungo_call_write(call, r, capdagFormal__t_369, 10);
+    lungo_call_write(call, r, capdagFormal__t_370, 10);
     return lungo_call_end(call, out);
 }
 
@@ -4563,13 +4570,13 @@ int32_t capdagFormal__call_l_TaggedUrn_dExec_dmake(const uint8_t *input, size_t 
 int32_t capdagFormal__call_l_TaggedUrn_dExec_dparts(const uint8_t *input, size_t len, lungo_buffer *out) {
     capdagFormal__initialize();
     lungo_call *call = lungo_call_begin(capdagFormal__types(), input, len);
-    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_370, 9);
+    lungo_obj a_0 = lungo_call_read(call, capdagFormal__t_371, 9);
     if (!lungo_call_complete(call)) {
         lungo_dec(a_0);
         return lungo_call_end(call, out);
     }
     lungo_obj r = capdagFormal__l_TaggedUrn_dExec_dparts(a_0);
-    lungo_call_write(call, r, capdagFormal__t_371, 14);
+    lungo_call_write(call, r, capdagFormal__t_372, 14);
     return lungo_call_end(call, out);
 }
 

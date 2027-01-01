@@ -2294,8 +2294,8 @@ lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dStanding_drefused_delim(lu
 lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dStanding_drefused_delim_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
 lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dStanding_drefused_delim_d__redArg(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dStanding_drefused_delim_d__redArg_d__boxed(lungo_obj x_1, lungo_obj x_2);
-uint8_t capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(lungo_obj x_1, uint8_t x_2, lungo_obj x_3);
-lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3);
+uint8_t capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays(lungo_obj x_1, uint8_t x_2, uint8_t x_3, lungo_obj x_4);
+lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dformerStays_d__boxed(lungo_obj x_1, lungo_obj x_2, lungo_obj x_3, lungo_obj x_4);
 uint8_t capdagFormal__l_CapDAG_dRegistry_dStanding_dinstDecidableEqCartridgeFacts(lungo_obj x_1, lungo_obj x_2);
 lungo_obj capdagFormal__l_CapDAG_dRegistry_dStanding_dinstDecidableEqCartridgeFacts_d__boxed(lungo_obj x_1, lungo_obj x_2);
 uint8_t capdagFormal__l_CapDAG_dRegistry_dStanding_dinstDecidableEqCartridgeFacts_ddecEq(lungo_obj x_1, lungo_obj x_2);
