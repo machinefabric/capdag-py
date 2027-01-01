@@ -52,6 +52,8 @@ lungo_obj capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dhostRoutes_d__boxe
 uint8_t capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dhostSilent(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dhostSilent_d__boxed(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTick(lungo_obj x_1);
+uint8_t capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTimed(lungo_obj x_1);
+lungo_obj capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTimed_d__boxed(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dunasked(lungo_obj x_1);
 lungo_obj capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dunasked_d__boxed(lungo_obj x_1);
 uint8_t capdagFormal__l_CapDAG_dBifaci_dAnnounce_dHostView_dunheard(lungo_obj x_1);
@@ -4183,6 +4185,7 @@ int32_t capdagFormal__call_l_CapDAG_dBifaci_dAnnounce_dHostView_dhostReady(const
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dAnnounce_dHostView_dhostRoutes(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dAnnounce_dHostView_dhostSilent(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTick(const uint8_t *input, size_t len, lungo_buffer *out);
+int32_t capdagFormal__call_l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTimed(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dAnnounce_dprovesHost(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dCredit_dGate_dacquire(const uint8_t *input, size_t len, lungo_buffer *out);
 int32_t capdagFormal__call_l_CapDAG_dBifaci_dCredit_dGate_dclose(const uint8_t *input, size_t len, lungo_buffer *out);
