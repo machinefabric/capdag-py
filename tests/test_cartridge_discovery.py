@@ -9,6 +9,7 @@ scan-all tests prove discovery REACHED a cartridge (vs. rejecting it
 earlier with MISPLACED).
 """
 
+import dataclasses
 import stat
 import sys
 import time
@@ -345,6 +346,20 @@ def test_12923_a_registry_folder_is_proven_by_its_charter_not_its_name(tmp_path)
     _install_fixture(placed, CARTRIDGES_SLUG, "nightly", "cart", "1.0.0", json_str, "cart")
     out = discover_cartridges(placed, _nightly_dev_identity(), DiscoveryPolicy(), Greetings())
     _expect_incompatible(out, CartridgeAttachmentErrorKind.HANDSHAKE_FAILED)
+
+
+# TEST25303: a cartridge whose record cannot be read is of the folder it lies in: of
+# the registry that folder's charter names, and of none in dev or where no charter
+# opens. It is never taken for one of the host's own registry.
+def test_25303_an_unreadable_cartridge_is_of_the_registry_of_its_folder(tmp_path):
+    host = dataclasses.replace(_nightly_dev_identity(), registry_url="https://another.example.com/cartridges")
+    store_test_charter(tmp_path, CARTRIDGES_SLUG)
+    of = {CARTRIDGES_SLUG: CARTRIDGES_ANCHOR, "dev": None, "unchartered.example.com": None}
+    for slug in of:
+        _install_fixture(tmp_path, slug, "nightly", "cart", "1.0.0", "{", "cart")
+    found = discover_cartridges(tmp_path, host, DiscoveryPolicy(), Greetings())
+    assert all(isinstance(each, DiscoveredCartridgeIncompatible) for each in found), found
+    assert {each.version_dir.relative_to(tmp_path).parts[0]: each.registry_url for each in found} == of
 
 
 def _bundled_cartridge_json() -> str:

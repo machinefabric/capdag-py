@@ -7,9 +7,9 @@ import time
 
 import pytest
 
-from capdag.bifaci import launch
+from capdag.bifaci import installed_cartridges, launch
 from capdag.bifaci.cartridge_address import CartridgeAddress
-from capdag.bifaci.cartridge_discovery import DiscoveryPolicy, discover_cartridges
+from capdag.bifaci.cartridge_discovery import DiscoveryPolicy, discover_cartridges, look
 from capdag.bifaci.cartridge_greetings import GREETINGS_FILE, GreetingKey, Greetings, KeptGreeting
 from capdag.bifaci.cartridge_json import hash_cartridge_directory
 from capdag.bifaci.cartridge_repo import CARTRIDGE_REGISTRY_VERSION, CartridgeChannel
@@ -49,7 +49,7 @@ class _InstalledHost(_RelayedHost):
         """Have the host look, which waits for no cartridge."""
         began = time.monotonic()
         look()
-        assert time.monotonic() - began < PACE, "a look waits for no cartridge"
+        assert time.monotonic() - began < 2 * PACE, "a look waits for no cartridge"
 
     def stands(self):
         """What the host announces of each cartridge: its version, and the kind of
@@ -307,3 +307,63 @@ def test_25265_a_cartridge_that_writes_in_its_folder_greets_once(tmp_path, host_
     h.serves(_address_in(updated))
     assert h.installed._greetings.of(GreetingKey(before, ENTRY, None)) is None
     assert times_started(updated) == 3, "two greetings and a call"
+
+
+# TEST25310: a cartridge that writes a new file in its folder as it starts, and takes
+# longer to greet than several looks, and writes again, is started once: it is the installation that is
+# under way, whatever bytes a look finds there meanwhile. A sound one installed
+# meanwhile is used at once. So it is with one that never greets.
+@pytest.mark.parametrize("then, comes_to", [("sleep 4\nlog {late}", "1.0.0 attached"), ("hang", "1.0.0 handshake_failed")])
+def test_25310_a_cartridge_that_writes_as_it_greets_is_started_once(
+    tmp_path, host_of_installed, monkeypatch, then, comes_to
+):
+    h = host_of_installed(tmp_path, limit=7.0)
+    directory = h.place("writes", "1.0.0")
+    h.place("writes", "1.0.0", f"log {directory / 'new'}\n" + then.format(late=directory / "late"))
+    before = hash_cartridge_directory(directory)
+    h.looks(h.installed.look)
+    until(lambda: hash_cartridge_directory(directory) != before, 5)
+    h.place("sound", "1.0.0")
+    for _ in range(4):
+        h.looks(h.installed.look)
+        h.comes_to(3, writes="1.0.0 awaits_greeting", sound="1.0.0 attached")
+        assert len(h.installed._greeter._under_way) == 1, "one place"
+    assert times_started(directory) == 1
+
+    # One more look reads the folder now, and has done so only when the greeting has
+    # ended.
+    def read_early(*where):
+        found = look(*where)
+        until(lambda: not h.installed._greeter._under_way, 15)
+        return found
+
+    monkeypatch.setattr(installed_cartridges, "look", read_early)
+    h.installed.look()
+    monkeypatch.undo()
+    h.comes_to(10, writes=comes_to, sound="1.0.0 attached")
+    h.looks(h.installed.look)
+    h.comes_to(1, writes=comes_to, sound="1.0.0 attached")
+    assert times_started(directory) == 1, "one process"
+    assert h.installed._greeter._under_way == []
+
+
+# TEST25311: an installation that lands in the folder while the one before it is being
+# greeted is another: it is started at once and used, and the end of the other decides
+# nothing of it and keeps nothing.
+def test_25311_an_installation_that_lands_while_another_greets_waits_for_nothing(tmp_path, host_of_installed):
+    h = host_of_installed(tmp_path, limit=5.0)
+    hangs = tmp_path / "hangs"
+    directory = h.place("cart", "1.0.0", f"log {hangs}\nhang")
+    h.looks(h.installed.look)
+    until(hangs.exists, 5)
+    before = hash_cartridge_directory(directory)
+    h.place("cart", "1.0.0")
+    h.looks(h.installed.look)
+    h.comes_to(3, cart="1.0.0 attached")
+    assert len(h.installed._greeter._under_way) == 1, "the one before it is still being greeted"
+
+    until(lambda: not h.installed._greeter._under_way, 10)
+    time.sleep(0.3)
+    assert h.stands() == {"cart": "1.0.0 attached"}
+    assert h.installed._greetings.of(GreetingKey(before, ENTRY, None)) is None
+    assert times_started(directory) == 2

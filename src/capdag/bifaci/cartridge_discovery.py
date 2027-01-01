@@ -580,12 +580,26 @@ class _Scanned:
     cartridge: Optional[CartridgeJson] = None
     recorded: Optional[BundledCartridge] = None
     #: The file its ``cartridge.json`` was when it was read (:func:`_record_in`).
-    record: Any = None
+    record: Optional[Tuple[int, ...]] = None
+
+    def installation(self) -> "Installation":
+        return Installation(self.found.version_dir, self.record)
 
     def greets_as(self) -> GreetingKey:
         """What the greeting of a cartridge whose ``cartridge.json`` reads is kept
         under."""
         return GreetingKey(self.found.sha256, self.cartridge.entry, self.cartridge.interpreter)
+
+
+@dataclass(frozen=True)
+class Installation:
+    """One installation of a cartridge: its version folder, and the file its
+    ``cartridge.json`` is there, as it was left (:func:`_record_in`). An installation
+    that lands in the folder writes another, and is another; what a cartridge writes
+    beside itself changes its bytes, and not which installation it is."""
+
+    version_dir: Path
+    record: Optional[Tuple[int, ...]]
 
 
 def _record_in(version_dir: Path) -> Optional[Tuple[int, ...]]:
@@ -643,10 +657,16 @@ def discover_cartridges(
     until = time.monotonic() + limit + 2 * STDERR_DRAIN_GRACE
     while True:
         found = look(cartridges_root, identity)
+        found.read_others(greetings)
         found.retain_greetings(greetings)
         awaiting = found.await_greeting(policy, greetings)
         ended: "queue.SimpleQueue[GreetingEnd]" = queue.SimpleQueue()
-        greeter.greet(awaiting, ended.put)
+
+        def end_of(end: GreetingEnd) -> None:
+            greeter.release(end)
+            ended.put(end)
+
+        greeter.greet(awaiting, end_of)
         replaced = over = False
         for _ in awaiting:
             try:
@@ -664,45 +684,58 @@ def discover_cartridges(
 class GreetingEnd:
     """What the end of a cartridge's greeting came to for its folder."""
 
-    version_dir: Path
-    #: The hash the folder had when the cartridge was started, and the one it has
-    #: now: a cartridge may write beside itself as it greets.
-    before: str
+    installation: "Installation"
+    #: The hash the folder has: a cartridge may write beside itself as it greets.
     now: str
-    #: The folder holds another installation by now, of which the greeting says
-    #: nothing.
+    #: Another installation has landed in the folder by now, of which the greeting
+    #: says nothing.
     replaced: bool
 
 
 class Greeter:
     """Greets cartridges beside everything else, :data:`_TOGETHER` at most at a
-    time, ``limit`` seconds each, and never the same bytes, started the same way,
-    twice at once."""
+    time, ``limit`` seconds each: no installation twice at once, whatever bytes it has
+    by then, and the same bytes in two folders, started the same way, once."""
 
     def __init__(self, greetings: Greetings, limit: float) -> None:
         self._greetings = greetings
         self._limit = limit
         self._places = threading.Semaphore(_TOGETHER)
         self._lock = threading.Lock()
-        self._under_way: Set[GreetingKey] = set()
+        self._under_way: List[Tuple[Installation, GreetingKey]] = []
 
     def greet(self, awaiting: List["_Scanned"], ended: Callable[[GreetingEnd], Any]) -> None:
         """Have each of these cartridges greeted that is not under way already, and
-        call ``ended`` as each greeting has ended and is kept. It waits for none."""
+        call ``ended`` as each greeting has ended and is kept, which is to
+        :meth:`release` it. It waits for none."""
         with self._lock:
             for scanned in awaiting:
-                if scanned.greets_as() not in self._under_way:
-                    self._under_way.add(scanned.greets_as())
+                if not self._goes_on_locked(scanned):
+                    self._under_way.append((scanned.installation(), scanned.greets_as()))
                     threading.Thread(
                         target=self._greet, args=(scanned, ended), name="cartridge-greeter", daemon=True
                     ).start()
 
+    def release(self, end: GreetingEnd) -> None:
+        """End the greeting of an installation: it may be greeted again. Whoever
+        decides by its end releases it in the same step, so that nobody finds it
+        neither under way nor decided."""
+        with self._lock:
+            self._under_way = [each for each in self._under_way if each[0] != end.installation]
+
+    def _goes_on_locked(self, scanned: "_Scanned") -> bool:
+        """Whether the installation is being greeted, or another folder with the same
+        bytes is. An installation that landed in the folder of one that is being
+        greeted waits for nothing. Caller holds ``self._lock``."""
+        return any(
+            installation == scanned.installation()
+            or (installation.version_dir != scanned.found.version_dir and key == scanned.greets_as())
+            for installation, key in self._under_way
+        )
+
     def _greet(self, scanned: "_Scanned", ended: Callable[[GreetingEnd], Any]) -> None:
-        key = scanned.greets_as()
         with self._places:
             end = _greet(scanned, self._greetings, self._limit)
-        with self._lock:
-            self._under_way.discard(key)
         ended(end)
 
 
@@ -717,6 +750,8 @@ class Look:
     #: The version folders a host takes no cartridge from, another version of theirs
     #: being taken.
     others: List[Path] = field(default_factory=list)
+    #: Their hashes; ``None`` when :meth:`read_others` needed none.
+    other_hashes: Optional[Set[str]] = None
     #: The hashes of the folders :meth:`holds` has read, by folder.
     read: Dict[Path, str] = field(default_factory=dict)
 
@@ -739,22 +774,31 @@ class Look:
         return list(awaiting.values())
 
     def greeted(self, end: GreetingEnd) -> None:
-        """Know the folder of a cartridge that has greeted by the hash it has
-        now."""
+        """Know an installation that has greeted by the hash its folder has now,
+        whatever bytes the look read there."""
         for scanned in self.scanned:
-            found = scanned.found
-            if not end.replaced and (found.version_dir, found.sha256) == (end.version_dir, end.before):
-                found.sha256 = end.now
+            if not end.replaced and scanned.installation() == end.installation:
+                scanned.found.sha256 = end.now
+
+    def read_others(self, greetings: Greetings) -> None:
+        """Read the versions that are not taken, when a greeting is kept that may be
+        of one of them. Folders are read here, so no lock is held."""
+        if not greetings.within(self._installed()):
+            with ThreadPoolExecutor(max_workers=_TOGETHER) as workers:
+                self.other_hashes = set(workers.map(_hash_of, self.others))
 
     def retain_greetings(self, greetings: Greetings) -> None:
-        """Drop the greetings of bytes that no installed version has. The versions
-        that are not taken are read only when one of them may be meant."""
-        installed = {scanned.found.sha256 for scanned in self.scanned}
-        if greetings.within(installed):
-            return
-        with ThreadPoolExecutor(max_workers=_TOGETHER) as workers:
-            installed.update(workers.map(_hash_of, self.others))
-        greetings.retain(installed)
+        """Drop the greetings of bytes that no installed version has, once
+        :meth:`read_others` has found that there may be some, and the look knows what
+        has greeted since it read the folders."""
+        if self.other_hashes is not None:
+            installed = self._installed() | self.other_hashes
+            if not greetings.within(installed):
+                greetings.retain(installed)
+
+    def _installed(self) -> Set[str]:
+        """The hashes of the versions that are taken."""
+        return {scanned.found.sha256 for scanned in self.scanned}
 
     def holds(self, former: DiscoveredCartridge) -> bool:
         """Whether the folder of a cartridge that stood before holds the same files
@@ -1002,13 +1046,13 @@ def _greet(scanned: _Scanned, greetings: Greetings, limit: float) -> GreetingEnd
         said = KeptGreeting(failed=_error_now(
             CartridgeAttachmentErrorKind.HANDSHAKE_FAILED, str(e)
         ))
-    before, now = found.sha256, _hash_of(found.version_dir)
+    now = _hash_of(found.version_dir)
     # The record is looked at after the bytes, so that an installation that lands
     # while they are read is seen.
     replaced = not now or scanned.record is None or _record_in(found.version_dir) != scanned.record
     if not replaced:
         greetings.keep(replace(scanned.greets_as(), sha256=now), said)
-    return GreetingEnd(found.version_dir, before, now, replaced)
+    return GreetingEnd(scanned.installation(), now, replaced)
 
 
 def _recorded_versions(version_dirs: List[Path]) -> List[Path]:
@@ -1140,7 +1184,8 @@ def _scan_channel_root(
                 version_dir,
                 e,
             )
-            placed.registry_url = identity.registry_url
+            # It is of the folder it lies in, whatever registry the host is of.
+            placed.registry_url = folder.anchor
             look.scanned.append(_Scanned(placed, fault=_error_now(kind, message)))
             continue
 

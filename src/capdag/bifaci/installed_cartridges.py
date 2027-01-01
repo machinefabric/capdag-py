@@ -63,6 +63,9 @@ class InstalledCartridges:
         self._lock = threading.Lock()
         self._look: Optional[Look] = None
         self._picture: List[DiscoveredCartridge] = []
+        # The greetings that have ended since the last look began: what it read of
+        # their folders may be older.
+        self._ended_meanwhile: List[GreetingEnd] = []
         self._closed = False
         greetings.forget_failures()
 
@@ -74,10 +77,14 @@ class InstalledCartridges:
             with self._lock:
                 if self._closed:
                     return
+                self._ended_meanwhile = []
             found = look(self._root, self._identity)
-            found.retain_greetings(self._greetings)
+            found.read_others(self._greetings)
             with self._lock:
                 self._look = found
+                for end in self._ended_meanwhile:
+                    found.greeted(end)
+                found.retain_greetings(self._greetings)
                 self._settle_locked()
 
     def refresh(self) -> None:
@@ -114,6 +121,12 @@ class InstalledCartridges:
     def _greeted(self, end: GreetingEnd) -> None:
         """The greeting of a cartridge has ended: it is decided. Where another
         installation has landed in its folder meanwhile, the host looks again."""
+        with self._lock:
+            self._greeter.release(end)
+            if not end.replaced:
+                self._look.greeted(end)
+                self._ended_meanwhile.append(end)
+                self._settle_locked()
         if end.replaced:
             try:
                 self.look()
@@ -122,10 +135,6 @@ class InstalledCartridges:
                     "the installed cartridges cannot be looked at again after one was replaced while it was being "
                     "started: %s", e,
                 )
-            return
-        with self._lock:
-            self._look.greeted(end)
-            self._settle_locked()
 
     def _still_callable(self, former: DiscoveredCartridge) -> bool:
         """Whether a cartridge that stood before can still be called; it is made to
