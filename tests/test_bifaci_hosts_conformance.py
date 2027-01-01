@@ -248,7 +248,9 @@ class _HostedScript:
         else:
             assert op == "expired", op
             with host._lock:
-                host._expire_drains_locked(time.monotonic() + RETIRE_DRAIN_TIMEOUT_SECONDS)
+                # A second past it: to the second, a sum and a difference of
+                # clock readings may round to just before it.
+                host._expire_drains_locked(time.monotonic() + RETIRE_DRAIN_TIMEOUT_SECONDS + 1)
         return stopped()
 
 
