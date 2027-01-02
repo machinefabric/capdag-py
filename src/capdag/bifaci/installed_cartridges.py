@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, List, Optional, Set
 
 from capdag import _formal as model
 from capdag.bifaci.cartridge_address import CartridgeAddress
@@ -91,15 +91,18 @@ class InstalledCartridges:
                 self._settle_locked()
 
     def refresh(self) -> None:
-        """A person asks anew: a cartridge that did not greet is tried again, and
-        stays refused meanwhile."""
+        """A person asks anew: a cartridge that did not greet, or that could not be
+        started for a call, is tried again, and stays refused meanwhile."""
         self._greetings.forget_failures()
         self.look()
+        with self._lock:
+            if not self._closed:
+                self._host.try_again()
 
     def policy_changed(self) -> None:
         """Decide every cartridge anew by what the policy says now, without a look
-        at the folder. One that did not greet and is enabled again is tried
-        again."""
+        at the folder. One that did not greet, or that could not be started for a
+        call, and is enabled again is tried again."""
         with self._lock:
             if self._look is not None:
                 self._settle_locked()
@@ -115,11 +118,14 @@ class InstalledCartridges:
         have those greeted that wait for it. Caller holds ``self._lock``."""
         if self._closed:
             return
+        disabled = _disabled_in(self._picture)
         now = self._look.stands(self._policy, self._greetings)
-        if self._enabled_again(now):
+        if self._forget_failures_of(disabled, now):
             now = self._look.stands(self._policy, self._greetings)
         self._picture = beside_former(self._picture, now, self._still_callable)
         self._host.sync_roster(Roster.of(self._picture))
+        for cartridge in disabled - _disabled_in(self._picture):
+            self._host.try_again(cartridge)
         self._greet_locked(self._look.await_greeting(self._policy, self._greetings))
 
     def _greet_locked(self, awaiting: List[Any]) -> None:
@@ -167,13 +173,9 @@ class InstalledCartridges:
         former.files_gone = not self._look.holds(former)
         return not former.files_gone or self._host.runs(former.address())
 
-    def _enabled_again(self, now: List[DiscoveredCartridge]) -> bool:
-        """Forget why a cartridge did not greet when the picture before had it
-        disabled; whether there was one."""
-        disabled = {
-            each.address() for each in self._picture
-            if getattr(each, "error", None) is not None and each.error.kind is CartridgeAttachmentErrorKind.DISABLED
-        }
+    def _forget_failures_of(self, disabled: Set[CartridgeAddress], now: List[DiscoveredCartridge]) -> bool:
+        """Forget why a cartridge did not greet when it was among the disabled and is
+        enabled now; whether there was one."""
         again = [
             scanned for scanned, stands in zip(self._look.scanned, now)
             if stands.address() in disabled and _failed_to_greet(stands.standing)
@@ -181,6 +183,14 @@ class InstalledCartridges:
         for scanned in again:
             self._greetings.forget(scanned.greets_as())
         return bool(again)
+
+
+def _disabled_in(picture: List[DiscoveredCartridge]) -> Set[CartridgeAddress]:
+    """Each cartridge a picture has disabled."""
+    return {
+        each.address() for each in picture
+        if getattr(each, "error", None) is not None and each.error.kind is CartridgeAttachmentErrorKind.DISABLED
+    }
 
 
 def _failed_to_greet(standing: Any) -> bool:

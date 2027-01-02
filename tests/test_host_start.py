@@ -162,9 +162,11 @@ def test_25158_a_cartridge_disabled_while_it_starts_stays_disabled(tmp_path, rel
     assert not said["runtime_stats"]["running"]
 
 
-# TEST25159: a refused cartridge is tried again when the host looks again, and not
-# before.
-def test_25159_a_refused_cartridge_is_tried_again_when_the_host_looks_again(tmp_path, relayed):
+# TEST25159: a cartridge that could not be started stays refused, with why, when its
+# host looks again, and is not started; one refused for another reason is used again
+# as soon as a look finds that it may be. Told to try it again the host starts that one,
+# unless its folder holds an update's files by now.
+def test_25159_a_look_lifts_a_refusal_and_never_a_failed_start(tmp_path, relayed):
     mended = tmp_path / "is-mended"
     spec = _stand_in(tmp_path, "mended", "serves", f"need {mended}")
     relay = relayed(spec)
@@ -174,12 +176,30 @@ def test_25159_a_refused_cartridge_is_tried_again_when_the_host_looks_again(tmp_
     assert "ended while starting (exit code 3)" in told.error_message()
 
     mended.touch()
+    other = _stand_in(tmp_path, "other", "serves")
+    relay.handle.sync_roster(Roster(attached=[spec], refused=[refused_as(other, Kind.NOT_LISTED)]))
+    relay.call(other)
+    assert relay.ends.get(timeout=5 * PACE).error_message() == "refused as not_listed"
+    relay.handle.sync_roster(Roster(attached=[spec, other]))
     relay.call(spec)
-    assert relay.ends.get(timeout=5 * PACE).frame_type == FrameType.ERR, "a refusal lasts until the host looks again"
-    relay.handle.sync_roster(Roster(attached=[spec]))
+    again = relay.ends.get(timeout=15 * PACE)
+    assert (again.error_code(), again.error_message()) == ("CARTRIDGE_UNAVAILABLE", told.error_message()), "it is told the same"
+    assert times_started(tmp_path / "mended") == 1, "no look has it started"
+    relay.call(other)
+    ended = relay.ends.get(timeout=15 * PACE)
+    assert ended.frame_type == FrameType.END, ended.error_message()
+
+    relay.handle.sync_roster(Roster(attached=[dataclasses.replace(spec, files_gone=True), other]))
+    relay.handle.try_again(spec.address())
+    relay.handle.sync_roster(Roster(attached=[spec, other]))
+    relay.handle.try_again(other.address())
+    relay.call(spec)
+    assert relay.ends.get(timeout=15 * PACE).error_message() == told.error_message(), "neither of these starts it"
+    relay.handle.try_again(spec.address())
     relay.call(spec)
     ended = relay.ends.get(timeout=15 * PACE)
     assert ended.frame_type == FrameType.END, ended.error_message()
+    assert times_started(tmp_path / "mended") == 2
 
 
 # TEST25160: the same version installed again with other bytes is another

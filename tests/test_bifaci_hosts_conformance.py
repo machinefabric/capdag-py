@@ -245,6 +245,11 @@ class _HostedScript:
             host._sync_roster(Roster(refused=[refused_as(self.spec, Kind.DISABLED if at_once else Kind.NOT_LISTED)]))
         elif op == "retire":
             host._sync_roster(Roster())
+        elif op == "again":
+            host._try_again(None)
+            if cartridge.start is not None and cartridge.start not in self.starts:
+                self.starts.append(cartridge.start)
+                return "start"
         else:
             assert op == "expired", op
             with host._lock:
@@ -275,6 +280,7 @@ def test_25154_the_host_follows_the_model_of_a_cartridge():
             seen = {
                 "act": act,
                 "place": "attached" if cartridge.attached else "retired" if cartridge.retired else "refused",
+                "in_use": any("attachment_error" not in each for each in script.host.announcement()["installed_cartridges"]),
                 "process": "running" if cartridge.running else "starting" if cartridge.starting else "stopped",
                 "serving": cartridge.hosted.serving,
                 "kept": sum(1 for frame in cartridge.kept if frame.frame_type == FrameType.REQ),

@@ -400,6 +400,14 @@ class CartridgeProcessHandle:
         step, and announce it once (:meth:`CartridgeHost.take_roster`)."""
         self._deliver(("roster", roster))
 
+    def try_again(self, only: Optional[CartridgeAddress] = None) -> None:
+        """Start at once the cartridge of this identity, or every one when ``only``
+        is ``None``, whose last start failed and that nothing else refuses. Until
+        that start has ended it stays not in use, with why, and calls that come are
+        kept; then it is used, or refused anew. It does nothing to any other
+        cartridge."""
+        self._deliver(("try_again", only))
+
     def runs(self, cartridge: CartridgeAddress) -> bool:
         """Whether the cartridge of this identity has a process."""
         with self._host._lock:
@@ -465,6 +473,9 @@ class _ManagedCartridge:
         # (``_refuse_twins_locked``): it is attached again when the other has
         # gone. A copy a discovery refused is not one.
         self.twin: bool = False
+        # Why its last start failed, until one succeeds; None when it did not. A
+        # look leaves it.
+        self.start_failure: Optional[CartridgeAttachmentError] = None
         # Cartridge's cap_groups: the single source of truth for what
         # caps this cartridge claims — populated at registration
         # time (probe HELLO at discovery) and refreshed on each
@@ -498,8 +509,15 @@ class _ManagedCartridge:
         self.pending_heartbeats: dict = {}
 
     @property
+    def in_use(self) -> bool:
+        """Whether the cartridge is used: its host attached it, and its last start
+        did not fail."""
+        return model.in_use(self.hosted)
+
+    @property
     def attached(self) -> bool:
-        """Whether the cartridge may be called."""
+        """Whether nothing the host looked at refuses the cartridge. One whose start
+        failed is attached, and not in use."""
         return isinstance(self.hosted.place, model.HostedPlaceAttached)
 
     @property
@@ -517,8 +535,10 @@ class _ManagedCartridge:
         return isinstance(self.hosted.process, model.HostedProcessRunning)
 
     def refused_for(self, why: Optional[CartridgeAttachmentError]) -> None:
-        """Record why the cartridge may not be used on its identity, so every
-        announcement carries the reason until the host looks again. A cartridge
+        """Record why the roster, or the host itself for a twin, refuses the
+        cartridge; ``None`` when neither does. Every announcement carries it until
+        the host looks again. That a start failed is apart from it
+        (``start_failure``). A cartridge
         without an identity has no channel to report it under, and synthesizing
         one would collapse the release/nightly distinction at the wire boundary
         — so that is a bug, raised as one."""
@@ -538,10 +558,12 @@ class _ManagedCartridge:
         return _refusal_said(self.refusal())
 
     def refusal(self) -> CartridgeAttachmentError:
-        """Why this cartridge, which is refused, is."""
+        """Why this cartridge, which is not in use, is not: what refuses it, as long
+        as something does, and else why its last start failed."""
         error = self.installed_identity.attachment_error if self.installed_identity else None
+        error = error or self.start_failure
         if error is None:
-            raise RuntimeError(f"BUG: the cartridge at '{self.path}' is refused, and no reason was recorded")
+            raise RuntimeError(f"BUG: the cartridge at '{self.path}' is not in use, and no reason was recorded")
         return error
 
     def stopped(self) -> str:
@@ -937,14 +959,14 @@ class CartridgeHost:
         cartridge.start = None
         kept, cartridge.kept = cartridge.kept, []
         if outcome.refused is not None:
-            if cartridge.attached:
-                cartridge.refused_for(outcome.refused)
+            cartridge.start_failure = outcome.refused
             self._hosted_on_locked(idx, model.HostedEventStartFailed())
             self._refuse_kept_locked(idx)
             return
         calls = sum(1 for frame in kept if frame.frame_type == FrameType.REQ)
         act = self._hosted_on_locked(idx, model.HostedEventStarted(calls))
         if isinstance(act, model.HostedActDeliverKept):
+            cartridge.start_failure = None
             self._take_process_locked(idx, outcome.process)
             for frame in kept:
                 cartridge.process.writer_queue.put(frame)
@@ -1135,6 +1157,8 @@ class CartridgeHost:
             self._handle_event(what)
         elif kind == "roster":
             self._sync_roster(what)
+        elif kind == "try_again":
+            self._try_again(what)
         elif kind == "kill_cartridge":
             self._kill_cartridge_by_pid(what)
         elif what is not None:
@@ -1313,7 +1337,7 @@ class CartridgeHost:
             refuse("CARTRIDGE_NOT_FOUND", AttributionClass.ENVIRONMENT, f"Cartridge '{target}' not found on this host")
             return
         called = self._cartridges[idx]
-        if called.attached and called.files_gone and not called.running:
+        if called.in_use and called.files_gone and not called.running:
             # It would have to be started, and its files are not there: the call is
             # not kept for the update, which is another cartridge.
             identity = called.installed_identity
@@ -1533,11 +1557,12 @@ class CartridgeHost:
                 peer_request_count=calling[idx],
                 protocol_drops_total=cartridge.protocol_drops_total,
             )
-            if cartridge.attached:
+            if cartridge.in_use:
                 out = dataclasses.replace(rec, cap_groups=cartridge.cap_groups, runtime_stats=stats)
             else:
                 out = dataclasses.replace(
-                    rec, cap_groups=[], declared_caps=cartridge.cap_urns(), runtime_stats=stats
+                    rec, attachment_error=cartridge.refusal(), cap_groups=[], declared_caps=cartridge.cap_urns(),
+                    runtime_stats=stats,
                 )
             installed.append(_installed_cartridge_record_to_wire(out))
         for rec in self._refused:
@@ -1623,6 +1648,21 @@ class CartridgeHost:
                 if process is not None and process.popen is not None and process.popen.pid == pid:
                     launch.end(process.popen)
 
+    def _try_again(self, only: Optional[CartridgeAddress]) -> None:
+        """Start the cartridges whose last start failed
+        (:meth:`CartridgeProcessHandle.try_again`). It announces nothing: what each
+        start comes to is announced when it ends."""
+        with self._lock:
+            for idx, cartridge in enumerate(self._cartridges):
+                identity = cartridge.installed_identity
+                if only is not None and (identity is None or not only.names(identity)):
+                    continue
+                if cartridge.files_gone:
+                    # Its directory holds the files of another by now.
+                    continue
+                if isinstance(self._hosted_on_locked(idx, model.HostedEventAgain()), model.HostedActStart):
+                    self._begin_start_locked(idx)
+
     def _sync_roster(self, roster: Roster) -> None:
         """Make what a look at the installed cartridges came to what this host
         holds, whole and in one step, and announce it once. An installed
@@ -1631,7 +1671,9 @@ class CartridgeHost:
         anew while the old one finishes its calls.
 
         A cartridge that may be used is attached, and keeps a process it has; one
-        the host had refused is tried afresh. One that may not be used takes no
+        that was refused may be started again, unless its last start failed: that
+        stays so, with why, until it is tried again
+        (:meth:`CartridgeProcessHandle.try_again`). One that may not be used takes no
         new call and stops when its last has ended, a disabled one at once. One
         that is gone does the same and leaves the announcement. Only cartridges
         registered from a directory take part; attached connections do not."""

@@ -166,6 +166,96 @@ def test_25256_a_cartridge_that_never_greets_holds_back_itself_alone(tmp_path, h
     until(lambda: times_started(broken) == 2, 5, lambda: "one that is enabled is tried again")
 
 
+# TEST25334: a cartridge that greeted once and could not be started for a call stays
+# refused, with why, whatever its host looks at: a later look, another cartridge's
+# greeting, another refusal and its end. Only a person's word tries it again, and that
+# starts it at once, with no call: Refresh every such cartridge, enabling one that one.
+# One that is refused for another reason at that moment is not started. Until that
+# start has ended it stays refused and its calls are kept; then it is used, or refused
+# anew.
+def test_25334_a_failed_start_is_said_until_a_person_has_it_tried_again(tmp_path, host_of_installed):
+    policy = _NamedPolicy()
+    h = host_of_installed(tmp_path / "root", policy, limit=10.0)
+    works, goes = tmp_path / "works", tmp_path / "goes"
+    works.touch()
+    goes.touch()
+    steps = f"need {works}\nawait {goes}"
+    cart, other = h.place("cart", "1.0.0", steps), h.place("other", "1.0.0", steps)
+    h.looks(h.installed.look)
+    h.comes_to(8, cart="1.0.0 attached", other="1.0.0 attached")
+
+    def why(cartridge_id):
+        for record in h.host.announcement()["installed_cartridges"]:
+            if record["id"] == cartridge_id:
+                return record.get("attachment_error", {}).get("message")
+
+    works.unlink()
+    for directory in (cart, other):
+        told = h.answers(_address_in(directory))
+        assert told.error_code() == "CARTRIDGE_UNAVAILABLE"
+        assert "ended while starting (exit code 3)" in told.error_message()
+    said = why("cart")
+    assert "ended while starting (exit code 3)" in said
+
+    def started():
+        return times_started(cart), times_started(other)
+
+    def stays_refused(when):
+        assert (h.stands()["cart"], why("cart")) == ("1.0.0 handshake_failed", said), when
+        told = h.answers(_address_in(cart))
+        assert (told.error_code(), told.error_message()) == ("CARTRIDGE_UNAVAILABLE", said), when
+        assert started() == (2, 2), when
+
+    works.touch()  # it would start now
+    h.looks(h.installed.look)
+    stays_refused("a later look")
+    h.place("beside", "1.0.0")
+    h.looks(h.installed.look)
+    until(lambda: h.stands().get("beside") == "1.0.0 attached", 8)
+    stays_refused("the end of another's greeting")
+    policy.is_unlisted = "cart"
+    h.looks(h.installed.policy_changed)
+    until(lambda: h.stands()["cart"] == "1.0.0 not_listed", 5)
+    policy.is_unlisted = ""
+    h.looks(h.installed.policy_changed)
+    until(lambda: h.stands()["cart"] != "1.0.0 not_listed", 5)
+    stays_refused("the end of another refusal")
+
+    works.unlink()
+    policy.is_disabled = "other"
+    h.looks(h.installed.policy_changed)
+    until(lambda: h.stands()["other"] == "1.0.0 disabled", 5)
+    h.looks(h.installed.refresh)
+    until(lambda: times_started(cart) == 3, 5, lambda: "Refresh starts the one, with no call")
+    assert h.answers(_address_in(cart)).error_message() == said, "it is refused anew"
+    assert h.stands()["other"] == "1.0.0 disabled"
+    assert started() == (3, 2), "one that is refused for another reason is not started"
+    policy.is_disabled = ""
+    h.looks(h.installed.policy_changed)
+    until(lambda: times_started(other) == 3, 5, lambda: "one that is enabled is started, with no call")
+    told = h.answers(_address_in(other))
+    assert "ended while starting (exit code 3)" in told.error_message(), "it is refused anew"
+    assert h.stands()["other"] == "1.0.0 handshake_failed"
+    assert started() == (3, 3), "enabling one tries that one alone"
+
+    works.touch()
+    goes.unlink()
+    h.looks(h.installed.refresh)
+    until(lambda: started() == (4, 4), 5, lambda: "Refresh starts both, with no call")
+    refused = ("1.0.0 handshake_failed", said)
+    assert (h.stands()["cart"], why("cart")) == refused, "it stays refused until that start has ended"
+    kept = h.call_at(_address_in(cart))
+    h.looks(h.installed.look)
+    time.sleep(0.2)
+    assert (h.stands()["cart"], why("cart")) == refused
+    goes.touch()
+    end = h.ends.get(timeout=15 * PACE)
+    assert end.id == kept
+    assert end.frame_type == FrameType.END, f"a call that came meanwhile was kept: {end.error_message()}"
+    h.comes_to(8, cart="1.0.0 attached", other="1.0.0 attached", beside="1.0.0 attached")
+    assert started() == (4, 4), "one start each"
+
+
 # TEST25257: an update that is slow to greet, or never does, takes nothing away: the
 # version before is called until the update is decided.
 def test_25257_the_version_before_is_called_until_its_update_is_decided(tmp_path, host_of_installed):
