@@ -1643,8 +1643,8 @@ def test_662_rebuild_capabilities_includes_non_running_cartridges():
     assert any("ocr" in cap for cap in caps)
 
 
-# TEST663: a cartridge that could not be started has no caps to route to, until its
-# host looks again
+# TEST663: a cartridge that could not be started has no caps to route to, until a
+# start of it succeeds
 def test_663_a_cartridge_that_failed_to_start_advertises_nothing():
     host = _policed_host()
     register_temp_cartridge(host, "broken", [{
@@ -1828,9 +1828,9 @@ def test_1871_sync_roster_adds_and_removes_registered_dir_live(tmp_path):
 
 
 # TEST7089: A cartridge that did not greet stays IN the inventory advertisement
-# carrying a handshake_failed attachment error and no cap groups, refused until
-# its host looks again — failure is named, never silently absent; a
-# roster-retired cartridge disappears entirely.
+# carrying a handshake_failed attachment error and no cap groups — failure is
+# named, never silently absent; a roster-retired cartridge disappears entirely,
+# and one that comes back still says why it did not start.
 def test_7089_hello_failed_stays_in_inventory_with_error():
     host, out = driven_host(spec_of("stalecart", caps=(CAP_IDENTITY,)))
 
@@ -1866,9 +1866,12 @@ def test_7089_hello_failed_stays_in_inventory_with_error():
     host._sync_roster(gone)
     assert [r["id"] for r in host._build_installed_cartridge_identities()] == ["rejectedcart"]
     host._sync_roster(dataclasses.replace(gone, attached=[spec_of("stalecart")]))
-    assert {r["id"]: "attachment_error" in r for r in host._build_installed_cartridge_identities()} == {
-        "stalecart": False, "rejectedcart": True
-    }, "and one found again is tried afresh"
+    assert {
+        r["id"]: r.get("attachment_error", {}).get("kind") for r in host._build_installed_cartridge_identities()
+    } == {
+        "stalecart": CartridgeAttachmentErrorKind.HANDSHAKE_FAILED.value,
+        "rejectedcart": CartridgeAttachmentErrorKind.INCOMPATIBLE.value,
+    }, "one found again has not been started since: why it did not start stays said"
 
 
 # TEST7090: The cartridge's cumulative protocol drop counter (`drops_total`
@@ -1934,8 +1937,8 @@ def test_7090_heartbeat_drops_total_reaches_inventory_stats():
 def _start_bundled(directory, recorded):
     """Register a bundled cartridge whose entry point cannot be started, held
     to ``recorded(directory)``, send one REQ for its cap, and answer the ERR
-    the host sent back and the cartridge's record afterwards. Mirrors the
-    reference test helper."""
+    the host sent back and what it announces of the cartridge afterwards.
+    Mirrors the reference test helper."""
     from capdag.bifaci.cartridge_repo import CartridgeChannel
 
     directory.mkdir()
@@ -1980,7 +1983,6 @@ def _start_bundled(directory, recorded):
     return (
         frame.error_code(),
         frame.error_message(),
-        host._cartridges[0].installed_identity,
         advertised,
     )
 
@@ -1996,16 +1998,12 @@ def test_1962_a_changed_bundled_cartridge_is_refused_when_started(tmp_path):
     from capdag.bifaci.cartridge_json import hash_cartridge_directory
     from capdag.bifaci.relay_switch import CartridgeAttachmentErrorKind
 
-    code, said, record, advertised = _start_bundled(tmp_path / "changed", lambda _directory: "f" * 64)
+    code, said, advertised = _start_bundled(tmp_path / "changed", lambda _directory: "f" * 64)
     assert code == "CARTRIDGE_REFUSED", f"a changed bundled cartridge is refused, not a failed spawn: {code}"
     assert "the bundled cartridge cart 1.0.0 was changed after its build recorded it" in said, (
         f"the refusal must name the cartridge and say its bundle changed: {said}"
     )
     assert str(tmp_path / "changed") in said, f"the refusal must say where: {said}"
-    error = record.attachment_error
-    assert error is not None, "the refusal is recorded against the cartridge"
-    assert error.kind == CartridgeAttachmentErrorKind.MISPLACED
-    assert "was changed after its build recorded it" in error.message, error.message
     # What the host advertises carries the same reason, so whatever shows its
     # inventory says why, not that a handshake failed.
     assert advertised["attachment_error"]["kind"] == CartridgeAttachmentErrorKind.MISPLACED.value, advertised
@@ -2015,12 +2013,11 @@ def test_1962_a_changed_bundled_cartridge_is_refused_when_started(tmp_path):
 
     # Unchanged: the check passes and the host goes on to start it, which
     # fails here only because the fixture is not a program.
-    code, said, record, _ = _start_bundled(tmp_path / "unchanged", hash_cartridge_directory)
+    code, said, advertised = _start_bundled(tmp_path / "unchanged", hash_cartridge_directory)
     assert code == "CARTRIDGE_UNAVAILABLE", f"an unchanged cartridge must pass the check and be started: {code}"
     assert "was changed" not in said, f"an unchanged cartridge must pass the check: {said}"
     assert "failed to start cartridge" in said, f"an unchanged cartridge must be started: {said}"
-    assert record.attachment_error is not None
-    assert record.attachment_error.kind == CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING, record.attachment_error
+    assert advertised["attachment_error"]["kind"] == CartridgeAttachmentErrorKind.ENTRY_POINT_MISSING.value, advertised
 
 
 # TEST1945: a roster that no longer holds a busy cartridge lets it finish: it
